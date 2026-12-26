@@ -1,8 +1,8 @@
 ---
 title: "denser Home, Starred and Recently viewed (issues #168, #169)"
 date: 2026-11-06
-status: current
-superseded_by: []
+status: partly-superseded
+superseded_by: ["2026-12-26-home-continues"]
 issues: [144, 168, 169, 175, 182]
 prs: []
 area: ui

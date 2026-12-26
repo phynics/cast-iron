@@ -1,31 +1,31 @@
 import { test, installedTest, expect, loadCorpus } from "./fixtures";
 import {
-  cacheContents,
-  contentCaches,
-  count,
-  bookTrees,
-  bookSources,
-  buildLibraryWithoutBooks,
   bookEntryOrder,
+  bookSources,
+  bookTrees,
+  buildLibraryWithoutBooks,
+  cacheContents,
+  chapterLinks,
+  contentCaches,
   corpusEntry,
-  visibleWithout,
+  count,
   groupLetter,
+  homeStars,
   installLibrary,
-  listLetters,
   isMember,
+  listLetters,
+  managedOn,
   memberBooks,
   offNotice,
   openBookGroups,
-  managedOn,
   openManagedGroup,
-  openQuickSearch,
-  quickOptions,
+  searchFromHeader,
   storedMeta,
+  visibleWithout,
   waitControlled,
   waitReady,
   waitResults,
   writeMeta,
-  chapterLinks,
 } from "./helpers";
 
 const corpus = loadCorpus();
@@ -49,23 +49,16 @@ function target() {
   return { entry, book: { source: only }, source };
 }
 
-installedTest("Quick search suggestions follow the active books", async ({ page }) => {
+installedTest("Search results follow the active books", async ({ page }) => {
   const { entry, book, source } = target();
   await installLibrary(page);
-  /** Types the entry's title and returns the `Kind · Book` lines once suggestions have arrived. */
-  const suggestions = async () => {
+  const row = page.locator(`.results a.hit-link[href="#/entry/${entry.id}"], .results a.hit-link[href^="#/entry/${entry.id}?"]`);
+  const search = async () => {
     await page.goto("#/");
-    const layer = await openQuickSearch(page);
-    await layer.getByRole("combobox", { name: "Search the rules" }).fill(entry.title);
-    await expect(quickOptions(page).last()).toHaveText(`See all results for “${entry.title}”`);
-    // Suggestions follow a pause in typing: wait for them, not for a fixed time.
-    const lines = layer.locator('[role="option"] .quick-search-meta');
-    await expect.poll(() => lines.count()).toBeGreaterThan(0);
-    return lines.allInnerTexts();
+    await searchFromHeader(page, entry.title);
   };
-  const fromBook = (lines: string[]) => lines.some((line) => line.endsWith(` · ${source.title}`));
-  // With every book active, the book that holds the entry is suggested.
-  expect(fromBook(await suggestions())).toBe(true);
+  await search();
+  await expect(row).toHaveCount(1);
 
   await openManagedGroup(page, source.id);
   const toggle = page.locator(`.book-directory-item[data-book-id="${book.source}"]`)
@@ -74,8 +67,10 @@ installedTest("Quick search suggestions follow the active books", async ({ page 
   await expect(toggle).not.toBeChecked();
   await expect(toggle).toBeEnabled();
 
-  // The same lookup still answers, from the other books, and offers nothing from the disabled one.
-  expect(fromBook(await suggestions())).toBe(false);
+  // The same search still answers, from the other books, and lists nothing from the disabled one.
+  await search();
+  await expect(page.locator(".results > .hit").first()).toBeVisible();
+  await expect(row).toHaveCount(0);
 });
 
 test("Book visibility persists offline and filters discovery while keeping stars readable", async ({ openProfile }) => {
@@ -125,7 +120,7 @@ test("Book visibility persists offline and filters discovery while keeping stars
   for (const id of hits) expect(visibleWithout(stubOf(id), [book.source])).toBe(true);
   await expect(page.locator(`.results a[href="#/entry/${entry.id}"]`)).toHaveCount(0);
   await page.goto("#/");
-  await page.locator(".home-bookmarks").getByRole("link", { name: entry.title, exact: true }).click();
+  await homeStars(page).getByRole("link", { name: entry.title, exact: true }).click();
   await expect(page.getByRole("heading", { name: entry.title, level: 1, exact: true })).toBeVisible();
   await expect(page.locator(".disabled-book-notice")).toHaveText(`${offNotice(entry.id).text} Manage books`);
   await expect(page.locator(".bookmark-toggle")).toHaveAttribute("aria-pressed", "true");
@@ -208,8 +203,6 @@ installedTest("An entry printed in two books stays with one on, is named by the 
   await setBook(first, false);
   await search();
   await expect(hit().first()).toBeVisible();
-  // The row names the book that is on.
-  await expect(hit().first().locator(".hit-meta")).toContainText(titleOf(second));
   const shownSpells = corpus.catalog.entries.filter((s) => s.kind === "spell" && visibleWithout(s, [first]));
   await page.goto(`#/browse/kind/spell?l=${encodeURIComponent(listLetters(shownSpells).get(stub.id)!)}`);
   await expect(page.locator(".entry-list").getByRole("link", { name: stub.title, exact: true })).toBeVisible();
@@ -224,7 +217,6 @@ installedTest("An entry printed in two books stays with one on, is named by the 
   await setBook(second, false);
   await search();
   await expect(hit().first()).toBeVisible();
-  await expect(hit().first().locator(".hit-meta")).toContainText(titleOf(first));
 
   await setBook(first, false);
   await search();
@@ -449,7 +441,7 @@ installedTest("A preset keeps downloads and stars, and changes what search finds
   await expect(page.locator(".disabled-book-notice")).toHaveText(`${offNotice(id).text} Manage books`);
   expect(await cacheContents(page)).toEqual(downloads);
   await page.goto("#/");
-  await expect(page.locator(".home-bookmarks").getByRole("link", { name: entry.title, exact: true })).toBeVisible();
+  await expect(homeStars(page).getByRole("link", { name: entry.title, exact: true })).toBeVisible();
 
   // Undo brings the Adventures back with no reload.
   await page.goto("#/books/manage");
@@ -610,7 +602,7 @@ installedTest("Invalid book choices recover without removing the library or star
   await page.getByRole("button", { name: "Reset book choices" }).click();
   await waitReady(page);
   await page.goto("#/");
-  await expect(page.locator(".home-bookmarks").getByRole("link", { name: entry.title, exact: true })).toBeVisible();
+  await expect(homeStars(page).getByRole("link", { name: entry.title, exact: true })).toBeVisible();
   await openManagedGroup(page, source.id);
   await expect(page.getByRole("checkbox", { name: `Active ${source.title}`, exact: true })).toBeChecked();
 });
@@ -712,7 +704,7 @@ installedTest("The book page meta line is the book's size and survives deactivat
   await expect(chapterLinks(page).first()).toBeVisible();
 });
 
-installedTest("A search hint offers to include an inactive book without changing the set by itself", async ({ page }) => {
+installedTest("Search offers the matches of an inactive book without changing the set by itself", async ({ page }) => {
   const { entry, book, source } = target();
   await installLibrary(page);
   await waitControlled(page);
@@ -725,9 +717,9 @@ installedTest("A search hint offers to include an inactive book without changing
   await page.goto("#/search");
   await page.locator("#search-input").fill(entry.title);
   await waitResults(page, entry.title);
-  const hint = page.locator(".inactive-books-hint");
-  await expect(hint).toContainText(`inactive books (${source.title}`);
-  // Reading the hint changes nothing: the book is still inactive in the stored set.
+  const hidden = page.locator("#inactive-matches");
+  await expect(hidden).toHaveText(/^\+[\d,]+ in inactive books$/);
+  // Reading the line changes nothing: the book is still inactive in the stored set.
   await openManagedGroup(page, source.id);
   await expect(page.locator(`.book-directory-item[data-book-id="${book.source}"]`)
     .getByRole("checkbox", { name: `Active ${source.title}`, exact: true })).not.toBeChecked();
@@ -736,9 +728,8 @@ installedTest("A search hint offers to include an inactive book without changing
   await page.goto("#/search");
   await page.locator("#search-input").fill(entry.title);
   await waitResults(page, entry.title);
-  await page.locator(".inactive-books-hint")
-    .getByRole("button", { name: "Show inactive matches", exact: true }).click();
-  await expect(page.getByRole("button", { name: "Hide inactive matches" })).toBeVisible();
+  await hidden.click();
+  await expect(hidden).toHaveText("Hide inactive books");
   // Active matches can fill several pages. The active mythic add-on shares the spell's id prefix.
   const spell = page.locator(
     `.results .inactive-hit a[href="#/entry/${entry.id}"], .results .inactive-hit a[href^="#/entry/${entry.id}#"]`,
@@ -751,7 +742,7 @@ installedTest("A search hint offers to include an inactive book without changing
     await expect(hits.nth(shown)).toBeVisible();
   }
   await expect(spell).toBeVisible();
-  await expect(spell).toContainText(`${source.title} · Inactive`);
+  await expect(spell).toContainText("Spell · Inactive");
   await openManagedGroup(page, source.id);
   await expect(page.locator(`.book-directory-item[data-book-id="${book.source}"]`)
     .getByRole("checkbox", { name: `Active ${source.title}`, exact: true })).not.toBeChecked();

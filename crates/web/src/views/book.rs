@@ -956,18 +956,6 @@ pub fn BookPosition(library: Library, id: EntryId, book: Option<String>) -> impl
     Some(footer)
 }
 
-/// Whether both routes are the page of one book, whatever part of it they open. The router keeps
-/// the page built, and the frame scrolls and leaves focus on the control.
-pub fn same_book(previous: &Route, next: &Route) -> bool {
-    fn page(route: &Route) -> Option<&str> {
-        match route {
-            Route::Book { source, .. } | Route::BookKind { source, .. } => Some(source),
-            _ => None,
-        }
-    }
-    page(previous).is_some() && page(previous) == page(next)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1345,20 +1333,6 @@ mod tests {
         // A hidden entry still collapses a marked node; the row keeps its chapter link.
         let hidden = |id: &EntryId| id.as_str() == "core/rule/long-list";
         assert!(node_collapses(&marked, &hidden, true));
-    }
-
-    #[test]
-    fn only_a_chapter_change_inside_one_book_keeps_the_page_mounted() {
-        let book = |source: &str, chapter: Option<ContentsRow>| Route::Book {
-            source: source.into(),
-            chapter,
-        };
-        assert!(same_book(
-            &book("a", None),
-            &book("a", Some(ContentsRow::Position(vec![1])))
-        ));
-        assert!(!same_book(&book("a", None), &book("b", None)));
-        assert!(!same_book(&Route::Home, &book("a", None)));
     }
 
     #[test]

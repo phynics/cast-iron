@@ -82,15 +82,6 @@ fn open_part(event: &web_sys::MouseEvent, to: &Route) {
     }
 }
 
-/// Whether the move opens another group beside the groups, on a wide screen. The page and the focus
-/// then stay where they are.
-pub fn opens_beside(previous: &Route, next: &Route) -> bool {
-    matches!(
-        (previous, next),
-        (Route::BooksManage { .. }, Route::BooksManage { .. })
-    ) && at_least_64rem().get_untracked()
-}
-
 /// Reads and clears the request that Done left. Books calls it once, when it is built.
 pub fn take_link_focus() -> bool {
     FOCUS_LINK_NEXT.with(|flag| flag.replace(false))

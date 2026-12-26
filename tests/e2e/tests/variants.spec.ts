@@ -2,10 +2,6 @@ import { installedTest as test, expect, loadCorpus, type Page } from "./fixtures
 import {
   bookSources,
   installLibrary,
-  openQuickSearch,
-  quickField,
-  quickOptions,
-  quickSearch,
   waitControlled,
   waitHomeIdle,
   waitReady,
@@ -115,24 +111,13 @@ test("a variant names only its direct base, and its own text still links it", as
     page.locator(`.rich a[href="#/entry/${MASS_CURE}"]`).first(),
   ).toHaveText("mass cure light wounds");
 
-  // Search and Quick search keep the normal spell row: no variant label was asked for.
+  // Search keeps the normal spell row: no variant label was asked for.
   await page.goto(`#/search?q=${encodeURIComponent("mass cure moderate wounds")}`);
   await waitResults(page, "mass cure moderate wounds");
   const hit = page
     .locator(".results .hit")
     .filter({ has: page.locator(".hit-title", { hasText: "Mass Cure Moderate Wounds" }) });
-  await expect(hit.locator(".hit-meta")).toHaveText("Spell · Core Rulebook");
-
-  await page.goto("#/");
-  await openQuickSearch(page);
-  await quickField(page).fill("mass cure moderate wounds");
-  // The last row repeats the typed words, and a viewed row stands here until the results come.
-  await expect(quickSearch(page).locator(".quick-search-all")).toBeVisible();
-  const suggestion = quickOptions(page).and(page.locator(":not(.quick-search-all)")).filter({
-    has: page.locator(".quick-search-name", { hasText: "Mass Cure Moderate Wounds" }),
-  });
-  await expect(suggestion).toHaveCount(1);
-  await expect(suggestion.locator(".quick-search-meta")).toHaveText("Spell · Core Rulebook");
+  await expect(hit.locator(".hit-meta")).toHaveText("Spell");
 });
 
 test("a variant whose book is inactive leaves the base's Variants row empty", async ({ page }) => {

@@ -1,8 +1,8 @@
 ---
 title: "Categories on Home"
 date: 2026-11-05
-status: current
-superseded_by: []
+status: partly-superseded
+superseded_by: ["2026-12-26-home-continues"]
 issues: []
 prs: []
 area: ui

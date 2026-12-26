@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { test, expect, DIST, distManifest, distNotes, distRelease, distShellVersion, goOffline, goOnline, type Page, type ServerControl } from "./fixtures";
-import { activeLibrary, buildNewerManifest, buildUpdatedLibrary, cacheContents, contentCaches, corpusEntry, installLibrary, storedMeta, waitControlled, waitHomeIdle, waitReady, writeMeta } from "./helpers";
+import { activeLibrary, buildNewerManifest, buildUpdatedLibrary, cacheContents, contentCaches, corpusEntry, homeStars, installLibrary, storedMeta, waitControlled, waitHomeIdle, waitReady, writeMeta } from "./helpers";
 
 const spell = corpusEntry("spell", "Fireball");
 const UPDATE_NAME = "App update ready. Open Settings";
@@ -94,7 +94,7 @@ test("App update waits for reload and keeps the installed library and Home bookm
   await waitHomeIdle(page);
   await page.reload();
   await waitReady(page);
-  await page.locator(".home-bookmarks").getByRole("link", { name: new RegExp(spell.title) }).click();
+  await homeStars(page).getByRole("link", { name: new RegExp(spell.title) }).click();
   await expect(page.getByRole("heading", { level: 1, name: spell.title, exact: true })).toBeVisible();
   await expect(page.locator(".bookmark-toggle")).toHaveAttribute("aria-pressed", "true");
 });

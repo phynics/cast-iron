@@ -3,7 +3,7 @@
 //!
 //! The route is the only state (`?facet=…&facet=…&name=…&sort=…&l=…`). A choice is one history entry
 //! and typing replaces the entry, and neither rebuilds the page: an open panel stays open and focus
-//! stays where it is. The router therefore keys the page by [`page_key`], and the page reads the
+//! stays where it is. The router therefore keys the page by `route::page_key`, and the page reads the
 //! rest from the route itself. The controls are those of `list_controls`, which the spell lists use too.
 
 use crate::animal_companion;
@@ -54,45 +54,6 @@ pub(super) type RouteWith = Shared<Box<dyn Fn(Facets, String, ListSort) -> Route
 /// The values that a list filters by: `None` while they load.
 pub(super) type LoadedFacets =
     ReadSignal<Option<Result<Shared<RowFacets>, LibraryError>>, LocalStorage>;
-
-/// The part of a list's route that names the page. The letter, the choices and the name are the
-/// page's own state, so a change of them must not rebuild it.
-pub fn page_key(kind: EntryKind, source: Option<String>, adds: bool) -> Route {
-    Route::browse_kind(kind).with_source(source).with_adds(adds)
-}
-
-/// True when `next` is the list that `previous` shows, with other choices, another name or another
-/// order. The frame then leaves scroll and focus alone. Another letter is a jump, which the frame handles.
-pub fn same_list(previous: &Route, next: &Route) -> bool {
-    match (previous, next) {
-        (
-            Route::BrowseKind {
-                kind,
-                facets,
-                source,
-                name,
-                sort,
-                adds,
-                ..
-            },
-            Route::BrowseKind {
-                kind: next_kind,
-                facets: next_facets,
-                source: next_source,
-                name: next_name,
-                sort: next_sort,
-                adds: next_adds,
-                ..
-            },
-        ) => {
-            kind == next_kind
-                && source == next_source
-                && adds == next_adds
-                && (facets != next_facets || name != next_name || sort != next_sort)
-        }
-        _ => false,
-    }
-}
 
 /// The route after a change of the choices of `field`: the other fields and the name stay, and the
 /// letter goes, because the new rows may not have it.
@@ -1155,44 +1116,6 @@ mod tests {
 
     fn facet(field: &str, value: &str) -> (String, String) {
         (field.to_string(), value.to_string())
-    }
-
-    #[test]
-    fn a_filter_change_stays_on_the_page_and_a_letter_or_another_list_does_not() {
-        let feats = Route::browse_kind(EntryKind::Feat);
-        let combat = Route::browse_kind_facets(EntryKind::Feat, vec![facet("feat_type", "Combat")]);
-        let named = feats.clone().with_name("power".into());
-        assert!(same_list(&feats, &combat));
-        assert!(same_list(&combat, &feats));
-        assert!(same_list(&feats, &named));
-        // A tick under an open letter drops the letter and is still the same page.
-        assert!(same_list(&feats.with_letter('C'), &combat));
-        assert!(!same_list(&feats, &feats.with_letter('C')));
-        assert!(!same_list(
-            &feats,
-            &combat.with_source(Some("core-rulebook".into()))
-        ));
-        assert!(!same_list(&feats, &Route::Home));
-        // The list that adds to the encounter is another page than the list to browse.
-        let creatures = Route::browse_kind(EntryKind::Creature);
-        let adds = Route::encounter_creatures(Vec::new());
-        assert!(same_list(&adds, &adds.clone().with_name("bat".into())));
-        assert!(!same_list(&creatures.with_name("bat".into()), &adds));
-    }
-
-    #[test]
-    fn another_order_stays_on_the_page_and_another_rating_does_not() {
-        let creatures = Route::browse_kind(EntryKind::Creature);
-        let by_cr = creatures.clone().with_sort(ListSort::RatingUp);
-        assert!(same_list(&creatures, &by_cr));
-        assert!(same_list(
-            &by_cr,
-            &by_cr.clone().with_sort(ListSort::RatingDown)
-        ));
-        assert!(!same_list(
-            &by_cr,
-            &by_cr.with_group(Some(GroupKey::Rating(None)))
-        ));
     }
 
     #[test]

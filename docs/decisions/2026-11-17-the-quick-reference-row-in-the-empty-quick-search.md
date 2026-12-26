@@ -1,8 +1,8 @@
 ---
 title: "The Quick reference row in the empty Quick search"
 date: 2026-11-17
-status: current
-superseded_by: []
+status: superseded
+superseded_by: ["2026-12-26-search-is-one-place"]
 issues: [421, 438]
 prs: []
 area: search

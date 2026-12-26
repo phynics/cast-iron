@@ -3,8 +3,14 @@ import path from "node:path";
 import type { Locator } from "@playwright/test";
 import { installedTest as test, distManifest, expect, loadCorpus, ROOT, type Page } from "./fixtures";
 import {
-  buildLibraryWithEntryPatch, closeQuickSearch, findLibraryFile, inlineText, installLibrary, offNotice,
-  openQuickSearch, quickAllOptions, quickField, quickSearch, tableRows, waitControlled,
+  buildLibraryWithEntryPatch,
+  findLibraryFile,
+  homeCategories,
+  inlineText,
+  installLibrary,
+  offNotice,
+  tableRows,
+  waitControlled,
 } from "./helpers";
 
 const corpus = loadCorpus();
@@ -545,12 +551,11 @@ async function expectHeaderFits(page: Page, width: number) {
     const lastRight = quick.items[quick.items.length - 1].right;
     expect(Math.abs(quick.h1Left - brandLeft), "the heading and the brand share a left edge").toBeLessThanOrEqual(1);
     await page.goto("#/");
-    await expect(page.locator("section[aria-labelledby=by-kind] a.cat").first()).toBeVisible();
+    await expect(homeCategories(page).first()).toBeVisible();
     const home = await measure();
     expect(Math.abs(home.items[0].left - brandLeft)).toBeLessThanOrEqual(1);
     expect(Math.abs(home.items[home.items.length - 1].right - lastRight)).toBeLessThanOrEqual(1);
-    expect(home.h1Left, "Home's heading starts at the brand's edge").toBeCloseTo(brandLeft, 0);
-    const categories = await page.locator("section[aria-labelledby=by-kind] ul.cats").evaluate((el) => el.getBoundingClientRect().right);
+    const categories = await page.locator(".home-categories > ul").evaluate((el) => el.getBoundingClientRect().right);
     expect(Math.abs(categories - lastRight), "the last header control ends at the category grid's right edge").toBeLessThanOrEqual(1);
   }
 }
@@ -565,87 +570,6 @@ test("At 1024 px the header stays on one row with the column alignment of #409",
 
 test("At 1280 px the header stays on one row with the column alignment of #409", async ({ page }) => {
   await expectHeaderFits(page, 1280);
-});
-
-const referenceRow = (page: Page) => quickAllOptions(page).filter({ hasText: "Tools" });
-
-test("An empty unscoped Quick search leads with the Tools row, which typing and a scope hide", async ({ page }) => {
-  await page.goto("#/");
-  await expect(page.locator("#home-title")).toBeVisible();
-  const layer = await openQuickSearch(page);
-
-  // Empty and unscoped: the first option, with the muted line, in the existing row form.
-  const first = quickAllOptions(page).first();
-  await expect(first).toHaveText("ToolsAttack routine · Dice · Spellcasting · Fractional bonuses · Encounter · Quick reference");
-  await expect(first.locator(".quick-search-name")).toHaveText("Tools");
-  await expect(first.locator(".quick-search-meta"))
-    .toHaveText("Attack routine · Dice · Spellcasting · Fractional bonuses · Encounter · Quick reference");
-  await expect(referenceRow(page)).toHaveCount(1);
-  // Nothing else is highlighted until a key moves the highlight.
-  await expect(quickAllOptions(page).locator("xpath=self::*[@aria-selected='true']")).toHaveCount(0);
-
-  // Typed text hides it, and clearing the text brings it back.
-  await quickField(page).fill("fire");
-  await expect(layer.getByRole("option", { name: /^See all results for/ })).toBeVisible();
-  await expect(referenceRow(page)).toHaveCount(0);
-  await quickField(page).fill("");
-  await expect(referenceRow(page)).toHaveCount(1);
-  await expect(quickAllOptions(page).first()).toContainText("Tools");
-  // Whitespace is not text.
-  await quickField(page).fill("   ");
-  await expect(quickAllOptions(page).first()).toContainText("Tools");
-  await closeQuickSearch(page);
-
-  // A scope hides it too, and removing the scope brings it back.
-  await page.goto("#/browse/kind/feat");
-  await expect(page.getByRole("heading", { level: 1, name: "Feats" })).toBeVisible();
-  await openQuickSearch(page);
-  const pill = page.getByRole("button", { name: "Remove scope: Feats", exact: true });
-  await expect(pill).toBeVisible();
-  await expect(referenceRow(page)).toHaveCount(0);
-  await pill.click();
-  await expect(pill).toHaveCount(0);
-  await expect(quickAllOptions(page).first()).toContainText("Tools");
-});
-
-test("Down then Enter on the Tools row opens the page, and Back returns to where the reader was", async ({ page }) => {
-  await page.goto("#/books");
-  await expect(page.getByRole("heading", { level: 1, name: "Books", exact: true })).toBeVisible();
-  const before = page.url();
-  await openQuickSearch(page, { keyboard: true });
-  await expect(referenceRow(page)).toHaveCount(1);
-
-  // The first Down highlights it, the field keeps focus, and Enter opens the page.
-  await page.keyboard.press("ArrowDown");
-  const row = quickAllOptions(page).first();
-  await expect(row).toHaveAttribute("aria-selected", "true");
-  await expect(quickField(page)).toHaveAttribute("aria-activedescendant", (await row.getAttribute("id"))!);
-  await expect(quickField(page)).toBeFocused();
-  // Up leaves the row and Down comes back to it.
-  await page.keyboard.press("ArrowUp");
-  await expect(row).toHaveAttribute("aria-selected", "false");
-  await page.keyboard.press("ArrowDown");
-  await expect(row).toHaveAttribute("aria-selected", "true");
-  await page.keyboard.press("Enter");
-
-  await expect(page).toHaveURL(/#\/quick$/);
-  await expect(quickSearch(page)).toBeHidden();
-  await expect(page.getByRole("heading", { name: "Tools", level: 1 })).toBeVisible();
-
-  // The layer's history entry became the page, so one Back returns to the page before it.
-  await page.goBack();
-  await expect(page).toHaveURL(before);
-  await expect(page.getByRole("heading", { level: 1, name: "Books", exact: true })).toBeVisible();
-});
-
-test("Tapping the Tools row opens the page", async ({ page }) => {
-  await page.goto("#/");
-  await expect(page.locator("#home-title")).toBeVisible();
-  await openQuickSearch(page);
-  await referenceRow(page).click();
-  await expect(page).toHaveURL(/#\/quick$/);
-  await expect(quickSearch(page)).toBeHidden();
-  await expect(page.getByRole("heading", { name: "Tools", level: 1 })).toBeVisible();
 });
 
 const escapeRegExp = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");

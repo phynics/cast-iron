@@ -4,13 +4,12 @@ use crate::graph::{Relations, filtered_spell_lists};
 use crate::library::{Library, LibraryError};
 use crate::linked::{Limit, Linked};
 use crate::revisions::EffectiveRevisions;
-use crate::views::book_tier::Tier;
 use cast_iron_schema::SpellLists;
 use cast_iron_schema::rule_lists::RuleLists;
-use cast_iron_schema::{EntryId, EntryKind, EntryStub};
+use cast_iron_schema::{EntryKind, EntryStub};
 use cast_iron_search::{
     BOOK_SECTION_KIND, CORRECTION_MAX_HITS, Correction, EligibleMask, FilterCounts, Filters, Hit,
-    HitSummary, Query, SearchIndex, normalize,
+    HitSummary, Query, SearchIndex,
 };
 use std::cell::RefCell;
 use std::collections::BTreeSet;
@@ -168,30 +167,10 @@ impl DiscoveryCache {
     }
 }
 
-/// The kinds of `hits` that hold an entry titled exactly `text`, best hit first, each with its
-/// number of hits.
-fn kinds_of_name(hits: &[HitSummary], text: &str) -> Vec<(EntryKind, u32)> {
-    let name = normalize(text);
-    let mut kinds: Vec<(EntryKind, u32)> = Vec::new();
-    for hit in hits.iter().filter(|hit| normalize(&hit.title) == name) {
-        if let Some(kind) = EntryKind::from_slug(&hit.kind)
-            && !kinds.iter().any(|(known, _)| *known == kind)
-        {
-            let count = hits.iter().filter(|other| other.kind == hit.kind).count();
-            kinds.push((kind, u32::try_from(count).unwrap_or(u32::MAX)));
-        }
-    }
-    kinds
-}
-
-/// What a search run asks of the library besides the index: the books of the matches, and the
-/// place that keeps a narrowed mask for the next key. A test gives its own.
+/// What a search run asks of the library besides the index: whether a book is off, and the place
+/// that keeps a narrowed mask for the next key. A test gives its own.
 pub(crate) trait Shelf {
     fn has_inactive_books(&self) -> bool;
-    /// The book that a match of an inactive book is named after.
-    fn book_of(&self, hit: &HitSummary) -> String;
-    fn source_title(&self, source: &str) -> Option<String>;
-    fn tier(&self, source: &str) -> Tier;
     fn counted_mask(
         &self,
         revision: u64,
@@ -203,27 +182,6 @@ pub(crate) trait Shelf {
 impl Shelf for Library {
     fn has_inactive_books(&self) -> bool {
         Library::has_inactive_books(self)
-    }
-
-    fn book_of(&self, hit: &HitSummary) -> String {
-        EntryId::parse(hit.id.clone())
-            .ok()
-            .and_then(|id| {
-                // A topic page is in no book. Turning on the book of its first topic shows the
-                // page, so the hint names that book.
-                let stub = self.stub(&id)?;
-                let listed = || stub.listed_books.first().map(String::as_str);
-                self.row_book(stub).or_else(listed).map(str::to_owned)
-            })
-            .unwrap_or_else(|| hit.source.clone())
-    }
-
-    fn source_title(&self, source: &str) -> Option<String> {
-        self.source(source).map(|s| s.title.clone())
-    }
-
-    fn tier(&self, source: &str) -> Tier {
-        self.source(source).map_or(Tier::Other, Tier::of)
     }
 
     fn counted_mask(
@@ -271,7 +229,7 @@ impl<S: Shelf> Ready<S> {
             .search_summaries_masked_ranked(query, &self.masks.entries, &self.masks.ranks)
     }
 
-    /// Rank inactive entries by their own publications. Apply the mask before Quick search's limit.
+    /// The matches of the inactive books, ranked by their own publications.
     pub(crate) fn inactive_summaries(&self, query: &Query) -> Vec<HitSummary> {
         self.index
             .search_summaries_masked(query, &self.masks.inactive)
@@ -285,8 +243,8 @@ impl<S: Shelf> Ready<S> {
             .search_summaries_masked_ranked(query, &self.masks.sections, &self.masks.ranks)
     }
 
-    /// A corrected spelling for a query that finds little, over the entries of the active books
-    /// (and, with `sections`, the sections of active books). `None` when nothing needs fixing
+    /// A corrected spelling for a query that finds little, over the entries and
+    /// the sections of the active books. `None` when nothing needs fixing
     /// or no near name is in an active book. The caller keeps its own filters and scope.
     ///
     /// `found` is how many results the caller has. A query that found more than
@@ -296,39 +254,17 @@ impl<S: Shelf> Ready<S> {
         &self,
         text: &str,
         filters: &Filters,
-        sections: bool,
         found: usize,
     ) -> Option<Correction> {
         if text.trim().is_empty() {
             return None;
         }
-        let mask = if sections {
-            &self.masks.both
-        } else {
-            &self.masks.entries
-        };
+        let mask = &self.masks.both;
         if found <= CORRECTION_MAX_HITS {
             self.index.suggest_correction_masked(text, filters, mask)
         } else {
             self.index.suggest_joined_words_masked(text, filters, mask)
         }
-    }
-
-    /// The kinds that hold an entry with exactly the title that `query` types, each with its
-    /// number of matches. It leaves out the kind and facet filters and keeps the publications, so
-    /// a search that found nothing in one kind can offer the kind that has the entry (#974).
-    /// `counted` is the caller's own test for a row, as for the chip counts.
-    pub(crate) fn named_kinds(
-        &self,
-        query: &Query,
-        counted: impl Fn(&str) -> bool,
-    ) -> Vec<(EntryKind, u32)> {
-        let mut wide = query.clone();
-        wide.filters.kinds.clear();
-        wide.filters.facets.clear();
-        let mut hits = self.search_summaries(&wide);
-        hits.retain(|hit| counted(&hit.id));
-        kinds_of_name(&hits, &wide.text)
     }
 
     /// Counts over the rows a caller also counts, caching the narrowed mask per `(revision, key)`
@@ -748,30 +684,6 @@ mod tests {
         });
         assert!(built.get());
         assert_eq!(ids.as_ref(), &BTreeSet::from(["new".to_string()]));
-    }
-
-    #[test]
-    fn the_kinds_of_a_name_are_those_with_an_entry_of_exactly_that_title() {
-        let hit = |title: &str, kind: &str| HitSummary {
-            ord: 0,
-            id: title.into(),
-            title: title.into(),
-            kind: kind.into(),
-            source: "core".into(),
-            score: 1.0,
-        };
-        let hits = [
-            hit("Spring Attack", "feat"),
-            hit("Spring Attack, Mythic", "rule"),
-            hit("Wolf", "creature"),
-            hit("Dodge", "feat"),
-        ];
-        assert_eq!(
-            kinds_of_name(&hits, " spring  ATTACK "),
-            [(EntryKind::Feat, 2)]
-        );
-        assert!(kinds_of_name(&hits, "spring").is_empty());
-        assert!(kinds_of_name(&hits, "").is_empty());
     }
 
     fn masks_index() -> SearchIndex {

@@ -104,7 +104,7 @@ pub fn chosen_book<'s>(stub: &'s EntryStub, chosen: &[String]) -> Option<&'s str
 /// The book a listed row names, in one precedence: the book that revised the row (a revision
 /// replaces its original in place, and the row keeps naming the revision's book), else the book
 /// a book filter chose when the entry belongs to it, else `active_choice`, the member book the
-/// reader's active books select (`BookMembership::row_book`). Search rows, Quick search rows and
+/// reader's active books select (`BookMembership::row_book`). Search rows and
 /// browse rows all name their book through this. `None` when the entry is in no book.
 pub fn listed_book<'s>(
     revised_by: Option<&'s str>,

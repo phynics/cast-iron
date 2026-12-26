@@ -92,24 +92,6 @@ pub fn match_count(found: usize) -> String {
     )
 }
 
-/// Whether `next` is the same page as `previous` with another search text: typing writes the
-/// text into the address of the page that is on screen, and the frame must not scroll that page
-/// to the top or move its focus. The removed-book line is the same page as Books, and a share
-/// link's question stays when the reader types (the address then loses the code).
-pub fn same_page(previous: &Route, next: &Route) -> bool {
-    matches!(
-        (previous, next),
-        (
-            Route::Books { .. } | Route::BookRemoved(_),
-            Route::Books { .. }
-        )
-    ) || matches!((previous, next), (
-        Route::BooksManage { group: from, .. },
-        Route::BooksManage { group: to, .. },
-    ) if from == to)
-        || matches!((previous, next), (Route::BooksSet(_), Route::BooksManage { find, .. }) if !find.is_empty())
-}
-
 /// Which page the field belongs to. A search on Books never writes the Manage books address.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Page {
@@ -392,30 +374,6 @@ mod tests {
         assert_eq!(needle("   "), "");
         assert_eq!(needle("!?"), "");
         assert_eq!(needle(" Bestiary "), "bestiary");
-    }
-
-    #[test]
-    fn a_new_text_is_the_same_page_and_a_new_page_is_not() {
-        let books = |find: &str| Route::Books { find: find.into() };
-        let manage = |find: &str| Route::BooksManage {
-            group: None,
-            find: find.into(),
-        };
-        let group = Route::BooksManage {
-            group: Some(Tier::Other),
-            find: String::new(),
-        };
-        assert!(!same_page(&manage(""), &group));
-        assert!(same_page(&books(""), &books("a")));
-        assert!(same_page(&books("a"), &books("")));
-        assert!(same_page(&manage(""), &manage("a")));
-        assert!(same_page(&Route::BookRemoved("x".into()), &books("a")));
-        // Typing beside a link's question keeps the page; answering it (an empty text) is not typing.
-        assert!(same_page(&Route::BooksSet("C".into()), &manage("a")));
-        assert!(!same_page(&Route::BooksSet("C".into()), &manage("")));
-        assert!(!same_page(&books("a"), &manage("a")));
-        assert!(!same_page(&manage("a"), &books("a")));
-        assert!(!same_page(&Route::Settings, &books("a")));
     }
 
     #[test]

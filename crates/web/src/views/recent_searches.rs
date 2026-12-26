@@ -111,11 +111,6 @@ pub fn push_search(list: &mut Vec<RecentSearch>, query: &str, scope: Option<Scop
     list.truncate(MAX_RECENT_SEARCHES);
 }
 
-/// Removes one search, however it was capitalized. The same text in another scope stays.
-pub fn remove_search(list: &mut Vec<RecentSearch>, search: &RecentSearch) {
-    list.retain(|item| !same(item, search));
-}
-
 /// The searches that this version can show. A list written by an older version has plain strings;
 /// a list from a future version could be longer, hold empty rows, or hold rows of a new shape.
 fn from_stored(rows: &[Row]) -> Vec<RecentSearch> {
@@ -166,11 +161,6 @@ async fn change(edit: impl FnOnce(&mut Vec<RecentSearch>)) -> Option<Vec<RecentS
 /// Adds a submitted query with the scope it ran in.
 pub async fn record(query: &str, scope: Option<Scope>) {
     change(|list| push_search(list, query, scope)).await;
-}
-
-/// Removes one search and returns the new list, or `None` when it could not be saved.
-pub async fn remove(search: &RecentSearch) -> Option<Vec<RecentSearch>> {
-    change(|list| remove_search(list, search)).await
 }
 
 pub async fn clear() {
@@ -312,21 +302,6 @@ mod tests {
         push_search(&mut list, "", None);
         push_search(&mut list, "   ", feats());
         assert_eq!(texts(&list), ["fireball"]);
-    }
-
-    #[test]
-    fn remove_takes_out_one_search_and_keeps_the_order() {
-        let mut list = Vec::new();
-        push_search(&mut list, "a", None);
-        push_search(&mut list, "b", feats());
-        push_search(&mut list, "b", None);
-        push_search(&mut list, "c", None);
-        // Same text, other scope: stays.
-        remove_search(&mut list, &RecentSearch::new("B", feats()));
-        assert_eq!(texts(&list), ["c", "b", "a"]);
-        assert_eq!(list[1].scope, None);
-        remove_search(&mut list, &RecentSearch::new("missing", None));
-        assert_eq!(texts(&list), ["c", "b", "a"]);
     }
 
     #[test]

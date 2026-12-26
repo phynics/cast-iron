@@ -213,29 +213,6 @@ pub fn SpellListView(class: String) -> impl IntoView {
     }
 }
 
-/// True when `next` is the list that `previous` already shows, with other filters. The frame then
-/// leaves scroll and focus alone: the reader is looking at it.
-pub fn same_spell_list(previous: &Route, next: &Route) -> bool {
-    matches!(
-        (previous, next),
-        (
-            Route::SpellList { class: a, level: la, .. },
-            Route::SpellList { class: b, level: lb, .. },
-        ) if a == b && la == lb
-    )
-}
-
-/// True when `next` names another level of the list that `previous` shows. The page scrolls to it.
-pub fn is_level_jump(previous: &Route, next: &Route) -> bool {
-    matches!(
-        (previous, next),
-        (
-            Route::SpellList { class: a, level: la, .. },
-            Route::SpellList { class: b, level: lb, .. },
-        ) if a == b && la != lb
-    )
-}
-
 /// One row of a list. A text that the spell does not have is empty and leaves no element.
 #[derive(Debug, Default, PartialEq)]
 struct RowText {
@@ -884,29 +861,6 @@ mod tests {
         assert_eq!(spells_noun(1), "1 spell");
         assert_eq!(spells_noun(0), "0 spells");
         assert_eq!(spells_noun(131), "131 spells");
-    }
-
-    #[test]
-    fn a_jump_goes_to_another_level_and_a_filter_stays() {
-        let list = |level, facets: &[(&str, &str)], name: &str| Route::SpellList {
-            class: "Wizard".into(),
-            level,
-            facets: facets
-                .iter()
-                .map(|(f, v)| (f.to_string(), v.to_string()))
-                .collect(),
-            name: name.into(),
-        };
-        let all = list(None, &[], "");
-        let third = list(Some(3), &[], "");
-        assert!(is_level_jump(&all, &third) && !same_spell_list(&all, &third));
-        let evocation = list(Some(3), &[("school", "evocation")], "");
-        assert!(same_spell_list(&third, &evocation) && !is_level_jump(&third, &evocation));
-        assert!(same_spell_list(&evocation, &list(Some(3), &[], "fire")));
-        assert!(!is_level_jump(
-            &third,
-            &Route::spell_list("Cleric", Some(1))
-        ));
     }
 
     #[test]

@@ -6,7 +6,7 @@ use cast_iron_schema::item_slots::OTHER_SLOT;
 use cast_iron_schema::price::{PRICE_BANDS, price_band_named};
 use cast_iron_schema::rule_lists::ABILITY_TAGS;
 use cast_iron_schema::{ChallengeRating, EntryKind};
-use cast_iron_search::{PRINTED_CR_FACET, SearchIndex};
+use cast_iron_search::SearchIndex;
 use std::collections::BTreeMap;
 
 /// Facet fields and their labels for a kind.
@@ -313,68 +313,10 @@ fn capitalize_words(text: &str) -> String {
         .join(" ")
 }
 
-/// A facet value as a result row names it. A spell level stands there without the name of its
-/// menu, so it says that it is a level, and so does a challenge rating.
-fn row_tag(field: &str, value: &str) -> String {
-    match (field, value) {
-        ("spell_level", "0") => "Cantrip".into(),
-        ("spell_level", _) => format!("Level {value}"),
-        ("cr", _) => format!("CR {value}"),
-        (PRINTED_CR_FACET, _) => template_cr_text(value),
-        // Says less than no tag.
-        ("slot", OTHER_SLOT) => String::new(),
-        ("affliction_save", _) => format!("{value} save"),
-        _ => facet_label(field, value),
-    }
-}
-
 /// What a template prints for the CR, as a row says it: `CR +1 or +2`, `CR varies`.
 pub(crate) fn template_cr_text(printed: &str) -> String {
     match printed {
         "Varies" => "CR varies".into(),
         _ => format!("CR {printed}"),
     }
-}
-
-/// Picks 1–2 concise facet metadata tags for a search result row (#794).
-pub(crate) fn row_facet_tags(
-    kind: &str,
-    facets: &[(std::sync::Arc<str>, std::sync::Arc<str>)],
-) -> Vec<String> {
-    let preferred: &[&str] = match kind {
-        "spell" => &["school", "spell_level"],
-        "creature" => &["cr", "creature_type"],
-        "feat" => &["feat_type"],
-        "trap" => &["cr", "trap_type"],
-        "haunt" => &["cr"],
-        "template" => &["template_type", PRINTED_CR_FACET],
-        "affliction" => &["affliction_type", "affliction_save"],
-        _ => &[],
-    };
-    let mut tags = Vec::new();
-    for &field in preferred {
-        if let Some((_, value)) = facets.iter().find(|(f, _)| f.as_ref() == field) {
-            let label = row_tag(field, value);
-            if !label.is_empty() && !tags.contains(&label) {
-                tags.push(label);
-            }
-        }
-        if tags.len() >= 2 {
-            break;
-        }
-    }
-    if tags.is_empty() {
-        // An item's prices are no tag: the exact one is a bare number.
-        for (field, value) in facets
-            .iter()
-            .filter(|(field, _)| !field.starts_with("price_"))
-            .take(2)
-        {
-            let label = row_tag(field, value);
-            if !label.is_empty() && !tags.contains(&label) {
-                tags.push(label);
-            }
-        }
-    }
-    tags
 }

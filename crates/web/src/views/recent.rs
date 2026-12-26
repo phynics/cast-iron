@@ -1,15 +1,17 @@
 //! Recently viewed entries, kept in the `meta` store under `recent`.
 //!
 //! Updates go through the `recents` signal that [`crate::app::AppCtx`] holds for the whole page.
-//! The entry screen records a visit and Quick search shows the list; both use that one signal, so
-//! a visit whose write lands after the layer has read the list still appears there, without a
-//! reload.
+//! The entry screen records a visit, and the empty search and Home show the list. All use that one
+//! signal, so a visit whose write lands later still appears there, without a reload.
 //!
 //! The stored list is never replaced with the signal's. Each write reads it and applies the changes
 //! in one transaction, so a failed read loses no history.
 
+use crate::library::Library;
 use crate::store;
 pub use crate::store::Recent;
+use crate::views::continue_reading::live_target;
+use crate::views::util::kind_name;
 use cast_iron_schema::EntryId;
 use leptos::prelude::*;
 use serde::Deserialize;
@@ -25,7 +27,6 @@ type Row = Value;
 /// One change to the history that the store may not have yet.
 enum Change {
     Visit(Recent),
-    Remove(Box<dyn Fn(&EntryId) -> bool>),
     Clear,
 }
 
@@ -48,7 +49,6 @@ thread_local! {
 fn apply(list: &mut Vec<Recent>, change: &Change) {
     match change {
         Change::Visit(item) => push_recent(list, item.clone()),
-        Change::Remove(matches) => remove_matching(list, matches),
         Change::Clear => list.clear(),
     }
 }
@@ -151,11 +151,6 @@ pub fn push_recent(list: &mut Vec<Recent>, item: Recent) {
     list.truncate(MAX_RECENT);
 }
 
-/// Drops every visit that `matches` names, keeping the order of the rest.
-pub fn remove_matching(list: &mut Vec<Recent>, matches: impl Fn(&EntryId) -> bool) {
-    list.retain(|item| !matches(&item.id));
-}
-
 /// Reads the stored history into `recents`. The app calls this once, at startup. The changes that
 /// still wait for the store are applied to the answer, so a visit or a clear made during the read
 /// holds. A read that fails changes nothing.
@@ -193,10 +188,38 @@ pub async fn clear(recents: RwSignal<Vec<Recent>>) {
     change(recents, Change::Clear).await;
 }
 
-/// Drops every stored visit that `matches` names, so removing a row shown under an alias also
-/// forgets the legacy id it was stored under.
-pub async fn remove(recents: RwSignal<Vec<Recent>>, matches: impl Fn(&EntryId) -> bool + 'static) {
-    change(recents, Change::Remove(Box::new(matches))).await;
+/// The visits to show, newest first. `resolve` maps a stored id to the entry that it opens now, and
+/// drops one that is gone. Two stored ids of one entry are one row, with the entry's own title.
+pub fn visible<T>(
+    recents: &[Recent],
+    resolve: impl Fn(&EntryId) -> Option<(EntryId, T)>,
+) -> Vec<(EntryId, T)> {
+    let mut seen = std::collections::BTreeSet::new();
+    recents
+        .iter()
+        .filter_map(|item| {
+            let row = resolve(&item.id)?;
+            seen.insert(row.0.clone()).then_some(row)
+        })
+        .collect()
+}
+
+/// The last entries that the reader opened, while one of their books is active: the id, the title
+/// and the kind.
+pub fn viewed(library: &Library, recents: &[Recent]) -> Vec<(EntryId, (String, &'static str))> {
+    visible(recents, |stored| {
+        let id = live_target(library, stored)?;
+        let stub = library.stub(&id)?;
+        (library.is_entry_active(&id)).then(|| (id, (stub.title.clone(), kind_name(stub.kind))))
+    })
+}
+
+/// Loads the aliases when a visit has an id that the catalog lacks. It answers once they are there.
+pub async fn ready(library: &Library, recents: RwSignal<Vec<Recent>>) {
+    let unknown = |list: &Vec<Recent>| list.iter().any(|item| library.stub(&item.id).is_none());
+    if !library.aliases_loaded() && recents.with_untracked(unknown) {
+        let _ = library.ensure_aliases().await;
+    }
 }
 
 #[cfg(test)]
@@ -209,6 +232,39 @@ mod tests {
             id: EntryId::parse(format!("a/e-{n}")).unwrap(),
             title: format!("E{n}"),
         }
+    }
+
+    #[test]
+    fn a_stored_legacy_visit_resolves_to_the_kept_entry() {
+        let stored = |id: &str| Recent {
+            id: EntryId::parse(id).unwrap(),
+            title: "Old".to_owned(),
+        };
+        let recents = [
+            stored("ref/tech-misc/silverdisk"),
+            stored("ref/rule/hierophant"),
+            // The same kept entry twice is one row.
+            stored("ref/rule/hierophant"),
+            // Nothing keeps this one, so it is dropped.
+            stored("ref/rule/gone"),
+        ];
+        let rows = visible(&recents, |entry| {
+            let (id, title) = match entry.as_str() {
+                "ref/tech-misc/silverdisk" => ("ref/tech-misc/battery", "Battery"),
+                "ref/rule/hierophant" => ("ref/rule/mythic/hierophant", "Hierophant"),
+                _ => return None,
+            };
+            Some((EntryId::parse(id).unwrap(), title))
+        });
+        assert_eq!(
+            rows.iter()
+                .map(|(id, title)| (id.as_str(), *title))
+                .collect::<Vec<_>>(),
+            [
+                ("ref/tech-misc/battery", "Battery"),
+                ("ref/rule/mythic/hierophant", "Hierophant"),
+            ]
+        );
     }
 
     fn stored(list: &[usize]) -> Value {
@@ -262,13 +318,6 @@ mod tests {
         let (next, list) = edited(Some(json!([{"id": 7}, r(3)])), &changes);
         assert_eq!(list, [r(2)]);
         assert_eq!(next, stored(&[2]));
-    }
-
-    #[test]
-    fn a_removal_drops_the_stored_visit_and_keeps_the_order_of_the_rest() {
-        let remove = Change::Remove(Box::new(|id| *id == r(2).id));
-        let (next, _) = edited(Some(stored(&[3, 2, 1])), &[remove]);
-        assert_eq!(next, stored(&[3, 1]));
     }
 
     #[test]

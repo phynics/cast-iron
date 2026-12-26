@@ -1,6 +1,7 @@
 //! Search: query box, live ranked results, kind/source/facet filters. The route holds the whole
 //! state, so a search is deep-linkable and back works. Typing replaces the history entry after
-//! a short pause; toggling a filter or leaving Home with a query pushes one.
+//! a short pause; a choice of a kind or a filter pushes one. The field itself is in the frame of
+//! the app ([`crate::views::search_field`]).
 
 use crate::facets::{drop_unindexed, facet_fields_for, facet_label, prune_facets};
 use crate::fmt;
@@ -10,23 +11,27 @@ use crate::library::use_library;
 use crate::linked::{self, Limit, Linked, NoLimit};
 use crate::route::{self, Route, navigate, replace, use_route};
 use crate::search_run::{
-    FacetCache, Found, Options, SearchHit, SectionHit, Shape, find, materialize_search_hits,
-    next_hits,
+    Found, Options, RunCache, SearchHit, find, materialize_search_hits, next_hits, section_rows,
 };
 use crate::views::book_series::adventure_sections;
 use crate::views::book_tier::Tier;
 use crate::views::categories as menus;
 use crate::views::filter_menu::{
-    FilterMenuButton, MenuSpec, MenuState, MultiFilterMenuPanel, MultiOption, multi_trigger_text,
+    FilterMenuButton, MenuSpec, MenuState, MultiFilterMenuPanel, MultiOption, button_id,
+    focus_by_id, multi_trigger_text, one_open, panel_id,
 };
 use crate::views::icons;
-use crate::views::quick_search::{QuickSearch, STARTERS, focus_results_field};
-use crate::views::scope::{FilterPill, Scope, ScopePill};
+use crate::views::list_controls::{LIST_ID, strip_frame};
+use crate::views::scope::Scope;
+use crate::views::search_field::{Wired, use_search_field};
+use crate::views::search_start::SearchStart;
 use crate::views::util::{
     addon_name, kind_and_book, kind_name, local_resource, scroll_nearest, set_title, typing_pause,
 };
-use cast_iron_schema::{EntryId, EntryKind, RelationLabel, SourceInfo};
-use cast_iron_search::{FilterCounts, Filters, Hit, Query, SearchIndex, Snippet, normalize};
+use cast_iron_schema::{EntryId, EntryKind, SourceInfo};
+use cast_iron_search::{
+    FilterCounts, Filters, Hit, HitSummary, Query, SearchIndex, Snippet, normalize,
+};
 use leptos::prelude::*;
 use leptos::task::spawn_local;
 use std::collections::{BTreeMap, BTreeSet};
@@ -46,6 +51,8 @@ const FAST_DEBOUNCE_MS: u32 = 40;
 pub const ONE_LETTER_MS: u32 = 250;
 /// How long the rows stand before the rules among them are read. A search before that reads none.
 const RULE_NOTES_MS: u32 = 250;
+/// How long the count stands still before a screen reader hears it.
+const ANNOUNCE_MS: u32 = 700;
 /// Publications shown before the reader asks for the rest.
 const PUBLICATION_TOP: usize = 12;
 
@@ -103,18 +110,10 @@ fn chip_count(
     counts.with(|c| c.as_ref().map_or(total, |c| pick(c) as usize))
 }
 
-/// A facet group with at most this many values stays a row of Filter pills; a larger one is a
-/// multi-select filter menu (DESIGN.md, "Filter menu"). Four short values fit one row at 320 px.
-const PILL_LIMIT: usize = 4;
-
-fn as_pills(values: usize) -> bool {
-    values <= PILL_LIMIT
-}
-
 /// The menu of a facet field and the noun its row counts name: `CR 10, 4 creatures`. The specs of
 /// the list pages are reused, so the words match; a field that no list page filters has its own.
-/// A list page shows one kind, so its button can say `Type`; the search panel can show several
-/// kinds at once, so here such a button names its kind (`Creature type: All types`).
+/// A search can be of several kinds, so a group names its kind (`Creature type`). [`menu_name`] is the
+/// short one.
 fn facet_menu_spec(field: &str) -> Option<(MenuSpec, (&'static str, &'static str))> {
     const SPELLS: (&str, &str) = ("spell", "spells");
     const CREATURES: (&str, &str) = ("creature", "creatures");
@@ -169,6 +168,7 @@ fn facet_menu_spec(field: &str) -> Option<(MenuSpec, (&'static str, &'static str
         "creature_subtype" => (menus::CREATURE_SUBTYPE_MENU, CREATURES),
         "item_category" => (scoped(menus::ITEM_CATEGORY_MENU), ITEMS),
         "slot" => (menus::ITEM_SLOT_MENU, ITEMS),
+        "race_group" => (scoped(menus::RACE_GROUP_MENU), ("race", "races")),
         "class_type" => (
             own(
                 "class_type",
@@ -208,6 +208,29 @@ fn facet_menu_spec(field: &str) -> Option<(MenuSpec, (&'static str, &'static str
         "template_cr" => (scoped(menus::TEMPLATE_CR_MENU), ("template", "templates")),
         _ => return None,
     })
+}
+
+/// The name of a menu while one kind is chosen: the strip says which, so `Spell level` is `Level`.
+fn menu_name(spec: &MenuSpec) -> &'static str {
+    match spec.field {
+        "spell_level" => "Level",
+        "class" | "archetype_class" => "Class",
+        "feat_type" | "class_type" | "creature_type" | "affliction_type" | "trap_type"
+        | "template_type" => "Type",
+        "item_category" | "trait_category" => "Category",
+        "race_group" => "Group",
+        _ => spec.group,
+    }
+}
+
+/// What the button of a menu says: `Level: All levels`, `Level 3`, `Level: 2 chosen`.
+fn menu_text(spec: &MenuSpec, labels: &[String]) -> String {
+    let text = multi_trigger_text(spec, labels);
+    match labels {
+        [] => text,
+        _ if text.ends_with(" chosen") => text,
+        _ => text.replacen(": ", " ", 1),
+    }
 }
 
 /// `facets` with the values of `field` replaced by `values`, in the order given. The other
@@ -585,6 +608,8 @@ struct SearchState {
     facets: Vec<(String, String)>,
     /// The entry whose references limit the search (#1012).
     linked: Option<Linked>,
+    /// The list of book sections is open. It is a choice beside the kinds.
+    sections: bool,
 }
 
 impl SearchState {
@@ -596,20 +621,20 @@ impl SearchState {
                 sources,
                 facets,
                 linked,
-                ..
+                sections,
             } => Self {
                 q: q.clone(),
                 kinds: kinds.clone(),
                 sources: sources.clone(),
                 facets: facets.clone(),
                 linked: linked.clone(),
+                // An address with a kind was made for its entries.
+                sections: *sections && kinds.is_empty(),
             },
             _ => Self::default(),
         }
     }
 
-    /// The results route. It never carries the open Book sections row, so a new query or a
-    /// filter change folds the row again.
     fn route(&self) -> Route {
         Route::Search {
             q: self.q.clone(),
@@ -617,7 +642,7 @@ impl SearchState {
             sources: self.sources.clone(),
             facets: self.facets.clone(),
             linked: self.linked.clone(),
-            sections: false,
+            sections: self.sections,
         }
     }
 
@@ -643,7 +668,7 @@ impl SearchState {
     /// The hint in the field. A limited search looks through the entries that the page lists.
     fn placeholder(&self) -> String {
         match (&self.linked, self.kinds.as_slice()) {
-            (None, _) => "Search spells, feats, rules…".to_string(),
+            (None, _) => "Search the rules".to_string(),
             (Some(_), [kind]) => format!("Search these {}", kind.label().to_lowercase()),
             (Some(_), _) => "Search these entries".to_string(),
         }
@@ -660,22 +685,6 @@ fn search_scope(library: &crate::library::Library, state: &SearchState) -> Optio
             .map(|source| source.title.clone());
         scope.with_source_title(title)
     })
-}
-
-/// The id and the title of each chosen publication, when the page has no scope that names it. A
-/// book that the library does not hold has its own hint.
-fn books_outside_scope(
-    library: &crate::library::Library,
-    state: &SearchState,
-) -> Vec<(String, String)> {
-    if Scope::of_search(&state.kinds, &state.facets, &state.sources).is_some() {
-        return Vec::new();
-    }
-    state
-        .sources
-        .iter()
-        .filter_map(|id| Some((id.clone(), library.source(id)?.title.clone())))
-        .collect()
 }
 
 /// "Did you mean magic missile?": one link that runs the corrected text. It keeps the kinds,
@@ -720,13 +729,8 @@ enum Phase {
         hits: Vec<SearchHit>,
         active_shown: usize,
         groups: usize,
-        sections: Vec<SectionHit>,
-        section_total: usize,
         /// A corrected spelling of the query, when it found little and a near name exists.
         correction: Option<String>,
-        /// When the chosen kind has no match: the other kinds that hold an entry of the typed
-        /// name, with their number of matches.
-        named_kinds: Vec<(EntryKind, u32)>,
     },
     /// The address limits the search to the references of an entry, and there are none to list.
     NoLimit(String),
@@ -749,34 +753,6 @@ fn note_on<'a>(notes: &'a RuleNotes, id: &str) -> Option<&'a RuleNote> {
     Some(note)
 }
 
-/// Kinds offered when the chosen kind has no match.
-const RECOVERY_KINDS: usize = 4;
-
-/// Matches the query found in inactive books: how many results they are, the book that holds the
-/// most, and how many other books hold the rest.
-#[derive(Debug, Clone, PartialEq, Eq)]
-struct InactiveMatches {
-    count: usize,
-    title: String,
-    others: usize,
-}
-
-impl InactiveMatches {
-    /// `729 matches in inactive books (Inner Sea Gods and 20 others).` One name alone would say
-    /// that every match is in that book.
-    fn line(&self) -> String {
-        let others = match self.others {
-            0 => String::new(),
-            n => format!(" and {}", fmt::pluralize(n, "other", "others")),
-        };
-        format!(
-            "{} in inactive books ({}{others}).",
-            fmt::pluralize(self.count, "match", "matches"),
-            self.title
-        )
-    }
-}
-
 /// What to try when nothing matches. A correction already says to check the spelling, and hidden
 /// matches show that the words are spelled right. A filter is named only while one is on.
 fn empty_advice(corrected: bool, hidden: bool, filtered: bool) -> &'static str {
@@ -788,22 +764,6 @@ fn empty_advice(corrected: bool, hidden: bool, filtered: bool) -> &'static str {
         (false, false, true) => "Check the spelling, use fewer words, or clear a filter.",
         (false, false, false) => "Check the spelling, or use fewer words.",
     }
-}
-
-/// The kinds to offer when the chosen kind has no match, each with its number of matches: first
-/// every kind that has an entry of exactly the typed name, then those with the most matches.
-fn recovery_kinds(
-    named: &[(EntryKind, u32)],
-    mut others: Vec<(EntryKind, u32)>,
-) -> Vec<(EntryKind, u32)> {
-    others.retain(|(kind, _)| !named.iter().any(|(known, _)| known == kind));
-    cast_iron_sort::sort_by(&mut others, |a, b| b.1.cmp(&a.1));
-    let rest = RECOVERY_KINDS.saturating_sub(named.len());
-    named
-        .iter()
-        .copied()
-        .chain(others.into_iter().take(rest))
-        .collect()
 }
 
 #[derive(Clone, PartialEq)]
@@ -823,71 +783,6 @@ fn pointer_is_fine() -> bool {
     web_sys::window()
         .and_then(|w| w.match_media("(pointer: fine)").ok().flatten())
         .is_some_and(|m| m.matches())
-}
-
-/// Focuses the search field for typing at the end of its text.
-fn focus_at_end(input: &web_sys::HtmlInputElement, prevent_scroll: bool) {
-    let options = web_sys::FocusOptions::new();
-    options.set_prevent_scroll(prevent_scroll);
-    let _ = input.focus_with_options(&options);
-    // WebKit puts the caret at the start of a value that was set before the focus, such as the
-    // text that Quick search handed over.
-    let end = u32::try_from(input.value().encode_utf16().count()).unwrap_or(0);
-    let _ = input.set_selection_range(end, end);
-}
-
-/// True when the event target is a text field or sits inside a contenteditable region, where
-/// `/` is a character rather than a shortcut.
-fn is_text_entry(target: &web_sys::EventTarget) -> bool {
-    let Some(node) = target.dyn_ref::<web_sys::Node>() else {
-        return false;
-    };
-    let mut current = Some(node.clone());
-    while let Some(node) = current {
-        if let Some(element) = node.dyn_ref::<web_sys::HtmlElement>()
-            && (matches!(element.tag_name().as_str(), "INPUT" | "TEXTAREA" | "SELECT")
-                || element.is_content_editable())
-        {
-            return true;
-        }
-        current = node.parent_node();
-    }
-    false
-}
-
-/// Slash, Ctrl+F and Command+F focus the results field on Search and open Quick search elsewhere.
-pub fn install_slash_shortcut(quick: QuickSearch) {
-    let handle = window_event_listener(leptos::ev::keydown, move |ev| {
-        if ev.is_composing() {
-            return;
-        }
-        // Exactly one modifier: Control+Command+F belongs to macOS.
-        let is_find = ev.ctrl_key() != ev.meta_key()
-            && !ev.alt_key()
-            && !ev.shift_key()
-            && ev.key().eq_ignore_ascii_case("f");
-        if is_find {
-            ev.prevent_default();
-            if quick.is_open() {
-                quick.focus_input();
-            } else if !focus_results_field() {
-                quick.open();
-            }
-            return;
-        }
-        // Match the produced character, not Shift: some layouts (German, French) need Shift for `/`.
-        if ev.key() != "/" || ev.ctrl_key() || ev.meta_key() || ev.alt_key() {
-            return;
-        }
-        if quick.is_open() || ev.target().is_some_and(|target| is_text_entry(&target)) {
-            return;
-        }
-        ev.prevent_default();
-        if !focus_results_field() {
-            quick.open();
-        }
-    });
-    on_cleanup(move || handle.remove());
 }
 
 // ---- view -------------------------------------------------------------------------------
@@ -932,6 +827,7 @@ pub const MISSING_BOOK_LINE: &str =
 #[derive(Clone)]
 struct CachedPageResults {
     seq: u64,
+    sections: Vec<HitSummary>,
     index: Rc<SearchIndex>,
     query: Query,
     grouped: Vec<SearchHit>,
@@ -1021,7 +917,10 @@ pub fn Search() -> impl IntoView {
     set_title("Search");
 
     let state = Memo::new(move |_| SearchState::from_route(&route.get()));
-    let text = RwSignal::new(state.get_untracked().q);
+    let field = use_search_field();
+    let text = field.text;
+    text.set(state.with_untracked(|s| s.q.clone()));
+    crate::views::util::effect(move || field.placeholder.set(state.with(SearchState::placeholder)));
     // The last text that this screen wrote to the route. A route change with another text came
     // from outside (back or forward) and replaces the box.
     let written = StoredValue::new(text.get_untracked());
@@ -1029,12 +928,6 @@ pub fn Search() -> impl IntoView {
     // How many pages of results the history entry showed, so Back finds the rows it left (#956).
     let left_pages = || route::kept_shown().map_or(1, |pages| pages.max(1) as usize);
     let pages = RwSignal::new(left_pages());
-    // Whether the folded Book sections row is open. The flag is part of the URL, so Back from a
-    // section returns with the row open; a toggle replaces the entry instead of adding one. A
-    // memo of its own keeps a toggle from re-running the search. Typing or a filter writes a
-    // route without the flag, which folds the row.
-    let sections_open =
-        Memo::new(move |_| matches!(route.get(), Route::Search { sections: true, .. }));
     let phase = RwSignal::new(Phase::Idle);
     let search_ms = RwSignal::new(None::<f64>);
     // How long the last search kept the page busy, which decides the pause before the next one.
@@ -1045,10 +938,11 @@ pub fn Search() -> impl IntoView {
     let index_ms = RwSignal::new(None::<f64>);
     let index = RwSignal::new_local(None::<Rc<SearchIndex>>);
     let eligible_facets = RwSignal::new(Vec::<(String, Vec<String>)>::new());
-    // Facet values do not depend on the query or the active filters: only on the library and
-    // the active-book selection. Cache them per revision so typing and toggling chips do not
-    // rescan every indexed document for every field on every search.
-    let facet_values_cache = StoredValue::new(FacetCache::None);
+    // The values of the filters and the rows of each kind, which most runs share.
+    let run_cache = StoredValue::new(RunCache::default());
+    // The rows of each kind for these words. `None` before the reader has asked for something.
+    let kind_rows = RwSignal::new(None::<Vec<(EntryKind, usize)>>);
+    let section_total = RwSignal::new(0usize);
     let discovery_cache = StoredValue::new_local(None::<(u64, Rc<crate::discovery::Discovery>)>);
     // The entries that the last limit named. What an entry refers to can change with the active
     // books, so the selection is part of the key.
@@ -1080,16 +974,13 @@ pub fn Search() -> impl IntoView {
     // search keeps showing the previous numbers. `None` until the first result: chips then show
     // the totals for the active books, which is what an empty search counts anyway.
     let counts = RwSignal::new(None::<FilterCounts>);
-    // Matches that the active-book filter removed, with the book to name. `None` while every
-    // book is active or nothing is hidden.
+    // How many rows the inactive books hold, and whether they stand after the others.
     let reveal = RwSignal::new(false);
-    let inactive = RwSignal::new(None::<InactiveMatches>);
+    let inactive = RwSignal::new(0usize);
     let seq = StoredValue::new(0u64);
     let cached_pages = StoredValue::new_local(None::<CachedPageResults>);
-    let filters_open = RwSignal::new(false);
     let publication_filter = RwSignal::new(String::new());
     let publications_open = RwSignal::new(false);
-    let input_ref = NodeRef::<leptos::html::Input>::new();
 
     crate::views::util::effect(move || {
         let q = state.with(|s| s.q.clone());
@@ -1102,25 +993,19 @@ pub fn Search() -> impl IntoView {
     // Back to an offset further down waits with the focus until the rows are there: WebKit keeps a
     // focused field in view while the page grows, also after a focus that must not scroll (#949).
     let late_focus = StoredValue::new_local(None::<FocusTicket>);
-    crate::views::util::effect(move || {
-        if let Some(input) = input_ref.get()
-            && pointer_is_fine()
-        {
-            if route::restores_offset() {
-                late_focus.set_value(Some(FocusTicket::take()));
-            } else {
-                focus_at_end(&input, false);
-            }
+    if pointer_is_fine() {
+        if route::restores_offset() {
+            late_focus.set_value(Some(FocusTicket::take()));
+        } else {
+            field.focus();
         }
-    });
+    }
     let focus_late = move || {
-        if let Some(ticket) = late_focus.try_update_value(Option::take).flatten()
-            && let Some(input) = input_ref.get_untracked()
-        {
+        if let Some(ticket) = late_focus.try_update_value(Option::take).flatten() {
             // The frame that finishes the restore, after its scroll.
             request_animation_frame(move || {
                 if ticket.verdict() == Verdict::Proceed {
-                    focus_at_end(&input, true);
+                    field.focus();
                 }
             });
         }
@@ -1170,7 +1055,9 @@ pub fn Search() -> impl IntoView {
                 if !runs {
                     cached_pages.update_value(|slot| *slot = None);
                     phase.set(Phase::Idle);
-                    inactive.set(None);
+                    inactive.set(0);
+                    kind_rows.set(None);
+                    section_total.set(0);
                     focus_late();
                     // Warm the index so the first keystroke does not wait for it.
                     ensure_index(&library, index, index_ms, phase, false, &alive).await;
@@ -1225,7 +1112,7 @@ pub fn Search() -> impl IntoView {
                             }
                             Err(none) => {
                                 cached_pages.set_value(None);
-                                inactive.set(None);
+                                inactive.set(0);
                                 counts.set(Some(FilterCounts::default()));
                                 phase.set(match none {
                                     NoLimit::Failed(message) => Phase::Failed(message.to_string()),
@@ -1250,7 +1137,7 @@ pub fn Search() -> impl IntoView {
                 let ready = match ready {
                     Ok(ready) => ready,
                     Err(error) => {
-                        inactive.set(None);
+                        inactive.set(0);
                         phase.set(Phase::Failed(error.to_string()));
                         return;
                     }
@@ -1265,12 +1152,10 @@ pub fn Search() -> impl IntoView {
                 let began = now();
                 let index_wait_ms = began - search_began;
                 let options = Options {
-                    shape: Shape::Page {
-                        kinds: &current.kinds,
-                    },
+                    kinds: &current.kinds,
                     include_inactive: include,
                 };
-                let Some(found) = facet_values_cache.try_update_value(|cache| {
+                let Some(found) = run_cache.try_update_value(|cache| {
                     find(
                         &ready,
                         revision_state.as_deref(),
@@ -1287,20 +1172,13 @@ pub fn Search() -> impl IntoView {
                     active_rows,
                     total,
                     inactive_count,
-                    inactive_book,
                     sections,
-                    section_total,
                     correction,
-                    named_kinds,
+                    kind_rows: of_kinds,
                     counts: fresh_counts,
                     facets,
                     engine_ms,
                 } = found;
-                let message = inactive_book.map(|(title, others)| InactiveMatches {
-                    count: inactive_count,
-                    title,
-                    others,
-                });
                 let groups = rows.len();
                 let (mut hits, active_shown) = next_hits(&rows, active_rows, 0, 0, page_limit);
                 let found_ms = now() - began;
@@ -1322,16 +1200,17 @@ pub fn Search() -> impl IntoView {
                 }
                 let drawing = now();
                 materialize_search_hits(&ready.index, &query, &mut hits);
+                section_total.set(sections.len());
+                kind_rows.set(Some(of_kinds));
                 cached_pages.set_value(Some(CachedPageResults {
                     seq: id,
+                    sections,
                     index: ready.index,
                     query,
                     grouped: rows,
                     active_groups: active_rows,
                 }));
-                if inactive.get_untracked() != message {
-                    inactive.set(message);
-                }
+                inactive.set(inactive_count);
                 eligible_facets.set(facets);
                 if let Some(fresh) = fresh_counts {
                     counts.set(Some(fresh));
@@ -1339,7 +1218,6 @@ pub fn Search() -> impl IntoView {
                 search_ms.set(Some(engine_ms));
                 // Recorded two frames after the results are shown, if no newer run replaced this one.
                 crate::diagnostics::record_search_painted(
-                    crate::diagnostics::SearchKind::Results,
                     crate::diagnostics::SearchSample {
                         query_chars: u32::try_from(current.q.chars().count()).unwrap_or(u32::MAX),
                         hits: u32::try_from(total).unwrap_or(u32::MAX),
@@ -1355,10 +1233,7 @@ pub fn Search() -> impl IntoView {
                     hits,
                     active_shown,
                     groups,
-                    sections,
-                    section_total,
                     correction,
-                    named_kinds,
                 });
                 // The page was one line high when Back restored its offset. The focus goes in the
                 // same frame, after the scroll.
@@ -1503,6 +1378,8 @@ pub fn Search() -> impl IntoView {
         let mut next = state.get_untracked();
         next.q = text.get_untracked();
         edit(&mut next);
+        // A kind is a choice in the place of the sections.
+        next.sections &= next.kinds.is_empty();
         next.facets = prune_facets(&next.facets, &next.kinds);
         // A choice that changes nothing brings no new results, and must not move a later page.
         refiltered.set_value(next != state.get_untracked());
@@ -1513,7 +1390,7 @@ pub fn Search() -> impl IntoView {
     let facet_groups = Memo::new(move |_: Option<&Vec<FacetGroup>>| {
         let _revision = facet_library.selection_revision().get();
         let kinds = state.with(|s| s.kinds.clone());
-        let groups: Vec<FacetGroup> = eligible_facets.with(|facets| {
+        let mut groups: Vec<FacetGroup> = eligible_facets.with(|facets| {
             facet_fields_for(&kinds)
                 .into_iter()
                 .map(|(field, label)| {
@@ -1531,6 +1408,12 @@ pub fn Search() -> impl IntoView {
                 .filter(|g| !g.values.is_empty())
                 .collect()
         });
+        // A level is what a reader of spells looks for first.
+        cast_iron_sort::sort_by_key(&mut groups, |group| {
+            ["spell_level", "school", "class"]
+                .iter()
+                .position(|field| *field == group.field)
+        });
         groups
     });
 
@@ -1541,7 +1424,6 @@ pub fn Search() -> impl IntoView {
         discovery_for(&count_library, discovery_cache, revision)
             .kind_counts_counted(|id| state.as_ref().is_none_or(|state| !state.hides(id)))
     });
-    let kind_counts = kind_counts.get();
     // One pass over the eligible entries for every publication chip. Computing this inside
     // each chip's count closure rebuilt the whole discovery set once per source, which is
     // seconds of work on a library with hundreds of publications.
@@ -1560,113 +1442,6 @@ pub fn Search() -> impl IntoView {
                 }),
         )
     });
-    // The Kind group is one menu, like a large facet group: a tick goes through `change_filters`,
-    // so the facets tied to a dropped kind go with it and the history keeps a step per change.
-    // The counts are the active books' totals until the first result arrives.
-    let kind_menu = {
-        let spec = MenuSpec {
-            field: "kind",
-            group: "Kind",
-            all_label: "All kinds",
-            find_label: "Find a kind",
-            list_label: "Kind",
-            singular: "kind",
-            plural: "kinds",
-        };
-        let menu = MenuState::new();
-        let totals: Vec<(&'static str, usize)> = kind_counts
-            .iter()
-            .map(|(kind, total)| (kind.slug(), *total))
-            .collect();
-        // A kind may exist only in inactive books. Its count updates on reveal.
-        let held = library.kind_counts();
-        let options: Vec<MultiOption> = EntryKind::ALL
-            .into_iter()
-            .filter(|kind| {
-                held.iter().any(|(held, _)| held == kind)
-                    || state.with_untracked(|s| s.kinds.contains(kind))
-            })
-            .map(|kind| MultiOption {
-                value: kind.slug().to_string(),
-                label: kind.label().to_string(),
-                count: 0,
-            })
-            .collect();
-        let chosen = Signal::derive(move || {
-            state.with(|s| {
-                s.kinds
-                    .iter()
-                    .map(|kind| kind.slug().to_string())
-                    .collect::<Vec<_>>()
-            })
-        });
-        let button_text = Signal::derive(move || {
-            let names: Vec<String> = state.with(|s| {
-                s.kinds
-                    .iter()
-                    .map(|kind| kind.label().to_string())
-                    .collect()
-            });
-            Some(multi_trigger_text(&spec, &names))
-        });
-        let narrowed = Signal::derive(move || state.with(|s| !s.kinds.is_empty()));
-        // `All kinds` keeps the typed text and the other filters, and drops the facets of the
-        // kinds it clears.
-        let all_href = Signal::derive(move || {
-            let mut next = state.get();
-            next.q = text.get();
-            next.kinds.clear();
-            next.facets = prune_facets(&next.facets, &next.kinds);
-            next.route().href()
-        });
-        let on_change = Callback::new(move |slugs: Vec<String>| {
-            change_filters(&|s| {
-                s.kinds = slugs
-                    .iter()
-                    .filter_map(|slug| EntryKind::from_slug(slug))
-                    .collect();
-            });
-        });
-        let count_of = Callback::new(move |slug: String| {
-            let total = totals
-                .iter()
-                .find(|(known, _)| *known == slug)
-                .map_or(0, |(_, total)| *total);
-            Some(chip_count(counts, total, |c| c.kind(&slug)))
-        });
-        view! {
-            <div class="filter-group filter-menu-group">
-                <div class="filter-menu">
-                    <FilterMenuButton spec state=menu text=button_text narrowed focus=false />
-                </div>
-                <MultiFilterMenuPanel spec state=menu options chosen all_href
-                    count_noun=("entry", "entries") on_change count_of />
-            </div>
-        }
-    };
-    let quick_scopes = [
-        ("All entries", None),
-        ("Rules text", Some(EntryKind::Rule)),
-        ("Spells", Some(EntryKind::Spell)),
-        ("Feats", Some(EntryKind::Feat)),
-    ]
-    .into_iter()
-    .map(|(label, kind)| {
-        let selected = move || {
-            state.with(|s| match kind {
-                Some(kind) => s.kinds.as_slice() == [kind],
-                None => s.kinds.is_empty(),
-            })
-        };
-        view! {
-            <button class="scope-choice" type="button" aria-pressed=move || selected().to_string()
-                id=kind.is_none().then_some("scope-all")
-                on:click=move |_| change_filters(&|s| s.kinds = kind.into_iter().collect())>
-                {label}
-            </button>
-        }
-    })
-    .collect_view();
     // Every publication chip is kept out of the DOM until its publication matches. The list is
     // rendered in the same order a reader sees, so keyboard focus follows the page.
     let publication_sources = library.sources().to_vec();
@@ -1865,7 +1640,7 @@ pub fn Search() -> impl IntoView {
     let publication_summary = move || {
         let page = publication_view.get();
         let filter = publication_filter.with(|filter| filter.clone());
-        let hidden = !reveal.get() && inactive.with(Option::is_some);
+        let hidden = !reveal.get() && inactive.get() > 0;
         publication_summary_line(&page, &filter, publications_open.get(), hidden)
     };
     let publication_tools = view! {
@@ -1912,15 +1687,149 @@ pub fn Search() -> impl IntoView {
         </Show>
     };
 
-    // One menu for a large facet group. Values of one field combine with OR, as the engine does.
+    // The label of the limit. The title of an entry under its own id is known at once; a legacy id
+    // waits for the search to resolve it.
+    let limit_label = move |library: &crate::library::Library| -> Option<String> {
+        let wanted = state.with(|s| s.linked.clone())?;
+        let known = EntryId::parse(wanted.id.clone())
+            .ok()
+            .and_then(|id| library.stub(&id).map(|stub| stub.title.clone()));
+        let title = known.map(Some).or_else(|| {
+            limit_title.with(|found| {
+                let (linked, title) = found.as_ref()?;
+                (*linked == wanted).then(|| title.clone())
+            })
+        })?;
+        Some(
+            wanted
+                .way
+                .label(title.as_deref().unwrap_or("a missing entry")),
+        )
+    };
+    // The kinds of the strip, in the order of Home. Before the reader asks for something they are
+    // those that the active books hold; then those with a row, and the chosen ones.
+    let strip_kinds = Memo::new(move |_: Option<&Vec<EntryKind>>| {
+        let held: Vec<EntryKind> = match kind_rows.get() {
+            Some(rows) => rows.into_iter().map(|(kind, _)| kind).collect(),
+            None => kind_counts.with(|counts| {
+                let held = counts.iter().filter(|(_, count)| *count > 0);
+                held.map(|(kind, _)| *kind).collect()
+            }),
+        };
+        state.with(|s| {
+            let kinds = strip_order().into_iter();
+            kinds
+                .filter(|kind| held.contains(kind) || s.kinds.contains(kind))
+                .collect()
+        })
+    });
+    let all_rows = Memo::new(move |_| {
+        kind_rows.with(|rows| Some(rows.as_ref()?.iter().map(|(_, count)| count).sum::<usize>()))
+    });
+    // Words that only the book sections hold show them without a choice.
+    let shows_sections = Memo::new(move |_| {
+        section_total.get() > 0
+            && state.with(|s| s.sections || s.filter_count() == 0 && all_rows.get() == Some(0))
+    });
+    let book_menu = MenuState::new();
+    // Another choice of the strip keeps the words, the books and the limit.
+    let stop_href = move |kinds: Vec<EntryKind>, sections: bool| {
+        Signal::derive(move || {
+            let mut next = state.get();
+            next.q = text.get();
+            next.facets = prune_facets(&next.facets, &kinds);
+            next.kinds = kinds.clone();
+            next.sections = sections;
+            next.route().href()
+        })
+    };
+    let stop = move |label: &'static str,
+                     count: Signal<Option<usize>>,
+                     href: Signal<String>,
+                     current: Signal<bool>| {
+        view! {
+            <a class="jump" href=move || href.get()
+                aria-current=move || current.get().then_some("true")
+                on:click=move |_| {
+                    // The address of the link has the words as they are typed.
+                    typing_gen.update_untracked(|g| *g += 1);
+                    refiltered.set_value(true);
+                    book_menu.open.set(false);
+                }>
+                <span>{label}</span>" "
+                {move || count.get().map(|count| view! {
+                    <span class="jump-count">{fmt::count(count)}</span>
+                })}
+            </a>
+        }
+    };
+    let strip = move || {
+        let first = stop(
+            "All",
+            all_rows.into(),
+            stop_href(Vec::new(), false),
+            Signal::derive(move || state.with(|s| s.kinds.is_empty()) && !shows_sections.get()),
+        );
+        let kinds = view! {
+            <For each=move || strip_kinds.get() key=|kind| *kind children=move |kind| {
+                let count = Signal::derive(move || {
+                    kind_rows.with(|rows| {
+                        let row = rows.as_ref()?.iter().find(|(known, _)| *known == kind);
+                        Some(row.map_or(0, |(_, count)| *count))
+                    })
+                });
+                let current = Signal::derive(move || state.with(|s| s.kinds.contains(&kind)));
+                view! { <li>{stop(kind.label(), count, stop_href(vec![kind], false), current)}</li> }
+            } />
+        };
+        let sections = move || {
+            (section_total.get() > 0).then(|| {
+                let count = Signal::derive(move || Some(section_total.get()));
+                view! {
+                    <li>{stop("Book sections", count, stop_href(Vec::new(), true), shows_sections.into())}</li>
+                }
+            })
+        };
+        let items = view! { <li class="book-strip-chapters">{first}</li>{kinds}{sections} };
+        let track = Signal::derive(move || {
+            state.track();
+            strip_kinds.track();
+        });
+        strip_frame("Kinds".into(), "search-strip", items.into_any(), track)
+    };
+
+    // One button of the row: the menu, and a cross that takes its choice away.
+    let menu_cell = move |spec: MenuSpec,
+                          menu: MenuState,
+                          button_text: Signal<Option<String>>,
+                          narrowed: Signal<bool>,
+                          clear: Callback<()>| {
+        view! {
+            <div class="search-menu" class:search-menu-on=move || narrowed.get()>
+                <FilterMenuButton spec state=menu text=button_text narrowed focus=false short=true />
+                {move || narrowed.get().then(|| {
+                    let name = format!("Clear {}", button_text.get_untracked().unwrap_or_default());
+                    view! {
+                        <button type="button" class="search-menu-clear" aria-label=name on:click=move |_| {
+                            clear.run(());
+                            // The cross goes away with the choice.
+                            focus_by_id(&button_id(&spec));
+                        }>{icons::close()}</button>
+                    }
+                })}
+            </div>
+        }
+        .into_any()
+    };
+    // One menu for each filter. Values of one field combine with OR, as the engine does.
     // The route stays the state: a tick replaces the field's values in the address and the page
     // reads them back without rebuilding, so the panel stays open and the tick keeps focus.
     // Every read of `state` and `counts` is inside a closure below, never in the builder itself.
     let facet_menu = move |group: FacetGroup,
                            spec: MenuSpec,
+                           menu: MenuState,
                            noun: (&'static str, &'static str)| {
         let field = group.field;
-        let menu = MenuState::new();
         let options: Vec<MultiOption> = group
             .values
             .into_iter()
@@ -1955,7 +1864,7 @@ pub fn Search() -> impl IntoView {
                     })
                     .collect()
             });
-            Some(multi_trigger_text(&spec, &names))
+            Some(menu_text(&spec, &names))
         });
         let narrowed = Signal::derive(move || chosen.with(|values| !values.is_empty()));
         // `All` keeps the typed text and every other field's choices.
@@ -1972,117 +1881,111 @@ pub fn Search() -> impl IntoView {
         let count_of = Callback::new(move |value: String| {
             counts.with(|c| c.as_ref().map(|c| c.facet(field, &value) as usize))
         });
-        view! {
-            <div class="filter-group filter-menu-group">
-                <div class="filter-menu">
-                    <FilterMenuButton spec state=menu text=button_text narrowed focus=false />
-                </div>
-                <MultiFilterMenuPanel spec state=menu options chosen all_href count_noun=noun
-                    on_change count_of />
-            </div>
-        }
-        .into_any()
+        let clear = Callback::new(move |()| on_change.run(Vec::new()));
+        let panel = view! {
+            <MultiFilterMenuPanel spec state=menu options chosen all_href count_noun=noun
+                on_change count_of />
+        };
+        (
+            menu_cell(spec, menu, button_text, narrowed, clear),
+            panel.into_any(),
+        )
     };
-    let facet_view = move || {
-        option_groups.track();
-        let groups = facet_groups.get();
-        if groups.is_empty() {
-            // Read inside the view, so a kind chosen or cleared later shows or hides the hint
-            // without rebuilding the groups.
-            return view! {
-                <Show when=move || state.with(|s| s.kinds.is_empty())>
-                    <p class="hint">"Choose a kind to filter by school, level, CR, and more."</p>
-                </Show>
-            }
-            .into_any();
-        }
-        groups
-            .into_iter()
-            .map(|group| {
-                if !as_pills(group.values.len())
-                    && let Some((spec, mut noun)) = facet_menu_spec(group.field)
-                {
-                    // Traps and haunts have ratings too, so a rating does not count creatures
-                    // alone.
-                    let kinds = state.with_untracked(|s| s.kinds.clone());
-                    if group.field == "cr"
-                        && kinds
-                            .iter()
-                            .any(|kind| matches!(kind, EntryKind::Trap | EntryKind::Haunt))
-                    {
+    let book_spec = MenuSpec {
+        field: "book",
+        group: "Book",
+        all_label: "All books",
+        find_label: "Find a book",
+        list_label: "Book",
+        singular: "book",
+        plural: "books",
+    };
+    let book_library = library.clone();
+    let book_text = Signal::derive(move || {
+        let names: Vec<String> = state.with(|s| {
+            let title = |id: &String| book_library.source(id).map(|book| book.title.clone());
+            s.sources.iter().filter_map(title).collect()
+        });
+        Some(match names.as_slice() {
+            // The title of a book needs no word before it.
+            [title] => title.clone(),
+            names => menu_text(&book_spec, names),
+        })
+    });
+    let book_cell = move || {
+        let narrowed = Signal::derive(move || state.with(|s| !s.sources.is_empty()));
+        let clear = Callback::new(move |()| change_filters(&|s| s.sources.clear()));
+        menu_cell(book_spec, book_menu, book_text, narrowed, clear)
+    };
+    let book_panel = view! {
+        <div id=panel_id(&book_spec) class="filter-panel search-books" role="group" aria-label="Book"
+            hidden=move || !book_menu.open.get()
+            on:keydown=move |event| {
+                if event.key() == "Escape" {
+                    event.prevent_default();
+                    book_menu.dismiss(&book_spec);
+                }
+            }>
+            {publication_tools}
+        </div>
+    };
+    let menu_row = {
+        let library = library.clone();
+        move || {
+            option_groups.track();
+            let groups = facet_groups.get();
+            let kinds = state.with_untracked(|s| s.kinds.clone());
+            let mut menus = vec![book_menu];
+            let (cells, panels): (Vec<_>, Vec<_>) = groups
+                .into_iter()
+                .filter_map(|group| {
+                    let (mut spec, mut noun) = facet_menu_spec(group.field)?;
+                    if let [_] = kinds[..] {
+                        spec.group = menu_name(&spec);
+                    }
+                    // Traps and haunts have ratings too, so a rating does not count creatures alone.
+                    let others = |kind| matches!(kind, EntryKind::Trap | EntryKind::Haunt);
+                    if group.field == "cr" && kinds.iter().copied().any(others) {
                         noun = match kinds[..] {
                             [kind] => menus::count_noun(kind),
                             _ => ("entry", "entries"),
                         };
                     }
-                    return facet_menu(group, spec, noun);
+                    let menu = MenuState::new();
+                    menus.push(menu);
+                    Some(facet_menu(group, spec, menu, noun))
+                })
+                .unzip();
+            one_open(&menus);
+            // The limit of the search goes first: the entry whose references are listed.
+            let limit = {
+                let library = library.clone();
+                move || {
+                    let name = limit_label(&library)?;
+                    let remove = format!("Remove limit: {name}");
+                    Some(view! {
+                        <button type="button" class="filter-btn filter-btn-on search-limit"
+                            aria-label=remove
+                            on:click=move |_| {
+                                change_filters(&|s| s.linked = None);
+                                focus_search_element(".search-strip a");
+                            }>
+                            <span>{name}</span>{icons::close()}
+                        </button>
+                    })
                 }
-                let field = group.field;
-                view! {
-                    <fieldset class="filter-group">
-                        <legend>{group.label}</legend>
-                        <div class="chips">
-                            {group.values.into_iter().map(|value| {
-                                let label = facet_label(field, &value);
-                                let pair = (field.to_string(), value.clone());
-                                let pair2 = pair.clone();
-                                let checked = Signal::derive(move || state.with(|s| s.facets.contains(&pair)));
-                                let name_label = label.clone();
-                                let value_for_count = value.clone();
-                                // Without a result yet there is no count to show.
-                                let n = Signal::derive(move || counts.with(|c| c.as_ref().map(|c| c.facet(field, &value_for_count))));
-                                view! {
-                                    <label class="chip" class:chip-empty=move || n.get() == Some(0) && !checked.get()>
-                                        <input
-                                            type="checkbox"
-                                            prop:checked=checked
-                                            aria-label=move || match n.get() {
-                                                Some(n) => chip_name(&name_label, n as usize),
-                                                None => name_label.clone(),
-                                            }
-                                            on:change=move |_| change_filters(&|s| s.facets = toggled(&s.facets, &pair2))
-                                        />
-                                        <span aria-hidden="true">{label}<small class="chip-count">{move || n.get().map(fmt::count)}</small></span>
-                                    </label>
-                                }
-                                .into_any()
-                            }).collect_view()}
-                        </div>
-                    </fieldset>
-                }
-                .into_any()
-            })
-            .collect_view()
-            .into_any()
+            };
+            view! {
+                <div class="search-menus">{limit}{cells}{book_cell()}</div>
+                {panels}
+            }
+        }
     };
 
-    let lib_for_hits = library.clone();
+    let hits_library = library.clone();
     let results = move || match phase.get() {
-        Phase::Idle => {
-            let revision = lib_for_hits.selection_revision().get();
-            let state = revisions.get().flatten();
-            let total = discovery_for(&lib_for_hits, discovery_cache, revision)
-                .entries()
-                .filter(|stub| {
-                    state
-                        .as_ref()
-                        .is_none_or(|state| !state.hides(stub.id.as_str()))
-                })
-                .count();
-            view! {
-                <div class="empty">
-                    <p>{format!("Search {} by name or by any word in the text.", fmt::pluralize(total, "entry", "entries"))}</p>
-                    <p class="muted">"Try one of these:"</p>
-                    <p class="examples">
-                        {STARTERS.into_iter().map(|q| {
-                            view! { <a class="jump" href=Route::search(q).href()>{q}</a> }
-                        }).collect_view()}
-                    </p>
-                </div>
-            }
-            .into_any()
-        }
-        Phase::LoadingIndex => view! { <p class="empty">"Loading search index…"</p> }.into_any(),
+        Phase::Idle => view! { <SearchStart /> }.into_any(),
+        Phase::LoadingIndex => ().into_any(),
         Phase::Failed(message) => view! {
             <p class="error" role="alert">{message}</p>
             <p><a href=Route::Settings.href()>"Open Settings"</a></p>
@@ -2092,365 +1995,186 @@ pub fn Search() -> impl IntoView {
             let mut whole = state.get_untracked();
             whole.linked = None;
             view! {
-                <div class="empty" data-testid="no-limit">
+                <div class="search-none" data-testid="no-limit">
                     <p>{message}</p>
                     <p><a class="count-action" href=whole.route().href()>"Search without this limit"</a></p>
                 </div>
             }
             .into_any()
         }
-        Phase::Done {
-            hits,
-            sections,
-            correction,
-            named_kinds,
-            ..
-        } if hits.is_empty() && sections.is_empty() => {
-            // Both were set before the phase, by the run that ended with it.
-            let hidden = !reveal.get_untracked() && inactive.with_untracked(Option::is_some);
-            let current_state = state.get_untracked();
-            let filtered = current_state.filter_count() > 0;
-            let advice = empty_advice(correction.is_some(), hidden, filtered);
-            let did_you_mean = correction.map(|fixed| did_you_mean(&current_state, &fixed));
-            let recovery = filtered.then(|| {
-                let mut kind_links: Vec<(String, String)> = Vec::new();
-                if let Some(c) = counts.get() {
-                    let candidates: Vec<(EntryKind, u32)> = EntryKind::ALL
-                        .into_iter()
-                        .filter(|k| !current_state.kinds.contains(k))
-                        .filter_map(|k| {
-                            let n = c.kind(k.slug());
-                            (n > 0).then_some((k, n))
-                        })
-                        .collect();
-                    for (k, n) in recovery_kinds(&named_kinds, candidates) {
-                        let mut next = current_state.clone();
-                        next.kinds = vec![k];
-                        next.facets = prune_facets(&next.facets, &next.kinds);
-                        let label = format!("{} {}", fmt::count(n), kind_name(k));
-                        kind_links.push((label, next.route().href()));
-                    }
-                }
-                let mut all_next = current_state.clone();
-                all_next.kinds.clear();
-                all_next.facets.clear();
-                all_next.sources.clear();
-                all_next.linked = None;
-                let all_href = all_next.route().href();
-                view! {
-                    <div class="empty-recovery" data-testid="empty-recovery">
-                        {kind_links.into_iter().map(|(label, href)| view! {
-                            <a class="chip recovery-chip" href=href>{label}</a>
-                        }).collect_view()}
-                        <a class="chip recovery-chip" href=all_href>"All entries"</a>
-                    </div>
-                }
+        Phase::Done { .. } if shows_sections.get() => {
+            let limit = pages.get() * PAGE;
+            let rows = cached_pages.with_value(|slot| {
+                let cached = slot.as_ref()?;
+                let rows = section_rows(&cached.index, &cached.query, &cached.sections, limit);
+                let rows = rows.into_iter();
+                Some(
+                    rows.map(|section| {
+                        section_hit_view(
+                            &hits_library,
+                            &section.hit,
+                            &section.chapter,
+                            &section.anchor,
+                        )
+                    })
+                    .collect_view(),
+                )
             });
             view! {
-                <div class="empty">
-                    <p>"No entries match."</p>
-                    {did_you_mean}
-                    {recovery}
-                    <p class="muted">{advice}</p>
-                </div>
+                <ol class="results" data-testid="book-sections">{rows}</ol>
+                {more_rows(limit, section_total.get_untracked(), pages)}
+            }
+            .into_any()
+        }
+        Phase::Done {
+            hits, correction, ..
+        } if hits.is_empty() => {
+            let hidden = inactive.get_untracked() > 0;
+            let current = state.get_untracked();
+            let advice = empty_advice(correction.is_some(), hidden, current.filter_count() > 0);
+            let did_you_mean = correction.map(|fixed| did_you_mean(&current, &fixed));
+            view! {
+                <div class="search-none">{did_you_mean}<p>{advice}</p></div>
             }
             .into_any()
         }
         Phase::Done {
             hits,
             groups,
-            sections,
-            section_total,
             correction,
             ..
         } => {
             let did_you_mean = correction.map(|fixed| did_you_mean(&state.get_untracked(), &fixed));
-            let full = hits.len() < groups;
+            let shown = hits.len();
             let all_relations = addon_labels.with(|state| state.clone().flatten());
             let all_groups = option_groups.with(|state| state.clone().flatten());
-            let addon_of = |hit: &Hit| -> Option<RelationLabel> {
-                let id = EntryId::parse(hit.id.clone()).ok()?;
-                all_relations.as_ref()?.addon_label(&id)
+            let kinds = state.with_untracked(|s| s.kinds.clone());
+            let chosen = state.with_untracked(|s| s.sources.clone());
+            let only = match kinds[..] {
+                [kind] => Some(kind),
+                _ => None,
             };
-            let group_of = |hit: &Hit| -> Option<String> {
-                let id = EntryId::parse(hit.id.clone()).ok()?;
-                crate::class_options::group_of(all_groups.as_ref()?, &id)
-                    .map(|group| group.singular.clone())
-            };
-            let chosen = state.get_untracked().sources;
             let searched = cached_pages
                 .with_value(|slot| slot.as_ref().is_some_and(CachedPageResults::has_words));
-            let rule_notes = searched.then_some(rule_notes);
-            let items = hits
-                .iter()
-                .map(|result| {
-                    if result.variants.is_empty() {
-                        let addon = addon_of(&result.hit);
-                        let group = group_of(&result.hit);
-                        return hit_view(&lib_for_hits, &result.hit, rule_notes, addon, group.as_deref(), &chosen, &result.tags).into_any();
+            let rows = Rows {
+                library: hits_library.clone(),
+                chosen,
+                notes: searched.then_some(rule_notes),
+            };
+            // An add-on names its label where the kind would stand, and a class option its group.
+            let kind_label = |hit: &Hit| -> String {
+                let id = EntryId::parse(hit.id.clone()).ok();
+                let id = id.as_ref();
+                let addon = id.and_then(|id| all_relations.as_ref()?.addon_label(id));
+                let group = id.and_then(|id| {
+                    crate::class_options::group_of(all_groups.as_ref()?, id)
+                        .map(|group| group.singular.clone())
+                });
+                addon
+                    .map(|label| addon_name(label).to_string())
+                    .or(group)
+                    .unwrap_or_else(|| {
+                        EntryKind::from_slug(&hit.kind)
+                            .map_or("", kind_name)
+                            .to_string()
+                    })
+            };
+            let label = |result: &SearchHit| -> String {
+                let hit = &result.hit;
+                let parent = EntryId::parse(hit.id.clone())
+                    .ok()
+                    .and_then(|id| row_parent(&rows.library, &id));
+                match only {
+                    Some(EntryKind::Spell) => {
+                        result.school.clone().unwrap_or_else(|| kind_label(hit))
                     }
-                    let inactive = inactive_hit(&lib_for_hits, &result.hit);
-                    let title = marked(&result.hit.title, &result.hit.title_matches);
-                    let count = result.variants.len() + 1;
-                    let variants = std::iter::once(&result.hit).chain(&result.variants)
-                        .map(|hit| {
-                            let addon = addon_of(hit);
-                            let group = group_of(hit);
-                            hit_view(&lib_for_hits, hit, rule_notes, addon, group.as_deref(), &chosen, &[])
-                        }).collect_view();
-                    let summary_kind = group_of(&result.hit).unwrap_or_else(|| {
-                        EntryKind::from_slug(&result.hit.kind).map_or("", kind_name).to_string()
-                    });
-                    // `Rule — Cure`: why a title without the typed word is here (#975).
-                    let heading = result.heading.as_ref().map(|heading| {
-                        let marked = marked(&heading.text, &heading.matches);
-                        view! { " — "{marked} }
-                    });
-                    view! { <li class="hit hit-group" class:inactive-hit=inactive><details class="source-variants">
-                        <summary>
-                            <span class="hit-text">
-                                <span class="hit-title">{title}</span>
-                                <span class="hit-meta">{summary_kind}{heading}" · "{fmt::pluralize(count, "publication entry", "publication entries")}{inactive.then_some(" · Inactive")}</span>
-                            </span>
-                            {icons::chevron_right("disclosure-chevron")}
-                        </summary>
-                        <ul>{variants}</ul>
-                    </details></li> }.into_any()
-                })
-                .collect_view();
-            let section_rows = sections
-                .iter()
-                .map(|section| {
-                    section_hit_view(
-                        &lib_for_hits,
-                        &section.hit,
-                        &section.chapter,
-                        &section.anchor,
-                    )
-                })
-                .collect_view();
-            let section_shown = sections.len();
-            let sections_only = hits.is_empty();
-            let list_caption = (section_total > section_shown).then(|| {
-                view! {
-                    <p class="muted section-results-note">
-                        {format!("Top {} of {} book sections. Refine the search to see the rest.", fmt::count(section_shown), fmt::count(section_total))}
-                    </p>
-                }
-            });
-            // Entries come first, so the sections fold into one row that names their count. A
-            // query that matches only sections has nothing below the row to protect: show them.
-            let section_block = (!sections.is_empty()).then(|| {
-                if sections_only {
-                    return view! {
-                        <section class="book-sections" aria-labelledby="book-sections-head" data-testid="book-sections">
-                            <h2 id="book-sections-head" class="section-heading">
-                                "Book sections · "
-                                <span class="section-fold-count">{fmt::pluralize(section_total, "match", "matches")}</span>
-                            </h2>
-                            {list_caption}
-                            <ol class="section-results">{section_rows}</ol>
-                        </section>
-                    }
-                    .into_any();
-                }
-                let on_toggle = move |event: leptos::ev::Event| {
-                    let open = event_target::<web_sys::HtmlDetailsElement>(&event).open();
-                    // The route sets the attribute too; only the reader's own toggle changes it.
-                    if open != sections_open.get_untracked() {
-                        let mut next = state.get_untracked().route();
-                        if let Route::Search { sections, .. } = &mut next {
-                            *sections = open;
-                        }
-                        replace(&next);
-                    }
-                };
-                view! {
-                    <section class="book-sections" aria-label="Book sections" data-testid="book-sections">
-                        <details class="section-fold" prop:open=move || sections_open.get() on:toggle=on_toggle>
-                            <summary class="section-fold-summary">
-                                <span class="section-fold-text">
-                                    <span class="section-fold-label">"Book sections"</span>
-                                    " · "
-                                    <span class="section-fold-count">{fmt::pluralize(section_total, "match", "matches")}</span>
-                                </span>
-                                {icons::chevron_right("disclosure-chevron")}
-                            </summary>
-                            {list_caption}
-                            <ol class="section-results">{section_rows}</ol>
-                        </details>
-                    </section>
-                }
-                .into_any()
-            });
-            let on_results_keydown = move |ev: leptos::ev::KeyboardEvent| {
-                let key = ev.key();
-                if key != "ArrowDown" && key != "ArrowUp" {
-                    return;
-                }
-                let Some(doc) = web_sys::window().and_then(|w| w.document()) else {
-                    return;
-                };
-                let Ok(links) = doc.query_selector_all(".results .hit-link") else {
-                    return;
-                };
-                let len = links.length();
-                if len == 0 {
-                    return;
-                }
-                let active = doc.active_element();
-                let mut current = None;
-                for i in 0..len {
-                    if let Some(node) = links.item(i)
-                        && active
-                            .as_ref()
-                            .is_some_and(|a| node.is_same_node(Some(a.as_ref())))
-                    {
-                        current = Some(i);
-                        break;
-                    }
-                }
-                let next_idx = match (key.as_str(), current) {
-                    ("ArrowDown", None) => Some(0),
-                    ("ArrowDown", Some(i)) if i + 1 < len => Some(i + 1),
-                    ("ArrowUp", Some(0)) => {
-                        ev.prevent_default();
-                        if let Some(input) = input_ref.get_untracked() {
-                            let _ = input.focus();
-                        }
-                        return;
-                    }
-                    ("ArrowUp", Some(i)) => Some(i - 1),
-                    _ => None,
-                };
-                if let Some(idx) = next_idx
-                    && let Some(node) = links.item(idx)
-                    && let Ok(el) = node.dyn_into::<web_sys::HtmlElement>()
-                {
-                    ev.prevent_default();
-                    let _ = el.focus();
+                    // The printings under the row name their books.
+                    Some(_) if !result.variants.is_empty() => String::new(),
+                    Some(_) => parent.unwrap_or_else(|| rows.book(hit)),
+                    None => match parent {
+                        Some(parent) => format!("{} · {parent}", kind_label(hit)),
+                        None => kind_label(hit),
+                    },
                 }
             };
+            let labels: Vec<(String, String)> = hits
+                .iter()
+                .map(|result| (result.hit.title.to_lowercase(), label(result)))
+                .collect();
+            let doubles = repeated(&labels);
+            let items = hits
+                .iter()
+                .zip(&labels)
+                .map(|(result, named)| {
+                    let mut label = named.1.clone();
+                    // Two rows of one name and kind: the book tells them apart.
+                    if doubles.contains(named) && result.variants.is_empty() {
+                        label = kind_and_book(&label, Some(&rows.book(&result.hit)));
+                    }
+                    match result.variants.is_empty() {
+                        true => rows.row(&result.hit, &label),
+                        false => rows.group(result, &label),
+                    }
+                })
+                .collect_view();
             view! {
                 {did_you_mean}
-                {section_block}
-                <ol class="results" on:keydown=on_results_keydown>{items}</ol>
-                {full.then(|| view! {
-                    <p><button class="btn" type="button" on:click=move |_| {
-                        pages.update(|p| *p += 1);
-                        route::keep_shown(pages.get_untracked() as u32);
-                    }>
-                        "Show more results"
-                    </button></p>
-                })}
+                <ol class="results">{items}</ol>
+                {more_rows(shown, groups, pages)}
             }
             .into_any()
         }
     };
 
-    // The scope the results are limited to, if exactly one kind is: the count line names it.
-    let page_scope = {
-        let library = library.clone();
-        Memo::new(move |_| {
-            // A group's label comes from `option-groups.json`; the scope names it once it has
-            // loaded.
-            option_groups.track();
-            state.with(|s| search_scope(&library, s))
-        })
-    };
-    // The chosen publications that no scope names. They stay on after a new query and after "All
-    // entries", so the page names them outside the closed Filters panel too (#974).
-    let chosen_books = {
-        let library = library.clone();
-        Memo::new(move |_| state.with(|s| books_outside_scope(&library, s)))
-    };
-    // The label of the limit. The title of an entry under its own id is known at once; a legacy id
-    // waits for the search to resolve it.
-    let limit_label = {
-        let library = library.clone();
-        Memo::new(move |_| {
-            let wanted = state.with(|s| s.linked.clone())?;
-            let known = EntryId::parse(wanted.id.clone())
-                .ok()
-                .and_then(|id| library.stub(&id).map(|stub| stub.title.clone()));
-            let title = known.map(Some).or_else(|| {
-                limit_title.with(|found| {
-                    let (linked, title) = found.as_ref()?;
-                    (*linked == wanted).then(|| title.clone())
-                })
-            })?;
-            Some(
-                wanted
-                    .way
-                    .label(title.as_deref().unwrap_or("a missing entry")),
-            )
-        })
-    };
-    let count_text = move || match phase.get() {
+    // The number of rows, above a narrowed list. For a search over everything the strip has it, and
+    // the line is for a screen reader alone.
+    let count_text = Memo::new(move |_| match phase.get() {
         Phase::LoadingIndex => "Loading search index…".to_string(),
         Phase::NoLimit(_) => "No results".to_string(),
-        Phase::Done {
-            hits,
-            active_shown,
-            groups,
-            section_total,
-            ..
-        } => {
-            let n = groups;
-            let limit = hits.len();
-            let text = match (n, n > limit) {
-                (0, _) if section_total > 0 => "No entry results".to_string(),
-                (0, _) => "No results".to_string(),
-                (1, _) => "1 result".to_string(),
-                (_, true) => {
-                    let label = if active_shown > 0 && active_shown < limit {
-                        "Showing"
-                    } else {
-                        "Top"
-                    };
-                    format!("{label} {} of {} results", fmt::count(limit), fmt::count(n))
-                }
-                _ => format!("{} results", fmt::count(n)),
+        Phase::Done { groups, .. } => {
+            let n = match shows_sections.get() {
+                true => section_total.get(),
+                false => groups,
             };
-            let text = match page_scope.get() {
-                Some(scope) => scope.results_line(&text),
-                None => match chosen_books.get().as_slice() {
-                    [] => text,
-                    [(_, title)] => format!("{text} in {title}"),
-                    books => format!("{text} in {} publications", fmt::count(books.len())),
-                },
-            };
-            if n > limit {
-                format!("{text} · more below")
-            } else {
-                text
+            match n {
+                0 => "No results".to_string(),
+                n => fmt::pluralize(n, "result", "results"),
             }
         }
         _ => String::new(),
-    };
-    // A facet narrows the scope below its kind: `Show all feats` widens it back to the kind and
-    // keeps the text. A scope of the kind alone has nothing to widen; "All entries" does that.
-    let show_all = move || {
-        page_scope
-            .get()
-            .filter(|scope| !scope.facets.is_empty())
-            .map(|scope| {
-                view! {
-                    <span aria-hidden="true">" · "</span>
-                    <button type="button" class="count-action"
-                        on:click=move |_| {
-                            change_filters(&|s| {
-                                s.facets.clear();
-                                s.sources.clear();
-                            });
-                            // The action goes away with the filter (#983).
-                            focus_search_element(".result-count");
-                        }>
-                        {scope.show_all_label()}
-                    </button>
-                }
+    });
+    let count_shows = move || {
+        state.with(|s| s.filter_count() > 0 || s.sections)
+            || phase.with(|phase| match phase {
+                Phase::Done { groups, .. } => *groups == 0,
+                Phase::Idle => false,
+                _ => true,
             })
     };
+    // A screen reader hears the count once, after the typing.
+    let announced = RwSignal::new(String::new());
+    {
+        let library = library.clone();
+        let turn = StoredValue::new(0u32);
+        crate::views::util::effect(move || {
+            option_groups.track();
+            let line = count_text.get();
+            let scope = state.with(|s| search_scope(&library, s));
+            // The same number for other words is news too.
+            state.track();
+            let id = turn.get_value().wrapping_add(1);
+            turn.set_value(id);
+            spawn_local(async move {
+                js::sleep(ANNOUNCE_MS).await;
+                if turn.try_get_value() == Some(id) {
+                    announced.try_set(match scope {
+                        Some(scope) if !line.is_empty() => scope.results_line(&line),
+                        _ => line,
+                    });
+                }
+            });
+        });
+    }
 
     // A link that names a book the library does not hold (an old or mistyped `source=`) matches
     // nothing. Say so in plain words, and give the one action that fixes it: drop the book.
@@ -2460,8 +2184,8 @@ pub fn Search() -> impl IntoView {
         let missing = state.with(|s| s.sources.iter().any(|id| known.source(id).is_none()));
         missing.then(move || {
             view! {
-                <p class="inactive-books-hint" role="status" data-testid="missing-book-hint">
-                    <span>{MISSING_BOOK_LINE}</span>
+                <p class="search-hint" role="status" data-testid="missing-book-hint">
+                    <span>{MISSING_BOOK_LINE}</span>" "
                     <button class="count-action" type="button"
                         aria-label="Remove the missing book from this search"
                         on:click=move |_| {
@@ -2478,288 +2202,216 @@ pub fn Search() -> impl IntoView {
         })
     };
 
-    let inactive_hint = move || {
-        let hidden = inactive.get();
-        (hidden.is_some() || reveal.get()).then(|| {
-            let hint = hidden.map_or_else(
-                || "No matches in inactive books.".to_owned(),
-                |hidden| hidden.line(),
-            );
+    let inactive_action = move || {
+        let count = inactive.get();
+        (count > 0 && !shows_sections.get()).then(|| {
+            let shown = reveal.get();
+            let label = match shown {
+                true => "Hide inactive books".to_string(),
+                false => format!("+{} in inactive books", fmt::count(count)),
+            };
+            // They stand after the rows of the active books, which can be far below.
+            let below = shown
+                && phase.with(|p| {
+                    matches!(p, Phase::Done { hits, active_shown, .. }
+                        if *active_shown > 0 && *active_shown < hits.len())
+                });
             view! {
-                <p class="inactive-books-hint" role="status">
-                    <span>{hint}</span>
-                    <button class="count-action" type="button"
-                        aria-expanded=move || reveal.get().to_string()
-                        aria-label=move || if reveal.get() { "Hide inactive matches" } else { "Show inactive matches" }
-                        on:click=move |_| reveal.update(|show| *show = !*show)>
-                        {move || if reveal.get() { "Hide" } else { "Show" }}
+                <button class="count-action" type="button" id="inactive-matches"
+                    aria-expanded=shown.to_string()
+                    on:click=move |_| {
+                        reveal.update(|show| *show = !*show);
+                        // The button is built again with its new words.
+                        request_animation_frame(|| focus_by_id("inactive-matches"));
+                    }>
+                    {label}
+                </button>
+                {below.then(|| view! {
+                    <button class="count-action" type="button" aria-label="Jump to inactive matches"
+                        on:click=move |_| focus_search_element(".results .inactive-hit > :is(a, details > summary)")>
+                        "Go to them"
                     </button>
-                    <button class="count-action" type="button"
-                        hidden=move || !phase.with(|p| matches!(p,
-                            Phase::Done { hits, active_shown, .. } if *active_shown > 0 && *active_shown < hits.len()
-                        ))
-                        on:click=move |_| focus_search_element(".results .inactive-hit :is(a,summary)")>
-                        "Jump to inactive matches"
-                    </button>
-                </p>
+                })}
             }
         })
     };
 
-    // Removing the scope searches everything again. Focus moves to "All entries", which now
-    // reads as pressed; the field is left alone so a phone's keyboard does not rise.
-    let remove_scope = move |()| {
-        change_filters(&|s| {
-            s.kinds.clear();
-            s.facets.clear();
-            s.sources.clear();
-        });
-        focus_search_element("#scope-all");
-    };
-    let clear_filters = move |_| {
-        change_filters(&|s| {
-            s.linked = None;
-            s.kinds.clear();
-            s.sources.clear();
-            s.facets.clear();
-        });
-        // The button goes away with the filters (#983).
-        focus_search_element("#filters-panel");
-    };
-
-    // Below 56rem the filter panel opens in the page flow under the scope row. Opening moves
-    // focus into it; Escape closes it and returns focus to the button. From 56rem the panel is
-    // the sidebar and the button is hidden, so neither runs there.
-    // The scope row scrolls sideways. A kind chosen elsewhere (a link, the panel, Back) can sit
-    // out of sight, so the pressed choice is brought into view after each change of kinds.
-    crate::views::util::effect(move || {
-        state.with(|s| s.kinds.clone());
-        spawn_local(async move {
-            js::sleep(0).await;
-            // A screen that was left meanwhile has disposed its signals: touch no page node.
-            if filters_open.try_get_untracked().is_some() {
-                reveal_pressed_scope();
+    // A search is remembered when the reader uses it: Enter, or a row that they open. One among the
+    // references of an entry is left out, because a scope cannot hold it and a later library may lack
+    // the entry.
+    let remember = {
+        let library = library.clone();
+        Callback::new(move |()| {
+            if state.with_untracked(|s| s.linked.is_none()) {
+                let scope = state.with_untracked(|s| search_scope(&library, s));
+                let words = text.get_untracked();
+                spawn_local(async move {
+                    crate::views::recent_searches::record(&words, scope).await;
+                });
             }
-        });
+        })
+    };
+    field.wire(Wired {
+        typed: Callback::new(move |()| schedule()),
+        flush: Callback::new(move |()| {
+            typing_gen.update_untracked(|g| *g += 1);
+            flush();
+        }),
+        submit: Callback::new(move |()| {
+            typing_gen.update_untracked(|g| *g += 1);
+            flush();
+            remember.run(());
+            if pointer_is_fine() {
+                // Enter ends the typing: the next Tab stop after the count is the first result.
+                focus_search_element(".result-count");
+            } else if let Some(input) = field.input.get_untracked() {
+                // A phone puts its keyboard away.
+                let _ = input.blur();
+            }
+        }),
+        to_rows: Callback::new(move |()| {
+            step_rows(true);
+        }),
     });
-    let submit_library = library.clone();
-    let scope_library = library.clone();
-    let filters_button = NodeRef::<leptos::html::Button>::new();
-    let filters_panel = NodeRef::<leptos::html::Div>::new();
-    let toggle_filters = move |_| {
-        let opening = !filters_open.get_untracked();
-        filters_open.set(opening);
-        if opening {
-            spawn_local(async move {
-                // The panel is displayed after the class change; focus needs a shown element.
-                js::sleep(0).await;
-                // Skip when the reader left the screen before the frame (the owner is disposed).
-                if filters_open.try_get_untracked() == Some(true)
-                    && let Some(panel) = filters_panel.get_untracked()
-                {
-                    let _ = panel.focus();
-                }
-            });
-        }
-    };
-    let close_filters_on_escape = move |ev: web_sys::KeyboardEvent| {
-        // A filter menu inside the panel takes the first Escape: it closes itself and marks the
-        // event handled. The next one closes the panel.
-        if ev.default_prevented() {
-            return;
-        }
-        if ev.key() == "Escape" && filters_open.get_untracked() {
+    // Escape leaves the search from anywhere on the page. A menu that is open takes the first one.
+    let escape = window_event_listener(leptos::ev::keydown, move |ev| {
+        if ev.key() == "Escape"
+            && !ev.default_prevented()
+            && !ev.is_composing()
+            && document()
+                .query_selector("dialog[open]")
+                .ok()
+                .flatten()
+                .is_none()
+        {
             ev.prevent_default();
-            filters_open.set(false);
-            // After a resize to 56rem or wider the button is hidden and the panel is the
-            // sidebar: the state closes either way, but focus stays where it is, because a
-            // hidden button cannot take it (it would fall to <body>).
-            if let Some(button) = filters_button.get_untracked()
-                && button.offset_parent().is_some()
-            {
-                let _ = button.focus();
-            }
+            route::leave_search();
         }
-    };
+    });
+    on_cleanup(move || escape.remove());
 
+    let idle = move || phase.with(|phase| matches!(phase, Phase::Idle));
+    let has_strip = Memo::new(move |_| {
+        idle()
+            || all_rows.get().is_none_or(|rows| rows > 0)
+            || section_total.get() > 0
+            || state.with(|s| s.filter_count() > 0)
+    });
+    // The menus narrow entries, so the list of sections has none.
+    let has_menus = Memo::new(move |_| {
+        !idle()
+            && !shows_sections.get()
+            && (all_rows.get().is_some_and(|rows| rows > 0) || state.with(|s| s.filter_count() > 0))
+    });
+    let narrowed = move || state.with(|s| !s.kinds.is_empty() || s.linked.is_some());
     view! {
         <div class="search-page">
             <h1 class="sr-only">"Search"</h1>
-            <form class="search-form" role="search" on:submit=move |ev| {
-                ev.prevent_default();
-                typing_gen.update_untracked(|g| *g += 1);
-                flush();
-                let submitted = text.get_untracked();
-                // A search in a scope is remembered with it: the same words mean another list. A
-                // search among the references of an entry is left out, because a scope cannot hold
-                // it and a later library may lack the entry.
-                if state.with_untracked(|s| s.linked.is_none()) {
-                    let scope = state.with_untracked(|s| search_scope(&submit_library, s));
-                    spawn_local(async move {
-                        crate::views::recent_searches::record(&submitted, scope).await;
-                    });
-                }
-                if !pointer_is_fine() {
-                    if let Some(input) = input_ref.get() {
-                        let _ = input.blur();
-                    }
-                } else {
-                    // Enter ends the typing: the filters sit before the results in the page, so
-                    // the next Tab would cross every filter control. Put the focus on the count
-                    // instead; the first result is the next Tab stop. Typing never moves focus.
-                    focus_search_element(".result-count");
-                }
-            }>
-                <label class="sr-only" for="search-input">"Search the rules"</label>
-                <div class="search-field">
-                    {icons::search_field()}
-                    <input
-                        id="search-input"
-                        node_ref=input_ref
-                        type="search"
-                        placeholder=move || state.with(SearchState::placeholder)
-                        autocomplete="off"
-                        autocapitalize="off"
-                        spellcheck="false"
-                        enterkeyhint="search"
-                        prop:value=move || text.get()
-                        on:input=move |ev| { text.set(event_target_value(&ev)); schedule(); }
-                        on:keydown=move |ev| {
-                            // A browser clears a search field on Escape, and with it the results
-                            // and the address. "Clear search" does that on request (#974).
-                            if ev.key() == "Escape" && !ev.is_composing() {
-                                ev.prevent_default();
-                            }
-                            if ev.key() == "ArrowDown"
-                                && let Some(doc) = web_sys::window().and_then(|w| w.document())
-                                && let Ok(Some(first)) = doc.query_selector(".results .hit-link")
-                                && let Ok(el) = first.dyn_into::<web_sys::HtmlElement>()
-                            {
-                                ev.prevent_default();
-                                let _ = el.focus();
-                            }
-                        }
-                    />
-                    <Show when=move || text.with(|text| !text.is_empty())>
-                        <button class="search-clear" type="button" aria-label="Clear search"
-                            on:click=move |_| {
-                                text.set(String::new());
-                                typing_gen.update_untracked(|g| *g += 1);
-                                flush();
-                                if let Some(input) = input_ref.get() {
-                                    let _ = input.focus();
-                                }
-                            }>
-                            {icons::close()}
-                        </button>
-                    </Show>
-                </div>
-            </form>
-            // What the search is limited to, one pill for each limit, and one tap removes it: the entry
-            // whose references are listed, then the scope that Quick search applied or that a kind
-            // choice made, or each chosen publication that no scope names.
-            {move || {
-                option_groups.track();
-                let linked = limit_label.get();
-                let scope = state.with(|s| search_scope(&scope_library, s));
-                let books = chosen_books.get();
-                if linked.is_none() && scope.is_none() && books.is_empty() {
-                    return None;
-                }
-                // The label of the entry's limit says itself what the page lists.
-                let lead = linked.is_none().then(|| view! {
-                    <span class="quick-search-scope-label">"Searching in"</span>
-                });
-                Some(view! {
-                    <div class="search-scope" role="group" aria-label="Search scope">
-                        {lead}
-                        {linked.map(|label| {
-                            let name = format!("Remove limit: {label}");
-                            view! {
-                                <FilterPill label name on_remove=Callback::new(move |()| {
-                                    change_filters(&|s| s.linked = None);
-                                    focus_search_element("#scope-all");
-                                }) />
-                            }
-                        })}
-                        {scope.map(|scope| view! {
-                            <ScopePill scope on_remove=Callback::new(remove_scope) />
-                        })}
-                        {books.into_iter().map(|(id, title)| {
-                            let name = format!("Remove filter: {title}");
-                            view! {
-                                <FilterPill label=title name on_remove=Callback::new(move |()| {
-                                    change_filters(&|s| s.sources.retain(|chosen| *chosen != id));
-                                    focus_search_element("#scope-all");
-                                }) />
-                            }
-                        }).collect_view()}
-                    </div>
-                })
-            }}
-            // One compact row: the quick kinds scroll sideways, the Filters button stays at the end.
-            // From 56rem the sidebar is always open and the button is hidden.
-            <div class="search-controls">
-                <div
-                    class="search-scopes"
-                    role="group"
-                    aria-label="Quick search categories"
-                    on:focusin=reveal_focused_scope
-                >
-                    {quick_scopes}
-                </div>
-                <button
-                    class="filters-toggle"
-                    type="button"
-                    node_ref=filters_button
-                    class:filters-active=move || state.with(|s| s.filter_count() > 0)
-                    aria-expanded=move || filters_open.get().to_string()
-                    aria-controls="filters-panel"
-                    on:click=toggle_filters
-                    on:keydown=close_filters_on_escape
-                >
-                    {move || {
-                        let n = state.with(|s| s.filter_count());
-                        if n == 0 { "Filters".to_string() } else { format!("Filters · {}", fmt::count(n)) }
-                    }}
-                    {icons::chevron_down("filters-toggle-icon")}
-                </button>
-            </div>
-            <div class="search-layout">
-                <aside class="filters" aria-label="Filters">
-                    <div id="filters-panel" class="filters-panel" class:open=move || filters_open.get()
-                        node_ref=filters_panel role="group" aria-label="Filter results" tabindex="-1"
-                        on:keydown=close_filters_on_escape>
-                        {kind_menu}
-                        <fieldset class="filter-group">
-                            <legend>"Publication"</legend>
-                            {publication_tools}
-                        </fieldset>
-                        {facet_view}
-                        <Show when=move || state.with(|s| s.filter_count() > 0)>
-                            <button class="btn" type="button" on:click=clear_filters>"Clear filters"</button>
-                        </Show>
-                    </div>
-                </aside>
+            <div class="search-parts" class:search-alone=move || !has_strip.get()>
+                <Show when=move || has_strip.get()>{strip()}</Show>
                 <section
                     class="results-region"
+                    id=LIST_ID
                     aria-label="Results"
                     data-search-ms=move || search_ms.get().map(|ms| format!("{ms:.2}"))
                     data-index-ms=move || index_ms.get().map(|ms| format!("{ms:.1}"))
                     data-query=move || state.with(|s| s.q.clone())
                 >
-                    <div class="results-status">
-                        <p class="result-count" role="status" aria-live="polite" tabindex="-1">
-                            <span>{count_text}</span>
-                            {show_all}
+                    <div class="search-tools" class:search-narrowed=narrowed>
+                        // Hidden, not taken away: a panel that the reader has open stays.
+                        <div class="search-filters" hidden=move || !has_menus.get()>
+                            {menu_row}
+                            {book_panel}
+                        </div>
+                        <p class="result-count" tabindex="-1" hidden=idle>
+                            <span class:sr-only=move || !count_shows()>{move || count_text.get()}</span>
+                            {inactive_action}
                         </p>
-                        {missing_book_hint}
-                        {inactive_hint}
                     </div>
-                    {results}
+                    <p class="sr-only" role="status">{move || announced.get()}</p>
+                    {missing_book_hint}
+                    <div
+                        on:keydown=move |ev: web_sys::KeyboardEvent| {
+                            let down = ev.key() == "ArrowDown";
+                            if (down || ev.key() == "ArrowUp") && step_rows(down) {
+                                ev.prevent_default();
+                            }
+                        }
+                        on:click=move |ev| {
+                            let link = event_target::<web_sys::Element>(&ev).closest(".hit a");
+                            if link.is_ok_and(|link| link.is_some()) && !idle() {
+                                remember.run(());
+                            }
+                        }>
+                        {results}
+                    </div>
                 </section>
             </div>
         </div>
+    }
+}
+
+/// The kinds of the strip: the order of Home, with the rules after the feats.
+fn strip_order() -> Vec<EntryKind> {
+    let mut order: Vec<EntryKind> = menus::PRIMARY.into_iter().chain(menus::MORE).collect();
+    order.insert(2, EntryKind::Rule);
+    let rest = EntryKind::ALL.into_iter();
+    let rest: Vec<EntryKind> = rest.filter(|kind| !order.contains(kind)).collect();
+    order.extend(rest);
+    order
+}
+
+/// The end of a list that goes on: how much of it is on screen, and the way to the next part.
+fn more_rows(shown: usize, all: usize, pages: RwSignal<usize>) -> Option<AnyView> {
+    (shown < all).then(|| {
+        view! {
+            <p class="search-more">
+                <span class="muted">{fmt::count(shown)}" of "{fmt::count(all)}</span>
+                <button class="btn" type="button" on:click=move |_| {
+                    pages.update(|p| *p += 1);
+                    route::keep_shown(pages.get_untracked() as u32);
+                }>
+                    "Show more results"
+                </button>
+            </p>
+        }
+        .into_any()
+    })
+}
+
+/// Moves the focus one row down or up, from the field to the first row and back. False when there is
+/// no row to go to.
+fn step_rows(down: bool) -> bool {
+    let rows = document().query_selector_all(".search-page .hit-link");
+    let Ok(rows) = rows else { return false };
+    // The printings of a closed row are no rows.
+    let shows = |row: &web_sys::HtmlElement| {
+        row.tag_name() == "SUMMARY"
+            || (row.closest("details:not([open])")).is_ok_and(|closed| closed.is_none())
+    };
+    let rows: Vec<web_sys::HtmlElement> = (0..rows.length())
+        .filter_map(|at| rows.item(at)?.dyn_into::<web_sys::HtmlElement>().ok())
+        .filter(shows)
+        .collect();
+    let active = document().active_element();
+    let at = rows.iter().position(|row| {
+        active
+            .as_ref()
+            .is_some_and(|active| row.is_same_node(Some(active)))
+    });
+    let next = match (at, down) {
+        (None, true) => 0,
+        (Some(at), true) => at + 1,
+        (Some(0), false) => {
+            focus_search_element("#search-input");
+            return true;
+        }
+        (Some(at), false) => at - 1,
+        (None, false) => return false,
+    };
+    match rows.get(next) {
+        Some(row) => row.focus().is_ok(),
+        None => false,
     }
 }
 
@@ -2811,62 +2463,19 @@ async fn ensure_index(
     }
 }
 
-/// Brings the pressed choice of the scope row into view. It scrolls the row itself, because
-/// `scrollIntoView` also moves the page when the row is out of view (#949).
-fn reveal_pressed_scope() {
-    let Some(choice) = web_sys::window()
-        .and_then(|window| window.document())
-        .and_then(|document| {
-            document
-                .query_selector(".search-scopes .scope-choice[aria-pressed=\"true\"]")
-                .ok()
-                .flatten()
-        })
-        .and_then(|element| element.dyn_into::<web_sys::HtmlElement>().ok())
-    else {
-        return;
-    };
-    let Some(row) = choice
-        .parent_element()
-        .and_then(|element| element.dyn_into::<web_sys::HtmlElement>().ok())
-    else {
-        return;
-    };
-    // Room for the focus ring, as the padding of the row.
-    let left = choice.offset_left() - row.offset_left() - 3;
-    let past = left + choice.offset_width() + 6 - row.client_width();
-    row.set_scroll_left(row.scroll_left().max(past).min(left));
-}
-
-/// A pill reached by keyboard can sit under the Filters button or past the row's edge, where only
-/// its focus ring's edge shows. Scroll the row the least that shows all of it (#12).
-fn reveal_focused_scope(event: web_sys::FocusEvent) {
-    if let Some(element) = event
-        .target()
-        .and_then(|target| target.dyn_into::<web_sys::Element>().ok())
-    {
-        let options = web_sys::ScrollIntoViewOptions::new();
-        options.set_block(web_sys::ScrollLogicalPosition::Nearest);
-        options.set_inline(web_sys::ScrollLogicalPosition::Nearest);
-        element.scroll_into_view_with_scroll_into_view_options(&options);
-    }
-}
-
-/// Scrolls the page back to the start of the results when it is above the view. A start that is in
-/// view, or below it as on a phone with the filters open, stays where it is.
+/// Scrolls the page back to the start of the results when it is above the view.
 fn results_to_start() {
     let Some(window) = web_sys::window() else {
         return;
     };
-    let height = window.inner_height().ok().and_then(|h| h.as_f64());
     let Some(status) = window
         .document()
-        .and_then(|document| document.query_selector(".results-status").ok().flatten())
+        .and_then(|document| document.query_selector(".results-region").ok().flatten())
     else {
         return;
     };
-    if status.get_bounding_client_rect().top() < height.unwrap_or(0.0) / 2.0 {
-        scroll_nearest(&status);
+    if status.get_bounding_client_rect().top() < 0.0 {
+        route::scroll_to_anchor(LIST_ID);
     }
 }
 
@@ -2925,9 +2534,9 @@ fn section_hit_view(
     let title = marked(&hit.title, &hit.title_matches);
     view! {
         <li class="hit hit-section">
-            <a class="section-hit-link" href=href>
+            <a class="hit-link section-hit-link" href=href>
                 <span class="hit-title">{title}</span>
-                <span class="hit-meta">"Book section · "{book}</span>
+                <span class="hit-meta">{book}</span>
             </a>
         </li>
     }
@@ -2948,117 +2557,195 @@ fn inactive_hit(library: &crate::library::Library, hit: &Hit) -> bool {
     EntryId::parse(hit.id.clone()).is_ok_and(|id| !library.is_entry_active(&id))
 }
 
-fn hit_view(
-    library: &crate::library::Library,
-    hit: &Hit,
-    rule_notes: Option<RwSignal<RuleNotes>>,
-    addon: Option<RelationLabel>,
-    group: Option<&str>,
-    chosen: &[String],
-    tags: &[String],
-) -> impl IntoView + use<> {
-    let entry_id = EntryId::parse(hit.id.clone()).ok();
-    // A result that the query matched through a class feature (#540) or a rule heading carries that
-    // name in the anchor of its link: the entry page resolves it from the entry it loads. The note on
-    // a rule then names the heading that fits the query best.
-    let is_rule = hit.kind == EntryKind::Rule.slug();
-    let link = {
-        let id = entry_id.clone();
-        let alias = hit
-            .alias
-            .clone()
-            .filter(|_| is_rule || feature_alias_kind(&hit.kind));
-        move |note: Option<&RuleNote>| match &id {
-            Some(id) => Route::Entry {
-                id: id.clone(),
-                anchor: note
-                    .and_then(|note| note.anchor.clone())
-                    .or_else(|| alias.clone()),
-                book: None,
-                section: None,
-                arch: Default::default(),
-            }
-            .href(),
-            None => Route::Home.href(),
+/// The pairs that stand in `rows` more than once.
+fn repeated(rows: &[(String, String)]) -> BTreeSet<(String, String)> {
+    let mut seen = BTreeSet::new();
+    let mut repeated = BTreeSet::new();
+    for row in rows {
+        if !seen.insert(row) {
+            repeated.insert(row.clone());
         }
+    }
+    repeated
+}
+
+/// How many letters of an excerpt stand before its match: the match must show in one line.
+const LEAD: usize = 34;
+
+/// The excerpt from a little before its first match.
+fn from_match(snippet: &Snippet) -> Snippet {
+    let Some(&(first, _)) = snippet.matches.first() else {
+        return snippet.clone();
     };
-    let rule_notes = rule_notes.filter(|_| is_rule);
-    let note_id = hit.id.clone();
-    let href = move || match rule_notes {
-        Some(notes) => notes.with(|notes| link(note_on(notes, &note_id))),
-        None => link(None),
+    let Some(before) = snippet.text.get(..first) else {
+        return snippet.clone();
     };
-    let kind = EntryKind::from_slug(&hit.kind).map_or("", kind_name);
-    // An add-on row names its label where the kind would stand: `Mythic · Mythic Adventures`.
-    // A class option names its group: `Arcane discovery · Ultimate Magic`. An affliction names its
-    // creature after the kind: `Affliction · Pit Fiend · Pathfinder Unchained`.
-    let parent = entry_id.as_ref().and_then(|id| row_parent(library, id));
-    let row_kind = match (addon, group) {
-        (Some(label), _) => addon_name(label).to_string(),
-        (None, Some(group)) => group.to_string(),
-        (None, None) => match parent {
-            Some(parent) => format!("{kind} · {parent}"),
-            None => kind.to_string(),
-        },
+    let Some((far, _)) = before.char_indices().rev().nth(LEAD) else {
+        return snippet.clone();
     };
-    // The row names the book that revised it, else the book the reader filtered by, else one
-    // member book: the first while it is active, else the best active one (`Library::row_book`).
-    // The entry header applies the same rule to the full `source_ids`.
-    let source_id = match entry_id.as_ref().and_then(|id| library.stub(id)) {
-        Some(stub) => crate::membership::listed_book(
-            crate::membership::revision_source(stub, &hit.source),
-            stub,
-            chosen,
-            || library.row_book(stub),
-        ),
-        None => Some(hit.source.as_str()),
-    };
-    let book = source_id.map(|id| {
-        library
-            .source(id)
-            .map_or(id, |source| source.title.as_str())
+    // At the start of a word, or at the match when it stands in a long one.
+    let space = before[far..].find(char::is_whitespace);
+    let cut = space.map_or(first, |at| {
+        let rest = &before[far + at..];
+        far + at + (rest.len() - rest.trim_start().len())
     });
-    let meta = kind_and_book(&row_kind, book);
-    let title = marked(&hit.title, &hit.title_matches);
-    let stored = hit.snippet.clone();
-    let note_id = hit.id.clone();
-    let snippet = move || {
-        let noted = rule_notes.and_then(|notes| {
-            notes.with(|notes| note_on(notes, &note_id).and_then(|note| note.excerpt.clone()))
-        });
-        let shown = noted.unwrap_or_else(|| stored.clone());
-        marked(&shown.text, &shown.matches)
-    };
-    // The row has its full height from the start, so that a late excerpt moves no row under a finger.
-    let awaited = rule_notes.is_some() && awaits_excerpt(hit);
-    let snippet_class = match awaited {
-        true => "hit-snippet hit-snippet-awaited",
-        false => "hit-snippet",
-    };
-    let has_snippet = awaited || !hit.snippet.text.is_empty();
-    // The excerpt is the link's description, not its name: the name stays the title and the
-    // `Kind · Book` line. The hidden copy in the row is what sighted readers see.
-    let snippet_id = has_snippet.then(|| format!("hit-snippet-{}", hit.id));
-    let described_by = snippet_id.clone();
-    let inactive = inactive_hit(library, hit);
-    let has_tags = !tags.is_empty();
-    let tags_view = tags
-        .iter()
-        .map(|t| view! { <span class="hit-tag">{t.clone()}</span> })
-        .collect_view();
-    view! {
-        <li class="hit" class:inactive-hit=inactive>
-            <a class="hit-link" id=format!("hit-{}", hit.id) href=href aria-describedby=described_by>
-                <span class="hit-title">{title}</span>
-                <span class="hit-meta">{meta}{inactive.then_some(" · Inactive")}</span>
-                {has_tags.then(|| view! {
-                    <span class="hit-tags">{tags_view}</span>
-                })}
-                {has_snippet.then(|| view! {
-                    <span class=snippet_class id=snippet_id aria-hidden="true">{snippet}</span>
-                })}
-            </a>
-        </li>
+    const MARK: &str = "… ";
+    let shift = |at: usize| at - cut + MARK.len();
+    Snippet {
+        text: format!("{MARK}{}", &snippet.text[cut..]),
+        matches: snippet
+            .matches
+            .iter()
+            .map(|&(from, to)| (shift(from), shift(to)))
+            .collect(),
+    }
+}
+
+/// Draws the rows of a list.
+struct Rows {
+    library: crate::library::Library,
+    /// The books that the reader chose.
+    chosen: Vec<String>,
+    notes: Option<RwSignal<RuleNotes>>,
+}
+
+impl Rows {
+    /// The title of the book of a row: the book that revised it, else the one that the reader chose,
+    /// else one member book, the first while it is active, else the best active one
+    /// (`Library::row_book`). The entry header applies the same rule to the full `source_ids`.
+    fn book(&self, hit: &Hit) -> String {
+        let library = &self.library;
+        let stub = EntryId::parse(hit.id.clone())
+            .ok()
+            .and_then(|id| library.stub(&id));
+        let id = match stub {
+            Some(stub) => crate::membership::listed_book(
+                crate::membership::revision_source(stub, &hit.source),
+                stub,
+                &self.chosen,
+                || library.row_book(stub),
+            ),
+            None => Some(hit.source.as_str()),
+        };
+        let title = |id: &str| library.source(id).map(|source| source.title.clone());
+        id.map_or_else(String::new, |id| {
+            title(id).unwrap_or_else(|| id.to_string())
+        })
+    }
+
+    /// The words of the text. On a phone they show only where the name has no match. They are the
+    /// description of the row's link, not part of its name.
+    fn excerpt(&self, hit: &Hit, heading: Option<&Snippet>) -> (Option<String>, Option<AnyView>) {
+        let notes = self.notes.filter(|_| hit.kind == EntryKind::Rule.slug());
+        // The row has its full height from the start, so a late excerpt moves no row under a finger.
+        let awaited = notes.is_some() && awaits_excerpt(hit);
+        let stored = heading.unwrap_or(&hit.snippet).clone();
+        if !awaited && stored.text.is_empty() {
+            return (None, None);
+        }
+        let (id, note_id) = (format!("hit-snippet-{}", hit.id), hit.id.clone());
+        let words = move || {
+            let noted = notes.and_then(|notes| {
+                notes.with(|notes| note_on(notes, &note_id).and_then(|note| note.excerpt.clone()))
+            });
+            let shown = from_match(noted.as_ref().unwrap_or(&stored));
+            marked(&shown.text, &shown.matches)
+        };
+        let view = view! {
+            <span class="hit-snippet" id=id.clone() aria-hidden="true">{words}</span>
+        };
+        (Some(id), Some(view.into_any()))
+    }
+
+    /// One result. A rule, and a feature that the words matched, open at their place in the page.
+    fn row(&self, hit: &Hit, label: &str) -> AnyView {
+        let id = EntryId::parse(hit.id.clone()).ok();
+        let is_rule = hit.kind == EntryKind::Rule.slug();
+        let link = {
+            let alias = hit
+                .alias
+                .clone()
+                .filter(|_| is_rule || feature_alias_kind(&hit.kind));
+            move |note: Option<&RuleNote>| match &id {
+                Some(id) => Route::Entry {
+                    id: id.clone(),
+                    anchor: note
+                        .and_then(|note| note.anchor.clone())
+                        .or_else(|| alias.clone()),
+                    book: None,
+                    section: None,
+                    arch: Default::default(),
+                }
+                .href(),
+                None => Route::Home.href(),
+            }
+        };
+        let (notes, note_id) = (self.notes.filter(|_| is_rule), hit.id.clone());
+        let href = move || match notes {
+            Some(notes) => notes.with(|notes| link(note_on(notes, &note_id))),
+            None => link(None),
+        };
+        let title = marked(&hit.title, &hit.title_matches);
+        let (described_by, excerpt) = self.excerpt(hit, None);
+        let inactive = inactive_hit(&self.library, hit);
+        let label = with_inactive(label, inactive);
+        view! {
+            <li class="hit" class:inactive-hit=inactive class:hit-text=hit.title_matches.is_empty()>
+                <a class="hit-link" id=format!("hit-{}", hit.id) href=href aria-describedby=described_by>
+                    <span class="hit-title">{title}</span>
+                    <span class="hit-meta">{label}</span>
+                    {excerpt}
+                </a>
+            </li>
+        }
+        .into_any()
+    }
+
+    /// The printings of one name and kind: a row that opens in place.
+    fn group(&self, result: &SearchHit, label: &str) -> AnyView {
+        let hit = &result.hit;
+        let inactive = inactive_hit(&self.library, hit);
+        let title = marked(&hit.title, &hit.title_matches);
+        // The heading that matches says why a title without the typed word is here (#975), unless the
+        // words of the text say it.
+        let heading = result.heading.as_ref();
+        let heading = heading.filter(|_| hit.snippet.matches.is_empty());
+        let (described_by, excerpt) = self.excerpt(hit, heading);
+        let count = result.variants.len() + 1;
+        let printings = std::iter::once(hit).chain(&result.variants);
+        let printings = printings.map(|hit| self.row(hit, &self.book(hit)));
+        let printings = printings.collect_view();
+        let label = with_inactive(label, inactive);
+        view! {
+            <li class="hit hit-group" class:inactive-hit=inactive class:hit-text=hit.title_matches.is_empty()>
+                <details class="source-variants">
+                    <summary class="hit-link" aria-describedby=described_by>
+                        <span class="hit-title">{title}</span>
+                        <span class="hit-meta">
+                            {label}" "
+                            <span class="hit-more">
+                                <span aria-hidden="true">{fmt::count(count)}</span>
+                                <span class="sr-only">
+                                    {fmt::pluralize(count, "publication entry", "publication entries")}
+                                </span>
+                                {icons::chevron_down("hit-chevron")}
+                            </span>
+                        </span>
+                        {excerpt}
+                    </summary>
+                    <ul>{printings}</ul>
+                </details>
+            </li>
+        }
+        .into_any()
+    }
+}
+
+fn with_inactive(label: &str, inactive: bool) -> String {
+    match (inactive, label) {
+        (false, _) => label.to_string(),
+        (true, "") => "Inactive".to_string(),
+        (true, _) => format!("{label} · Inactive"),
     }
 }
 
@@ -3066,8 +2753,6 @@ fn hit_view(
 mod tests {
     use super::*;
     use crate::facets::*;
-    use crate::search_run::inactive_matches;
-    use cast_iron_search::HitSummary;
 
     #[test]
     fn highlight_splits_on_ranges() {
@@ -3380,21 +3065,9 @@ mod tests {
     }
 
     #[test]
-    fn a_group_of_four_values_or_fewer_stays_pills() {
-        assert!(as_pills(1));
-        assert!(as_pills(PILL_LIMIT));
-        assert!(!as_pills(PILL_LIMIT + 1));
-    }
-
-    #[test]
     fn every_facet_field_has_a_menu_that_names_it() {
         for kind in EntryKind::ALL {
             for (field, _) in facet_fields_of(kind) {
-                // The four race groups always fit one row of pills.
-                if *field == "race_group" {
-                    assert!(facet_menu_spec(field).is_none());
-                    continue;
-                }
                 let (spec, (singular, plural)) = facet_menu_spec(field)
                     .unwrap_or_else(|| panic!("{field} of {kind:?} has no menu"));
                 assert_eq!(spec.field, *field);
@@ -3423,6 +3096,43 @@ mod tests {
             facet_menu_spec("cr").map(|(spec, _)| spec.group),
             Some("CR")
         );
+    }
+
+    #[test]
+    fn the_strip_has_every_kind_once_with_the_rules_after_the_feats() {
+        let order = strip_order();
+        assert_eq!(
+            order[..4],
+            [
+                EntryKind::Spell,
+                EntryKind::Feat,
+                EntryKind::Rule,
+                EntryKind::Class
+            ]
+        );
+        for kind in EntryKind::ALL {
+            assert_eq!(order.iter().filter(|known| **known == kind).count(), 1);
+        }
+    }
+
+    #[test]
+    fn an_excerpt_starts_a_little_before_its_match() {
+        let text = "The caster chooses one target within range and it takes fire damage at once";
+        let at = text.find("fire").unwrap();
+        let cut = from_match(&Snippet {
+            text: text.into(),
+            matches: vec![(at, at + 4)],
+        });
+        assert!(cut.text.starts_with("… "), "{}", cut.text);
+        let (from, to) = cut.matches[0];
+        assert_eq!(&cut.text[from..to], "fire");
+        assert!(cut.text[..from].chars().count() <= LEAD + 2);
+        // One near the start stays whole.
+        let near = Snippet {
+            text: "A fire burns".into(),
+            matches: vec![(2, 6)],
+        };
+        assert_eq!(from_match(&near).text, near.text);
     }
 
     #[test]
@@ -3457,61 +3167,6 @@ mod tests {
     }
 
     #[test]
-    fn the_hint_counts_all_inactive_hits_and_names_the_most_common_book() {
-        let hits = [
-            summary("b", "bestiary"),
-            summary("c", "bestiary"),
-            summary("d", "um"),
-        ];
-        let hint =
-            |hits: &[HitSummary]| inactive_matches(hits, |hit| hit.source.clone(), |_| Tier::Other);
-        assert_eq!(hint(&hits), Some(("bestiary".to_string(), 1)));
-        assert_eq!(hint(&[]), None);
-    }
-
-    #[test]
-    fn an_inactive_tie_prefers_the_higher_tier_then_the_source_id() {
-        // “core” (Rulebooks) ties “ap” (Adventures); the higher tier wins over the id order.
-        let hits = [summary("a", "ap"), summary("b", "core")];
-        let tier = |id: &str| match id {
-            "core" => Tier::Rulebooks,
-            "ap" => Tier::Adventures,
-            _ => Tier::Other,
-        };
-        assert_eq!(
-            inactive_matches(&hits, |hit| hit.source.clone(), tier),
-            Some(("core".to_string(), 1))
-        );
-        // In one tier the source id ascending decides.
-        let hits = [summary("a", "zeta"), summary("b", "alpha")];
-        assert_eq!(
-            inactive_matches(&hits, |hit| hit.source.clone(), |_| Tier::Other),
-            Some(("alpha".to_string(), 1))
-        );
-    }
-
-    #[test]
-    fn the_hint_says_that_other_books_hold_matches_too() {
-        let hidden = |count: usize, others: usize| {
-            InactiveMatches {
-                count,
-                title: "Inner Sea Gods".into(),
-                others,
-            }
-            .line()
-        };
-        assert_eq!(hidden(1, 0), "1 match in inactive books (Inner Sea Gods).");
-        assert_eq!(
-            hidden(12, 1),
-            "12 matches in inactive books (Inner Sea Gods and 1 other)."
-        );
-        assert_eq!(
-            hidden(1729, 20),
-            "1,729 matches in inactive books (Inner Sea Gods and 20 others)."
-        );
-    }
-
-    #[test]
     fn an_empty_search_with_hidden_matches_does_not_ask_to_check_the_spelling() {
         for filtered in [true, false] {
             assert!(empty_advice(false, false, filtered).starts_with("Check the spelling"));
@@ -3533,53 +3188,6 @@ mod tests {
                 assert!(!empty_advice(corrected, hidden, false).contains("filter"));
             }
         }
-    }
-
-    #[test]
-    fn a_result_row_says_what_its_number_is() {
-        use std::sync::Arc;
-        let facets = |level: &str| {
-            [
-                ("class", "wizard"),
-                ("school", "evocation"),
-                ("spell_level", level),
-            ]
-            .map(|(field, value)| (Arc::<str>::from(field), Arc::<str>::from(value)))
-        };
-        assert_eq!(
-            row_facet_tags("spell", &facets("3")),
-            ["Evocation", "Level 3"]
-        );
-        assert_eq!(
-            row_facet_tags("spell", &facets("0")),
-            ["Evocation", "Cantrip"]
-        );
-        let creature = [
-            ("alignment", "chaotic evil"),
-            ("cr", "1/3"),
-            ("creature_type", "humanoid"),
-        ]
-        .map(|(field, value)| (Arc::<str>::from(field), Arc::<str>::from(value)));
-        assert_eq!(
-            row_facet_tags("creature", &creature),
-            ["CR 1/3", "Humanoid"]
-        );
-        let tags = |kind: &str, facets: &[(&str, &str)]| {
-            let facets: Vec<_> = facets
-                .iter()
-                .map(|&(field, value)| (Arc::<str>::from(field), Arc::<str>::from(value)))
-                .collect();
-            row_facet_tags(kind, &facets)
-        };
-        let trap = [
-            ("trap_type", "mechanical"),
-            ("trap_type", "technological"),
-            ("cr", "5"),
-        ];
-        assert_eq!(tags("trap", &trap), ["CR 5", "Mechanical"]);
-        assert_eq!(tags("haunt", &[("cr", "3")]), ["CR 3"]);
-        let poison = [("affliction_save", "Will"), ("affliction_type", "poison")];
-        assert_eq!(tags("affliction", &poison), ["Poison", "Will save"]);
     }
 
     #[test]
@@ -3613,37 +3221,6 @@ mod tests {
         assert_eq!(newer_facet("cr", &[Creature]), None);
         assert_eq!(newer_facet("trap_type", &[]), Some("trap_type"));
         assert_eq!(newer_facet("school", &[]), None);
-    }
-
-    #[test]
-    fn a_kind_with_an_entry_of_the_typed_name_is_offered_first() {
-        use EntryKind::{Archetype, Creature, Feat, Item, Rule};
-        let counted = vec![
-            (Rule, 21),
-            (Feat, 9),
-            (Creature, 117),
-            (Item, 16),
-            (Archetype, 13),
-        ];
-        assert_eq!(
-            recovery_kinds(&[(Feat, 9)], counted.clone()),
-            [(Feat, 9), (Creature, 117), (Rule, 21), (Item, 16)]
-        );
-        assert_eq!(
-            recovery_kinds(&[], counted),
-            [(Creature, 117), (Rule, 21), (Item, 16), (Archetype, 13)]
-        );
-    }
-
-    fn summary(id: &str, source: &str) -> HitSummary {
-        HitSummary {
-            ord: 0,
-            id: id.into(),
-            title: String::new(),
-            kind: "rule".into(),
-            source: source.into(),
-            score: 0.0,
-        }
     }
 
     fn source(id: &str, title: &str) -> SourceInfo {

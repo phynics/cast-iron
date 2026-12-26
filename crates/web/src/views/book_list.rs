@@ -4,7 +4,7 @@
 //! when they are known, then the kinds with their counts) and the open part under it, with a find
 //! field and an order. The part, the order and the text are the address
 //! (`#/browse/book/<id>?kind=feat&name=aura&sort=page`), so Back returns to them. The router keeps
-//! the page built while only they change; the frame scrolls (`book::same_book`).
+//! the page built while only they change; the frame scrolls (`route::page_move`).
 //!
 //! The first part has the plain address of the book, so one page has one address.
 

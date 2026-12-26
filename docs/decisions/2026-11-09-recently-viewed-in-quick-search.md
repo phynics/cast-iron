@@ -1,8 +1,8 @@
 ---
 title: "Recently viewed in Quick search"
 date: 2026-11-09
-status: current
-superseded_by: []
+status: superseded
+superseded_by: ["2026-12-26-search-is-one-place", "2026-12-26-home-continues"]
 issues: [356]
 prs: []
 area: search

@@ -162,8 +162,7 @@ pub enum Route {
         group: Option<GroupKey>,
         facets: Vec<(String, String)>,
         source: Option<String>,
-        /// The text of the name field, as typed (`?name=`). Empty is no name filter. Only a list
-        /// that filters in place has the field (`categories::filters_in_place`).
+        /// The text of the name field, as typed (`?name=`). Empty is no name filter.
         name: String,
         /// The order of the list (`?sort=`). Only a kind with ratings or prices offers another
         /// than the name (`categories::list_order_of`).
@@ -1109,6 +1108,224 @@ impl Route {
     }
 }
 
+/// What a change of the address is to the page on screen.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Move {
+    /// The page wrote its own address, such as a typed name, a filter or an open group. The scroll
+    /// and the focus stay with the reader.
+    Same,
+    /// A jump to a place of the page: the page scrolls, and the focus goes to that place.
+    Section,
+    /// Another part or order of the book on screen: the list starts at its top, and the focus stays
+    /// on the control.
+    Part,
+    /// A page that the reader has just come to.
+    New,
+}
+
+/// What only the browser knows about a change of the address.
+#[derive(Clone, Copy)]
+pub struct Screen {
+    /// The history entry is still the one whose arrival is on screen ([`is_current_arrival`]). A page
+    /// that edits its entry stays; the same address on another entry is a new visit.
+    pub current: bool,
+    /// The screen is wide enough for a list beside its groups.
+    pub wide: bool,
+    /// The library has pages of its books, so an old publication address is one of them.
+    pub book_pages: bool,
+    /// A link on the page asked for the jump and wants the focus at its end.
+    pub asked: bool,
+    /// The page has an index that names this place.
+    pub indexed: fn(&str) -> bool,
+    /// The page has this place.
+    pub holds: fn(&str) -> bool,
+}
+
+/// Compares two addresses: whether `next` is the page that `shown` is, and what the frame does. This
+/// is the one place that knows which pages write their own address. The routes that give
+/// [`Move::Same`] have equal [`page_key`]s, and a test holds the two together.
+pub fn page_move(shown: &Route, next: &Route, screen: Screen) -> Move {
+    use Route as R;
+    let one_book = matches!(
+        (shown, next),
+        (
+            R::Book { source: a, .. } | R::BookKind { source: a, .. },
+            R::Book { source: b, .. } | R::BookKind { source: b, .. },
+        ) if a == b
+    );
+    let same = if shown == next {
+        screen.current
+    } else {
+        match (shown, next) {
+            (R::Search { .. }, R::Search { .. }) => true,
+            // The find text and a disclosure edit the entry. A strip or a link makes another one.
+            _ if one_book => screen.current,
+            (R::FeatChains { .. }, R::FeatChains { .. })
+            | (R::QuickReference(_), R::QuickReference(_)) => screen.current,
+            (
+                R::SpellList {
+                    class: a, level: x, ..
+                },
+                R::SpellList {
+                    class: b, level: y, ..
+                },
+            ) => a == b && x == y,
+            (R::RuleList { list: a, .. }, R::RuleList { list: b, .. }) => a == b,
+            // Another letter or rating is a jump down the list, which starts at its top.
+            (
+                R::BrowseKind {
+                    facets, name, sort, ..
+                },
+                R::BrowseKind {
+                    facets: f,
+                    name: n,
+                    sort: s,
+                    ..
+                },
+            ) => own_address(shown) == own_address(next) && (facets != f || name != n || sort != s),
+            (R::Books { .. } | R::BookRemoved(_), R::Books { .. }) => true,
+            // On a wide screen another group opens beside the groups.
+            (R::BooksManage { group: a, .. }, R::BooksManage { group: b, .. }) => {
+                a == b || screen.wide
+            }
+            // Typing beside the question of a share link keeps the page. The answer is no typing.
+            (R::BooksSet(_), R::BooksManage { find, .. }) => !find.is_empty(),
+            (R::Entry { .. }, R::Entry { .. }) => {
+                shown.only_arch_differs(next)
+                    || shown.only_options_differ(next)
+                    || shown.only_race_differs(next)
+            }
+            _ => false,
+        }
+    };
+    let jumps = || {
+        shown.is_section_jump(next)
+            // The levels of a spell list stand below each other on one page.
+            || matches!(
+                (shown, next),
+                (
+                    R::SpellList { class: a, level: x, .. },
+                    R::SpellList { class: b, level: y, .. },
+                ) if a == b && x != y
+            )
+            || shown.anchor_jump(next).is_some_and(|anchor| {
+                screen.asked
+                    || (screen.indexed)(anchor)
+                    || (shown.same_chapter(next) && (screen.holds)(anchor))
+            })
+    };
+    if same {
+        Move::Same
+    } else if one_book {
+        Move::Part
+    } else if jumps() {
+        Move::Section
+    } else {
+        Move::New
+    }
+}
+
+/// The key of the page that `next` builds, given the key of the page on screen. A page with an equal
+/// key stays built and reads the rest of its address from the route: a page that is built again while
+/// the reader types would lose the focus in its field, its open menu and its open disclosures.
+pub fn page_key(shown: Option<&Route>, next: &Route, screen: Screen) -> Route {
+    // A move to a place that the page on screen has does not build it again.
+    let stays = |anchor: &Option<String>, has: fn(&str) -> bool| anchor.as_deref().is_none_or(has);
+    match (shown, next) {
+        (
+            Some(Route::Entry {
+                id, anchor, book, ..
+            }),
+            Route::Entry {
+                id: next_id,
+                anchor: next_anchor,
+                book: next_book,
+                ..
+            },
+        ) if id == next_id && book == next_book && stays(next_anchor, screen.indexed) => {
+            Route::Entry {
+                id: id.clone(),
+                anchor: anchor.clone(),
+                book: book.clone(),
+                section: None,
+                arch: ArchFilter::default(),
+            }
+        }
+        (Some(shown), Route::BookChapter { anchor, .. })
+            if shown.same_chapter(next) && stays(anchor, screen.holds) =>
+        {
+            shown.clone()
+        }
+        // An old link to a publication is its book page when the library has book order.
+        (_, Route::BrowseSource(source)) if screen.book_pages => Route::Book {
+            source: source.clone(),
+            chapter: None,
+        },
+        _ => own_address(next),
+    }
+}
+
+/// A route without what the page itself writes into its address.
+fn own_address(route: &Route) -> Route {
+    match route.clone() {
+        Route::Search { .. } => Route::search(""),
+        Route::Book { source, .. } | Route::BookKind { source, .. } => Route::Book {
+            source,
+            chapter: None,
+        },
+        // A share link is Manage books with a question on top. The answer takes the code out of the
+        // address and must keep the page, which has the line with Undo.
+        Route::BooksSet(_) | Route::BooksManage { .. } => Route::books_manage(),
+        Route::Books { .. } | Route::BookRemoved(_) => Route::books(),
+        Route::SpellList { class, .. } => Route::spell_list(class, None),
+        Route::BrowseKind {
+            kind, source, adds, ..
+        } => Route::browse_kind(kind).with_source(source).with_adds(adds),
+        Route::RuleList { list, .. } => Route::rule_list(list),
+        Route::FeatChains { .. } => Route::feat_chains(),
+        Route::QuickReference(_) => Route::QuickReference(QuickPlace::default()),
+        // The section of a class page is a place on it, and so are the choices of its lists.
+        Route::Entry {
+            id, anchor, book, ..
+        } => Route::Entry {
+            id,
+            anchor,
+            book,
+            section: None,
+            arch: ArchFilter::default(),
+        },
+        other => other,
+    }
+}
+
+impl Route {
+    /// Whether the page stays built when the choice of active books changes. These pages write that
+    /// choice themselves, or show the answer to it, and a rebuild after each toggle would drop the
+    /// focus and the open disclosures.
+    pub fn outlives_book_choice(&self) -> bool {
+        matches!(
+            self,
+            Route::Books { .. }
+                | Route::BooksSet(_)
+                | Route::BookRemoved(_)
+                | Route::BooksManage { .. }
+                | Route::Book { .. }
+                | Route::BookChapter { .. }
+                | Route::Settings
+        )
+    }
+
+    /// Whether each visit builds the page anew, also from the same page (#846).
+    pub fn is_new_each_visit(&self) -> bool {
+        matches!(self, Route::FeatChains { .. })
+    }
+
+    /// Whether the page puts the focus in a field of its own.
+    pub fn takes_focus(&self) -> bool {
+        matches!(self, Route::Search { .. })
+    }
+}
+
 /// The Contents row that a book address marks. A `c` that starts with `~` names a chapter page by
 /// id and, with `a`, a row on it. Any other `c` is the old position, `3.2`. A chapter id that is
 /// digits and dots is still unambiguous, because the id always follows the `~`.
@@ -1605,9 +1822,8 @@ pub fn navigate(route: &Route) {
 /// `hashchange` as usual.
 ///
 /// The new entry starts with no history state, on purpose. Its fields describe one entry:
-/// `scrollId` is that entry's scroll offset, and `quickSearch` marks the entry that Quick search
-/// pushed. Copying them (as [`push_layer_entry`] does for the page that is on screen) would
-/// give two entries one scroll offset and mark this one as a Quick search entry.
+/// `scrollId` is that entry's scroll offset. Copying it (as [`push_layer_entry`] does for the page
+/// that is on screen) would give two entries one scroll offset.
 pub fn push(route: &Route) {
     push_with_state(route, &wasm_bindgen::JsValue::NULL);
 }
@@ -1655,9 +1871,8 @@ pub fn replace(route: &Route) {
     replace_with_state(route, &current_state());
 }
 
-/// Replaces the current history entry with a different page. The entry starts clean, so the
-/// page gets its own scroll offset instead of the one of the page it replaces. Quick search
-/// uses this when it leaves its own entry for a result.
+/// Replaces the current history entry with a different page. The entry starts clean, so the page
+/// gets its own scroll offset instead of the one of the page it replaces.
 pub fn replace_as_new_page(route: &Route) {
     replace_with_state(route, &wasm_bindgen::JsValue::NULL);
 }
@@ -1692,24 +1907,19 @@ pub fn replace_url_keeping_state(history: &web_sys::History, url: &str) {
 // ---- history state ---------------------------------------------------------------------
 //
 // One object describes every history entry the app touches. Each owner reads and writes only its
-// own field and copies the others: `scrollId` names the entry to `restore::Restore`, `quickSearch`
-// marks the entry that Quick search pushes, and `dialog` those of a tool's full-screen dialog
-// (`views::dialog_entries`). `{ scrollId: 7, quickSearch: true }` is one entry that has two.
+// own field and copies the others: `scrollId` names the entry to `restore::Restore`, `searchSteps`
+// says how far the page before a search is, and `dialog` marks the entries of a tool's full-screen
+// dialog (`views::dialog_entries`). `{ scrollId: 7, searchSteps: 2 }` is one entry that has two.
 
 const SCROLL_ID_FIELD: &str = "scrollId";
-/// The field that marks the history entry that Quick search pushed.
-pub const QUICK_SEARCH_FIELD: &str = "quickSearch";
+/// How many entries before this one the page stands that the reader searched from. Zero when the
+/// app opened on the search, so that no page of the app is before it.
+const SEARCH_STEPS_FIELD: &str = "searchSteps";
 /// The field that marks the history entries of a tool's full-screen dialog (#971).
 pub const DIALOG_FIELD: &str = "dialog";
 /// The field that marks the history entry that holds a share link (#504): a number drawn once
 /// for the entry (see [`mark_current_entry`]). Only that entry has it.
 pub const SHARE_LINK_FIELD: &str = "shareLink";
-/// The field of an entry that Quick search pushed over a share link's entry: the link entry's
-/// mark. The layer keeps the link's address, so Forward into it after the question was answered
-/// must not read that address as a new link. It is a separate field, so a task that finds
-/// [`SHARE_LINK_FIELD`] on the entry on screen still knows that entry is the link's own.
-pub const SHARE_LINK_LAYER_FIELD: &str = "shareLinkLayer";
-
 fn state_field(state: &wasm_bindgen::JsValue, field: &str) -> Option<wasm_bindgen::JsValue> {
     if !state.is_object() {
         return None;
@@ -1785,8 +1995,7 @@ pub fn layer_level(field: &str) -> u32 {
 /// restores the same offset, and the fields in `keep`, and nothing else: every other field of the
 /// page's entry (a share link's mark, how Manage books was opened) says something about that one
 /// entry, and a copy on this one would let a task that finishes later take the new entry for the
-/// old one. The one thing it records about a share link's mark is [`SHARE_LINK_LAYER_FIELD`], under
-/// another name. Returns false when the browser refuses the push.
+/// old one. Returns false when the browser refuses the push.
 pub fn push_layer_entry(field: &str, level: u32, keep: &[&str]) -> bool {
     let Some(history) = web_sys::window().and_then(|w| w.history().ok()) else {
         return false;
@@ -1804,10 +2013,6 @@ pub fn push_layer_entry(field: &str, level: u32, keep: &[&str]) -> bool {
         f64::from(level).into()
     };
     let state = state_with(&state, field, &mark);
-    let state = match current_entry_mark(SHARE_LINK_FIELD) {
-        Some(mark) => state_with(&state, SHARE_LINK_LAYER_FIELD, &f64::from(mark).into()),
-        None => state,
-    };
     history.push_state_with_url(&state, "", None).is_ok()
 }
 
@@ -1840,6 +2045,34 @@ pub fn go_back_by(steps: u32) {
     }
 }
 
+/// Counts the way back to the page that the reader searched from: a choice of a kind or a filter is
+/// an entry of the history, and `Cancel` leaves them all. Call it at each arrival. `first` is the
+/// page that the app opened on.
+pub fn count_search_steps(first: bool, route: &Route) {
+    if !matches!(route, Route::Search { .. }) {
+        SEARCH_STEPS.set(None);
+        return;
+    }
+    let steps = current_entry_mark(SEARCH_STEPS_FIELD).unwrap_or_else(|| {
+        let steps = match SEARCH_STEPS.get() {
+            None => u32::from(!first),
+            Some(0) => 0,
+            Some(steps) => steps + 1,
+        };
+        set_entry_mark(SEARCH_STEPS_FIELD, steps)
+    });
+    SEARCH_STEPS.set(Some(steps));
+}
+
+/// Goes back to the page that the reader searched from. False when the app opened on the search.
+pub fn leave_search() -> bool {
+    let steps = current_entry_mark(SEARCH_STEPS_FIELD).unwrap_or(0);
+    if steps > 0 {
+        go_back_by(steps);
+    }
+    steps > 0
+}
+
 /// Whether the browser itself scrolls when it returns to the current history entry. An entry that
 /// is pushed next takes the setting over.
 pub fn browser_restores_scroll(on: bool) {
@@ -1850,6 +2083,8 @@ pub fn browser_restores_scroll(on: bool) {
 }
 
 thread_local! {
+    /// The steps of the search on screen, see [`count_search_steps`]. `None` on any other page.
+    static SEARCH_STEPS: Cell<Option<u32>> = const { Cell::new(None) };
     static RESTORE: RefCell<Restore> = RefCell::default();
     /// The page that Continue reading is about to open, and the place in it. It is no part of the
     /// address, so a copied link does not carry it. The next arrival takes it.
@@ -2727,6 +2962,431 @@ pub fn scroll_to_top() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    // ---- one page or another ----
+
+    fn screen() -> Screen {
+        Screen {
+            current: false,
+            wide: false,
+            book_pages: true,
+            asked: false,
+            indexed: |anchor| anchor == "in-index",
+            holds: |anchor| anchor == "in-index" || anchor == "on-page",
+        }
+    }
+
+    /// Each pair of addresses that is special: what the move is, and whether the page is built again.
+    #[test]
+    fn a_table_says_which_addresses_share_a_page() {
+        use crate::views::book_tier::Tier;
+        const KEPT: bool = false;
+        const BUILT: bool = true;
+        let at = |hash: &str| {
+            let route = Route::parse(hash);
+            assert!(!matches!(route, Route::NotFound(_)), "{hash}");
+            route
+        };
+        let manage = |group, find: &str| Route::BooksManage {
+            group,
+            find: find.into(),
+        };
+        let arrived = Screen {
+            current: true,
+            ..screen()
+        };
+        let wide = Screen {
+            wide: true,
+            ..screen()
+        };
+        let asked = Screen {
+            asked: true,
+            ..screen()
+        };
+        let old_library = Screen {
+            book_pages: false,
+            ..screen()
+        };
+        let rows = [
+            // Search.
+            (
+                at("#/search?q=fi"),
+                at("#/search?q=fir"),
+                screen(),
+                Move::Same,
+                KEPT,
+            ),
+            (
+                at("#/search?q=fire"),
+                at("#/search?q=fire&kind=spell"),
+                screen(),
+                Move::Same,
+                KEPT,
+            ),
+            (
+                at("#/search?q=fire"),
+                at("#/search?q=fire"),
+                arrived,
+                Move::Same,
+                KEPT,
+            ),
+            // The same address on another history entry is an arrival (#778).
+            (
+                at("#/search?q=fire"),
+                at("#/search?q=fire"),
+                screen(),
+                Move::New,
+                KEPT,
+            ),
+            (
+                Route::Home,
+                at("#/search?q=fire"),
+                screen(),
+                Move::New,
+                BUILT,
+            ),
+            // A book: typing and a disclosure edit the entry, a part is another one.
+            (
+                at("#/browse/book/a?kind=feat"),
+                at("#/browse/book/a?kind=feat&name=po"),
+                arrived,
+                Move::Same,
+                KEPT,
+            ),
+            (
+                at("#/browse/book/a"),
+                at("#/browse/book/a?kind=feat"),
+                screen(),
+                Move::Part,
+                KEPT,
+            ),
+            (
+                at("#/browse/book/a?c=1"),
+                at("#/browse/book/a?c=2"),
+                screen(),
+                Move::Part,
+                KEPT,
+            ),
+            (
+                at("#/browse/book/a"),
+                at("#/browse/book/a"),
+                screen(),
+                Move::Part,
+                KEPT,
+            ),
+            (
+                at("#/browse/book/a"),
+                at("#/browse/book/b"),
+                arrived,
+                Move::New,
+                BUILT,
+            ),
+            (
+                Route::Home,
+                at("#/browse/book/a"),
+                screen(),
+                Move::New,
+                BUILT,
+            ),
+            // The old address of a publication is the page of the book, if there is one.
+            (
+                Route::BrowseSource("a".into()),
+                at("#/browse/book/a"),
+                arrived,
+                Move::New,
+                KEPT,
+            ),
+            (
+                Route::BrowseSource("a".into()),
+                at("#/browse/book/a"),
+                old_library,
+                Move::New,
+                BUILT,
+            ),
+            // Spell lists: the filters and the name are the list's, a level is a place on it.
+            (
+                at("#/spells/Wizard/3"),
+                at("#/spells/Wizard/3?school=evocation"),
+                screen(),
+                Move::Same,
+                KEPT,
+            ),
+            (
+                at("#/spells/Wizard/3"),
+                at("#/spells/Wizard/4"),
+                screen(),
+                Move::Section,
+                KEPT,
+            ),
+            (
+                at("#/spells/Wizard"),
+                at("#/spells/Wizard/3"),
+                screen(),
+                Move::Section,
+                KEPT,
+            ),
+            (
+                at("#/spells/Wizard/3"),
+                at("#/spells/Bard/3"),
+                screen(),
+                Move::New,
+                BUILT,
+            ),
+            // Lists by kind that filter in place (#919). Another letter is a jump.
+            (
+                at("#/browse/kind/feat"),
+                at("#/browse/kind/feat?facet=feat_type:Combat"),
+                screen(),
+                Move::Same,
+                KEPT,
+            ),
+            (
+                at("#/browse/kind/feat?letter=C"),
+                at("#/browse/kind/feat?name=power"),
+                screen(),
+                Move::Same,
+                KEPT,
+            ),
+            (
+                at("#/browse/kind/creature"),
+                at("#/browse/kind/creature?sort=cr"),
+                screen(),
+                Move::Same,
+                KEPT,
+            ),
+            (
+                at("#/browse/kind/feat"),
+                at("#/browse/kind/feat?letter=C"),
+                screen(),
+                Move::New,
+                KEPT,
+            ),
+            (
+                at("#/browse/kind/feat"),
+                at("#/browse/kind/feat?source=core-rulebook"),
+                screen(),
+                Move::New,
+                BUILT,
+            ),
+            (
+                at("#/browse/kind/creature"),
+                Route::encounter_creatures(Vec::new()),
+                screen(),
+                Move::New,
+                BUILT,
+            ),
+            // Lists of rules (#1168).
+            (
+                at("#/lists/occult-rituals"),
+                at("#/lists/occult-rituals?name=a"),
+                screen(),
+                Move::Same,
+                KEPT,
+            ),
+            (
+                at("#/lists/occult-rituals"),
+                at("#/lists/monster-rules"),
+                screen(),
+                Move::New,
+                BUILT,
+            ),
+            // A disclosure edits the entry; a new visit arrives (#846).
+            (
+                at("#/feats/chains"),
+                at("#/feats/chains?open=ref/feat/dodge"),
+                arrived,
+                Move::Same,
+                KEPT,
+            ),
+            (
+                at("#/feats/chains"),
+                at("#/feats/chains?open=ref/feat/dodge"),
+                screen(),
+                Move::New,
+                KEPT,
+            ),
+            (
+                Route::QuickReference(QuickPlace::default()),
+                Route::QuickReference(QuickPlace::of_group(1)),
+                arrived,
+                Move::Same,
+                KEPT,
+            ),
+            (
+                Route::QuickReference(QuickPlace::default()),
+                Route::QuickReference(QuickPlace::of_group(1)),
+                screen(),
+                Move::New,
+                KEPT,
+            ),
+            // Books and Manage books.
+            (at("#/books"), at("#/books?q=a"), screen(), Move::Same, KEPT),
+            (at("#/books?q=a"), at("#/books"), screen(), Move::Same, KEPT),
+            (
+                Route::BookRemoved("x".into()),
+                at("#/books?q=a"),
+                screen(),
+                Move::Same,
+                KEPT,
+            ),
+            (
+                manage(None, ""),
+                manage(None, "a"),
+                screen(),
+                Move::Same,
+                KEPT,
+            ),
+            (
+                manage(None, ""),
+                manage(Some(Tier::Other), ""),
+                screen(),
+                Move::New,
+                KEPT,
+            ),
+            (
+                manage(None, ""),
+                manage(Some(Tier::Other), ""),
+                wide,
+                Move::Same,
+                KEPT,
+            ),
+            (at("#/books?q=a"), manage(None, "a"), wide, Move::New, BUILT),
+            (
+                Route::BooksSet("C".into()),
+                manage(None, "a"),
+                screen(),
+                Move::Same,
+                KEPT,
+            ),
+            // The answer to the question of a share link.
+            (
+                Route::BooksSet("C".into()),
+                manage(None, ""),
+                screen(),
+                Move::New,
+                KEPT,
+            ),
+            // A class page: choices of its lists stay, a section is a jump.
+            (
+                at("#/entry/x/y?s=archetypes"),
+                at("#/entry/x/y?s=archetypes&keep=a"),
+                screen(),
+                Move::Same,
+                KEPT,
+            ),
+            (
+                at("#/entry/x/y?s=options"),
+                at("#/entry/x/y?s=options&find=bl"),
+                screen(),
+                Move::Same,
+                KEPT,
+            ),
+            (
+                at("#/entry/x/y"),
+                at("#/entry/x/y?replaces=greed"),
+                screen(),
+                Move::Same,
+                KEPT,
+            ),
+            (
+                at("#/entry/x/y"),
+                at("#/entry/x/y?s=features"),
+                screen(),
+                Move::Section,
+                KEPT,
+            ),
+            (
+                at("#/entry/x/y?a=in-index"),
+                at("#/entry/x/y"),
+                screen(),
+                Move::Section,
+                KEPT,
+            ),
+            (
+                at("#/entry/x/y"),
+                at("#/entry/x/y?a=in-index"),
+                screen(),
+                Move::Section,
+                KEPT,
+            ),
+            // An entry without an index is built at the place, also when a note led to it.
+            (
+                at("#/entry/x/y"),
+                at("#/entry/x/y?a=on-page"),
+                screen(),
+                Move::New,
+                BUILT,
+            ),
+            (
+                at("#/entry/x/y"),
+                at("#/entry/x/y?a=on-page"),
+                asked,
+                Move::Section,
+                BUILT,
+            ),
+            (
+                at("#/entry/x/y"),
+                at("#/entry/x/y?book=b"),
+                screen(),
+                Move::New,
+                BUILT,
+            ),
+            (
+                at("#/entry/x/y"),
+                at("#/entry/x/z?a=in-index"),
+                asked,
+                Move::New,
+                BUILT,
+            ),
+            // A chapter draws its text in parts, and each place of it is on the page or is not.
+            (
+                at("#/browse/book/a/combat"),
+                at("#/browse/book/a/combat?a=on-page"),
+                screen(),
+                Move::Section,
+                KEPT,
+            ),
+            (
+                at("#/browse/book/a/combat?a=on-page"),
+                at("#/browse/book/a/combat"),
+                screen(),
+                Move::Section,
+                KEPT,
+            ),
+            (
+                at("#/browse/book/a/combat"),
+                at("#/browse/book/a/combat?a=gone"),
+                screen(),
+                Move::New,
+                BUILT,
+            ),
+            (
+                at("#/browse/book/a/combat"),
+                at("#/browse/book/a/magic"),
+                screen(),
+                Move::New,
+                BUILT,
+            ),
+            // Pages that write no address.
+            (Route::Home, Route::Settings, wide, Move::New, BUILT),
+            (Route::Settings, Route::Settings, screen(), Move::New, KEPT),
+        ];
+        for (from, to, screen, expected, built) in rows {
+            let pair = format!("{from:?} -> {to:?}");
+            let moved = page_move(&from, &to, screen);
+            assert_eq!(moved, expected, "{pair}");
+            let shown = page_key(None, &from, screen);
+            assert_eq!(
+                page_key(Some(&shown), &to, screen) != shown,
+                built,
+                "{pair}"
+            );
+            assert!(
+                moved != Move::Same || !built,
+                "the page on screen is built again: {pair}"
+            );
+        }
+    }
 
     fn id(s: &str) -> EntryId {
         EntryId::parse(s).unwrap()

@@ -1,5 +1,5 @@
 import { installedTest as test, expect, loadCorpus } from "./fixtures";
-import { openQuickSearch, quickField, bookReadingOrder, bookTrees, firstBookPlacement, installLibrary, listedChapterTitles, openBookContents, openBookEntry, waitControlled, closeQuickSearch, chapterLinks, allSpellRows, levelHead, stripLink } from "./helpers";
+import { allSpellRows, bookReadingOrder, bookTrees, chapterLinks, firstBookPlacement, installLibrary, leaveSearch, levelHead, listedChapterTitles, openBookContents, openBookEntry, openSearch, searchKind, stripLink, waitControlled } from "./helpers";
 
 const corpus = loadCorpus();
 const entries = [...corpus.entries.values()];
@@ -256,11 +256,10 @@ test("every feat chain page follows the list-page head and scopes the search to 
   // A chain-head name uses the row type of the other lists.
   const headFont = await heads.locator(".chain-name").first().evaluate((el) => getComputedStyle(el).fontFamily);
 
-  // The header search opens scoped to feats.
-  await openQuickSearch(page);
-  await expect(quickField(page)).toHaveAttribute("placeholder", "Search feats");
-  await expect(page.getByRole("button", { name: "Remove scope: Feats", exact: true })).toBeVisible();
-  await closeQuickSearch(page);
+  // The header search searches the feats.
+  await openSearch(page);
+  await expect(searchKind(page, "Feats")).toHaveAttribute("aria-current", "true");
+  await leaveSearch(page);
 
   await page.goto("#/browse/kind/feat");
   const rowLink = main.locator(".entry-list a").first();

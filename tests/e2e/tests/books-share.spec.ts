@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { test, installedTest, expect, loadCorpus, ROOT } from "./fixtures";
-import { count, expectPreinstalled, installLibrary, managedOn, openManagedGroup, openQuickSearch, quickSearch, waitReady } from "./helpers";
+import { count, expectPreinstalled, installLibrary, managedOn, openManagedGroup, openSearch, searchField, waitReady } from "./helpers";
 
 /**
  * Share the active book set as a code (#408). The page reads and writes a code through Rust; this
@@ -960,7 +960,7 @@ installedTest("A save whose transaction aborts before its request answers is rep
   // promise used to leave behind ("pageerror: null").
 });
 
-installedTest("A save that finishes under Quick search rewrites no entry but the link's own", async ({ page }) => {
+installedTest("A save that finishes while Search is open rewrites no entry but the link's own", async ({ page }) => {
   await installLibrary(page);
   await applyPreset(page, "Paizo Rulebooks");
   const question = page.getByRole("heading", { name: "Use this set of books?", exact: true });
@@ -971,36 +971,33 @@ installedTest("A save that finishes under Quick search rewrites no entry but the
   await page.goto(`#/books/manage?set=${codeFor(paizoBooks)}`);
   await expect(question).toBeVisible();
 
-  // An unanswered question stays with its entry through Quick search, and through Forward into
-  // the entry that Quick search leaves behind after it closes.
-  await openQuickSearch(page);
+  // An unanswered question comes back with its entry after Search, and after Forward and Back.
+  await openSearch(page);
   await page.keyboard.press("Escape");
-  await expect(quickSearch(page)).toBeHidden();
+  await expect(searchField(page)).toBeHidden();
   await expect(question).toBeVisible();
   await expect(page).toHaveURL(/#\/books\/manage\?set=/);
   await page.goForward();
-  await expect(question).toBeVisible();
+  await expect(searchField(page)).toBeVisible();
   await page.goBack();
   await expect(question).toBeVisible();
   await expect(use).toBeVisible();
 
-  // The reader answers, and opens Quick search while the books are still saving.
+  // The reader answers, and opens Search while the books are still saving.
   const hold = await holdWrites(page);
   await use.click();
   await hold.held(1);
-  await openQuickSearch(page);
+  await openSearch(page);
   await hold.release();
-  await expect(countText(page)).toHaveText(activeLine(paizoBooks.length));
   await afterQueuedWrites(page);
-  // Quick search's own entry is not the link's: the save left it, and Quick search, alone.
-  await expect(quickSearch(page)).toBeVisible();
-  await expect(page).toHaveURL(/#\/books\/manage\?set=/);
-  await expect(question).toHaveCount(0);
+  // The entry of Search is not the link's: the save left it alone.
+  await expect(searchField(page)).toBeFocused();
+  await expect(page).toHaveURL(/#\/search$/);
 
-  // Closing Quick search is Back to the link's entry, which takes the answered code out of its
+  // Leaving Search is Back to the link's entry, which takes the answered code out of its
   // address, and Back from there is the page before the link.
   await page.keyboard.press("Escape");
-  await expect(quickSearch(page)).toBeHidden();
+  await expect(searchField(page)).toBeHidden();
   await expect(page).toHaveURL(/#\/books\/manage$/);
   await expect(question).toHaveCount(0);
   await expect(applied(page, "Paizo Everything")).toBeVisible();
@@ -1010,7 +1007,7 @@ installedTest("A save that finishes under Quick search rewrites no entry but the
   await expect(page).toHaveURL(/#\/books\/manage$/);
   await expect(question).toHaveCount(0);
 
-  // A plain page with no link: Quick search over it, and a save that lands under it, change nothing.
+  // A plain page with no link: a save that lands while Search is open changes nothing.
   await page.reload();
   await waitReady(page);
   await enterCodeOpen(page, codeFor(rulebooks));
@@ -1018,89 +1015,57 @@ installedTest("A save that finishes under Quick search rewrites no entry but the
   const second = await holdWrites(page);
   await use.click();
   await second.held(1);
-  await openQuickSearch(page);
+  await openSearch(page);
   await second.release();
-  await expect(countText(page)).toHaveText(activeLine(rulebooks.length));
   await afterQueuedWrites(page);
-  await expect(quickSearch(page)).toBeVisible();
-  await expect(page).toHaveURL(/#\/books\/manage$/);
+  await expect(page).toHaveURL(/#\/search$/);
   await page.keyboard.press("Escape");
-  await expect(quickSearch(page)).toBeHidden();
+  await expect(searchField(page)).toBeHidden();
   await expect(question).toHaveCount(0);
   await expect(page).toHaveURL(/#\/books\/manage$/);
 });
 
-installedTest("Forward into the entry Quick search left behind does not reopen an answered link", async ({ page }) => {
+installedTest("Forward and Back after Search do not reopen an answered link", async ({ page }) => {
   await installLibrary(page);
   await applyPreset(page, "Paizo Rulebooks");
   const question = page.getByRole("heading", { name: "Use this set of books?", exact: true });
   const use = page.getByRole("button", { name: "Use this set", exact: true });
   await visit(page, "#/settings");
   await expect(page.getByRole("heading", { level: 1, name: "Settings", exact: true })).toBeVisible();
+  const throughSearch = async () => {
+    await openSearch(page);
+    await page.keyboard.press("Escape");
+    await expect(searchField(page)).toBeHidden();
+    await expect(question).toBeVisible();
+  };
+  const forwardAndBack = async () => {
+    await page.goForward();
+    await expect(searchField(page)).toBeVisible();
+    await page.goBack();
+    await expect(page).toHaveURL(/#\/books\/manage$/);
+    await expect(question).toHaveCount(0);
+  };
 
-  // Cancelled: the entry that Quick search left forward of the link still has the old address.
+  // Cancelled: the link's entry stays without its code, also after Search ahead of it.
   await page.goto(`#/books/manage?set=${codeFor(paizoBooks)}`);
   await expect(question).toBeVisible();
-  await openQuickSearch(page);
-  await page.keyboard.press("Escape");
-  await expect(quickSearch(page)).toBeHidden();
+  await throughSearch();
   await page.getByRole("button", { name: "Cancel", exact: true }).click();
   await expect(question).toHaveCount(0);
   await expect(page).toHaveURL(/#\/books\/manage$/);
-  await page.goForward();
-  await expect(page).toHaveURL(/#\/books\/manage$/);
-  await expect(question).toHaveCount(0);
+  await forwardAndBack();
   await expect(countText(page)).toHaveText(activeLine(rulebooks.length));
-  await page.goBack();
-  await page.goForward();
-  await expect(question).toHaveCount(0);
 
-  // A link opened again from outside is a new link and asks.
+  // A link opened again from outside is a new link and asks. Applied: the same path, after the save.
   await page.goto(`#/books/manage?set=${codeFor(paizoBooks)}`);
   await expect(question).toBeVisible();
-
-  // Applied: the same entry path, after the save.
-  await openQuickSearch(page);
-  await page.keyboard.press("Escape");
-  await expect(quickSearch(page)).toBeHidden();
+  await throughSearch();
   await use.click();
   await expect(countText(page)).toHaveText(activeLine(paizoBooks.length));
   await expect(question).toHaveCount(0);
   await expect(page).toHaveURL(/#\/books\/manage$/);
-  await page.goForward();
-  await expect(page).toHaveURL(/#\/books\/manage$/);
-  await expect(question).toHaveCount(0);
-  await expect(countText(page)).toHaveText(activeLine(paizoBooks.length));
+  await forwardAndBack();
   await expect(applied(page, "Paizo Everything")).toBeVisible();
-});
-
-installedTest("Forward into the Quick search entry after Settings unmounted the panel does not reopen a cancelled link", async ({ page }) => {
-  await installLibrary(page);
-  await applyPreset(page, "Paizo Rulebooks");
-  const question = page.getByRole("heading", { name: "Use this set of books?", exact: true });
-  await page.goto("#/settings");
-  await expect(page.getByRole("heading", { level: 1, name: "Settings", exact: true })).toBeVisible();
-
-  // Open the link in the same tab, put Quick search over it, close it, and cancel the review.
-  await page.goto(`#/books/manage?set=${codeFor(paizoBooks)}`);
-  await expect(question).toBeVisible();
-  await openQuickSearch(page);
-  await page.keyboard.press("Escape");
-  await expect(quickSearch(page)).toBeHidden();
-  await page.getByRole("button", { name: "Cancel", exact: true }).click();
-  await expect(question).toHaveCount(0);
-  await expect(page).toHaveURL(/#\/books\/manage$/);
-
-  // Back to Settings unmounts the panel. The first Forward builds a new one; the second reaches
-  // the entry that Quick search left behind, which still carries the link's address.
-  await page.goBack();
-  await expect(page.getByRole("heading", { level: 1, name: "Settings", exact: true })).toBeVisible();
-  await page.goForward();
-  await expect(page).toHaveURL(/#\/books\/manage$/);
-  await page.goForward();
-  await expect(page).toHaveURL(/#\/books\/manage$/);
-  await expect(question).toHaveCount(0);
-  await expect(countText(page)).toHaveText(activeLine(rulebooks.length));
 });
 
 installedTest("Cancel leaves the books alone and drops the code from the address", async ({ page }) => {

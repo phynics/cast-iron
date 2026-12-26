@@ -1,10 +1,6 @@
-//! The scope of a search: the kind, and optionally the facet values, that a list page hands to
-//! Quick search and that the results page shows again.
-//!
-//! One scope type serves both places. Quick search derives it from the page that was open when
-//! the layer opened; the results page derives it from the route it displays. Either place shows
-//! it as a removable pill ([`ScopePill`]), and removing it searches everything. No browser calls
-//! here, so the rules are tested natively.
+//! The scope of a search: the kind, and optionally the facet values and the book, that a list page
+//! hands to Search. A recent search keeps its scope too. No browser calls here, so the rules are
+//! tested natively.
 
 use crate::facets::facet_label;
 use crate::route::Route;
@@ -12,13 +8,12 @@ use crate::views::categories::{BOOK_MENU, applied_facets};
 use crate::views::icons;
 use cast_iron_schema::EntryKind;
 use cast_iron_schema::item_slots::OTHER_SLOT;
-use cast_iron_search::Filters;
 use leptos::prelude::*;
 use serde::{Deserialize, Serialize};
 
 /// What a search is limited to. Always one kind; a list page that filters by facet adds them,
 /// and a book-filtered list adds the publication. `source_title` is the book's display name; it
-/// is stored with a recent search so the pill still names the book after a reload.
+/// is stored with a recent search so its row still names the book after a reload.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Scope {
     pub kind: EntryKind,
@@ -76,7 +71,7 @@ fn facet_phrase(field: &str, value: &str) -> String {
 }
 
 impl Scope {
-    /// The scope that Quick search takes from the page that is open: a kind's list page limits
+    /// The scope that Search takes from the page that is open: a kind's list page limits
     /// the search to that kind, to the facet value that narrows the list, and to the book that a
     /// book page chose. Every other page has none. Rules are read through Books, so they have no
     /// list page to scope from.
@@ -158,7 +153,7 @@ impl Scope {
         }
     }
 
-    /// The same scope with the book's display name, which Quick search reads from the library.
+    /// The same scope with the book's display name, which the caller reads from the library.
     pub fn with_source_title(mut self, title: Option<String>) -> Self {
         self.source_title = title;
         self
@@ -272,7 +267,7 @@ impl Scope {
         format!("Search {}", self.phrase())
     }
 
-    /// The text of the pill: `Feats`, `Combat feats`.
+    /// The scope as a name: `Feats`, `Combat feats`.
     pub fn label(&self) -> String {
         upper_first(&self.phrase())
     }
@@ -281,25 +276,6 @@ impl Scope {
     /// `18 results in Feats`.
     pub fn results_line(&self, results: &str) -> String {
         format!("{results} in {}", self.label())
-    }
-
-    /// The control that widens a facet scope back to the whole kind: `Show all feats`.
-    pub fn show_all_label(&self) -> String {
-        format!("Show all {}", self.kind.label().to_lowercase())
-    }
-
-    /// The accessible name of the pill's remove control. It contains the visible text.
-    pub fn remove_label(&self) -> String {
-        format!("Remove scope: {}", self.label())
-    }
-
-    /// The engine filters that carry the scope.
-    pub fn filters(&self) -> Filters {
-        Filters {
-            kinds: vec![self.kind.slug().to_string()],
-            sources: self.source.iter().cloned().collect(),
-            facets: self.facets.clone(),
-        }
     }
 
     /// The results page for `q` with this scope applied.
@@ -315,18 +291,8 @@ impl Scope {
     }
 }
 
-/// The scope as a Filter-role pill with a 44 px remove target. The whole pill is the button, so
-/// the visible text and the cross are one target and one accessible name.
-#[component]
-pub fn ScopePill(scope: Scope, on_remove: Callback<()>) -> impl IntoView {
-    view! {
-        <FilterPill label=scope.label() name=scope.remove_label() on_remove=on_remove />
-    }
-}
-
 /// One Filter-role pill. `label` is what the reader sees and `name` is the accessible name, which
-/// must contain it. The list page's book filter uses it with `Remove filter: {Book}`; search's
-/// scope uses [`ScopePill`].
+/// must contain it. The list page's book filter uses it with `Remove filter: {Book}`.
 #[component]
 pub fn FilterPill(label: String, name: String, on_remove: Callback<()>) -> impl IntoView {
     view! {
@@ -439,9 +405,7 @@ mod tests {
         // The group's label names the kind, so it takes no noun after it.
         assert_eq!(rage.placeholder(), "Search Rage powers");
         assert_eq!(rage.label(), "Rage powers");
-        assert_eq!(rage.remove_label(), "Remove scope: Rage powers");
         assert_eq!(rage.results_line("12 results"), "12 results in Rage powers");
-        assert_eq!(rage.show_all_label(), "Show all class options");
 
         let dwarf = Route::browse_kind_facets(
             EntryKind::RacialTrait,
@@ -450,7 +414,6 @@ mod tests {
         let dwarf = Scope::of_page(&dwarf).unwrap();
         assert_eq!(dwarf.placeholder(), "Search Dwarf racial traits");
         assert_eq!(dwarf.label(), "Dwarf racial traits");
-        assert_eq!(dwarf.remove_label(), "Remove scope: Dwarf racial traits");
 
         let disease = Route::browse_kind_facets(
             EntryKind::Affliction,
@@ -458,7 +421,6 @@ mod tests {
         );
         let disease = Scope::of_page(&disease).unwrap();
         assert_eq!(disease.placeholder(), "Search Disease afflictions");
-        assert_eq!(disease.show_all_label(), "Show all afflictions");
     }
 
     #[test]
@@ -472,7 +434,6 @@ mod tests {
             Some(feats.clone())
         );
         assert_eq!(feats.placeholder(), "Search feats");
-        assert_eq!(feats.remove_label(), "Remove scope: Feats");
     }
 
     #[test]
@@ -513,7 +474,7 @@ mod tests {
             "Search Evocation or Conjuration Elementalist Wizard spells"
         );
         assert_eq!(
-            narrowed.filters().facets,
+            narrowed.facets,
             [
                 ("school".to_string(), "evocation".to_string()),
                 ("school".to_string(), "conjuration".to_string()),
@@ -553,7 +514,6 @@ mod tests {
         let rods = scope(EntryKind::Item, "item_category", "Rods");
         assert_eq!(rods.placeholder(), "Search Rods");
         assert_eq!(rods.label(), "Rods");
-        assert_eq!(rods.show_all_label(), "Show all items");
         assert_eq!(rods.results_line("4 results"), "4 results in Rods");
     }
 
@@ -588,7 +548,6 @@ mod tests {
             "Search CR 10 Dragon creatures in Bestiary"
         );
         assert_eq!(in_book.label(), "CR 10 Dragon creatures in Bestiary");
-        assert_eq!(in_book.show_all_label(), "Show all creatures");
     }
 
     #[test]
@@ -609,7 +568,6 @@ mod tests {
         );
         let npcs = scope(EntryKind::Creature, vec![facet("creature_group", "npc")]);
         assert_eq!(npcs.placeholder(), "Search NPCs");
-        assert_eq!(npcs.show_all_label(), "Show all creatures");
         // Both groups are every creature, and ratings with a gap are listed one by one.
         let both = vec![
             facet("creature_group", "npc"),
@@ -650,7 +608,7 @@ mod tests {
         );
         // The stored value stays `0` for the route and the engine filter.
         assert_eq!(
-            cantrips.filters().facets,
+            cantrips.facets,
             [("spell_level".to_string(), "0".to_string())]
         );
 
@@ -684,38 +642,23 @@ mod tests {
     }
 
     #[test]
-    fn the_pill_names_the_scope_and_its_remove_control_repeats_that_name() {
+    fn a_scope_has_a_name() {
         assert_eq!(feats().label(), "Feats");
         assert_eq!(combat_feats().label(), "Combat feats");
-        assert_eq!(feats().remove_label(), "Remove scope: Feats");
-        assert_eq!(combat_feats().remove_label(), "Remove scope: Combat feats");
-        // The visible text is part of the accessible name (WCAG 2.5.3).
-        assert!(
-            combat_feats()
-                .remove_label()
-                .contains(&combat_feats().label())
-        );
     }
 
     #[test]
-    fn the_results_line_names_the_scope_and_the_widening_control_names_the_kind() {
+    fn the_results_line_names_the_scope() {
         assert_eq!(
             combat_feats().results_line("12 results"),
             "12 results in Combat feats"
         );
         assert_eq!(feats().results_line("18 results"), "18 results in Feats");
         assert_eq!(feats().results_line("No results"), "No results in Feats");
-        assert_eq!(combat_feats().show_all_label(), "Show all feats");
-        let prestige = Scope::of_page(&Route::browse_kind(EntryKind::PrestigeClass)).unwrap();
-        assert_eq!(prestige.show_all_label(), "Show all prestige classes");
     }
 
     #[test]
-    fn the_scope_becomes_engine_filters_and_a_results_route() {
-        let filters = combat_feats().filters();
-        assert_eq!(filters.kinds, ["feat"]);
-        assert_eq!(filters.facets, [("feat_type".into(), "combat".into())]);
-        assert!(filters.sources.is_empty());
+    fn the_scope_becomes_a_results_route() {
         assert_eq!(
             feats().route("grapple"),
             Route::Search {
@@ -788,17 +731,15 @@ mod tests {
     }
 
     #[test]
-    fn a_book_filter_scopes_quick_search_to_the_kind_and_the_book() {
+    fn a_book_filter_scopes_search_to_the_kind_and_the_book() {
         let route = Route::browse_kind(EntryKind::Feat).with_source(Some("core-rulebook".into()));
         let page = Scope::of_page(&route).unwrap();
         assert_eq!(page.source.as_deref(), Some("core-rulebook"));
-        // Quick search fills the title from the library; the pill then names the book.
+        // With the title from the library, the phrase names the book.
         let named = page.with_source_title(Some("Core Rulebook".into()));
         assert_eq!(named, core_feats());
         assert_eq!(named.label(), "Feats in Core Rulebook");
         assert_eq!(named.placeholder(), "Search feats in Core Rulebook");
-        assert_eq!(named.remove_label(), "Remove scope: Feats in Core Rulebook");
-        assert_eq!(named.filters().sources, ["core-rulebook"]);
         assert_eq!(
             named.route("grapple").href(),
             "#/search?q=grapple&kind=feat&source=core-rulebook"

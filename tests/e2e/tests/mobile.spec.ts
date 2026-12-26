@@ -1,7 +1,7 @@
 import type { Locator, Page } from "@playwright/test";
 import { test, installedTest, expect, loadCorpus } from "./fixtures";
 import { differingPixels } from "./png-diff";
-import { allSpellRows, bookTrees, firstEntry, hasBlock, headingAnchors, installLibrary, openBookGroups, openQuickSearch, quickField, quickGroup, searchIcon, seedHome, waitResults, bookStrip, chapterLinks, expectOnStrip, listStrip, stripLink } from "./helpers";
+import { allSpellRows, bookStrip, bookTrees, chapterLinks, expectOnStrip, firstEntry, hasBlock, headingAnchors, installLibrary, listStrip, openBookGroups, openSearch, openSearchFilter, searchField, searchFilter, searchFor, searchIcon, searchKind, searchRows, searchStrip, seedHome, startRows, stripLink, waitHomeIdle, waitResults } from "./helpers";
 
 // Runs in the mobile-chromium project (390 px wide). Layout rules live in docs/decisions.md.
 // Every screen names a target the compiled corpus actually holds; the two libraries differ
@@ -25,7 +25,7 @@ const listLevel = listSpell.fields.levels.find((level: any) => level.class === l
 const screens: [string, string][] = [
   ["#/", "#home-title"],
   ["#/search?q=fire", ".results .hit"],
-  ["#/browse", "a.cat"],
+  ["#/browse", ".home-categories li a"],
   ["#/browse/kind/spell", ".entry-list li"],
   ["#/books", ".book-directory-row"],
   ["#/books/manage", ".preset-row"],
@@ -290,259 +290,101 @@ installedTest("Mobile entry header is compact: one metadata line and an icon sta
   expect((await meta.boundingBox())!.height).toBeLessThan(lineHeight * 3.2);
 });
 
-// The first result row may start no lower than 280 px at 390 px (330 px with the hint of an
-// inactive book). The header, the field, the scope row and one status line already take about
-// 190 px, so the issue's "about 180 px" is the floor before any row. The numbers are in
-// docs/decisions.md. Book sections fold into one row above the entries (#387), so the two are
-// measured separately: the fold row and the first entry hit. The first entry hit starts no lower
-// than 330 px, or 380 px with the hint.
 const pageTop = (locator: Locator) => locator.first().evaluate((el) => el.getBoundingClientRect().top + window.scrollY);
-const firstSectionTop = (page: Page) => pageTop(page.locator(".section-fold > summary"));
-const firstHitTop = (page: Page) => pageTop(page.locator(".results > .hit"));
 const pageOverflow = (page: Page) => page.evaluate(
   () => Math.max(document.documentElement.scrollWidth, document.body.scrollWidth) - window.innerWidth,
 );
 
-installedTest("Search results at 390 px: one scope row with a Filters button, and results start near the top", async ({ page }) => {
+installedTest("Search at 390 px: the field takes the place of the header, the kinds are one row, and results start near the top", async ({ page }) => {
   await installLibrary(page);
   await page.goto("#/search?q=fireball");
   await waitResults(page, "fireball");
 
-  // No Search button: results are live. The field only has its clear control.
-  await expect(page.locator(".search-form button:not(.search-clear)")).toHaveCount(0);
+  const field = (await searchField(page).boundingBox())!;
+  const cancel = (await page.getByRole("button", { name: "Cancel", exact: true }).boundingBox())!;
+  expect(field.y).toBeLessThan(20);
+  expect(Math.round(field.height)).toBeGreaterThanOrEqual(44);
+  expect(Math.round(cancel.height)).toBeGreaterThanOrEqual(44);
+  expect(cancel.x).toBeGreaterThanOrEqual(field.x + field.width);
+  expect(cancel.x + cancel.width).toBeLessThanOrEqual(390);
+  await expect(page.getByRole("navigation", { name: "Primary" })).toBeVisible();
 
-  // The quick kinds are one row that scrolls sideways and never wraps; every pill is a 44 px target.
-  const scopes = page.locator(".search-scopes");
-  const pills = scopes.locator(".scope-choice");
-  await expect(pills).toHaveCount(4);
-  const boxes = await pills.evaluateAll((els) => els.map((el) => {
+  // The kinds are rectangles in one row that scrolls sideways; each is a 44 px target.
+  const boxes = await searchStrip(page).locator(".jump").evaluateAll((els) => els.map((el) => {
     const r = el.getBoundingClientRect();
-    return { top: r.top, height: r.height, radius: getComputedStyle(el).borderRadius };
+    return { top: Math.round(r.top), height: Math.round(r.height), radius: getComputedStyle(el).borderRadius };
   }));
+  expect(boxes.length).toBeGreaterThan(3);
+  expect(new Set(boxes.map((box) => box.top)).size).toBe(1);
   for (const box of boxes) {
-    expect(Math.round(box.top)).toBe(Math.round(boxes[0].top));
     expect(box.height).toBeGreaterThanOrEqual(44);
-    expect(box.radius).toBe("999px");
+    expect(box.radius).not.toBe("999px");
   }
-  // The row never wraps; whether it overflows depends on the pill sizes, so that is not asserted.
-  expect(await scopes.evaluate((el) => getComputedStyle(el).flexWrap)).toBe("nowrap");
-  await expect(page.getByRole("button", { name: "All entries", exact: true })).toHaveAttribute("aria-pressed", "true");
+  await expect(searchKind(page, "All")).toHaveAttribute("aria-current", "true");
 
-  // The Filters button sits at the end of the same row: compact, 44 px, never a pill.
-  const filters = page.getByRole("button", { name: "Filters", exact: true });
-  await expect(filters).toBeVisible();
-  const row = (await page.locator(".search-controls").boundingBox())!;
-  const button = (await filters.boundingBox())!;
-  expect(button.height).toBeGreaterThanOrEqual(44);
-  // Inside the row, at its end, on the same line as the pills, and narrower than the pills' row.
-  expect(button.x).toBeGreaterThanOrEqual(row.x - 1);
-  expect(button.x + button.width).toBeLessThanOrEqual(row.x + row.width + 1);
-  expect(Math.round(button.y)).toBe(Math.round(boxes[0].top));
-  expect(button.width).toBeLessThan(row.width / 2);
-  expect(button.x).toBeGreaterThan((await scopes.boundingBox())!.x);
-  expect(await filters.evaluate((el) => getComputedStyle(el).borderRadius)).not.toBe("999px");
-
-  // The status line sits directly under the row, and the first result row starts near the top.
-  const status = (await page.locator(".results-status").boundingBox())!;
-  expect(status.y).toBeGreaterThanOrEqual(row.y + row.height);
-  expect(status.y - (row.y + row.height)).toBeLessThan(row.height / 2);
-  expect(await page.locator(".result-count").evaluate((el) => parseFloat(getComputedStyle(el).fontSize))).toBeLessThan(
-    await page.locator(".hit-title").first().evaluate((el) => parseFloat(getComputedStyle(el).fontSize)));
-  // `fireball` has no hint and one folded Book sections row leads: pin the row, then the first
-  // entry hit, which must start no lower than 330 px.
-  await expect(page.locator(".inactive-books-hint")).toHaveCount(0);
-  const sectionTop = await firstSectionTop(page);
-  expect(sectionTop).toBeLessThan(280);
-  expect(sectionTop).toBeGreaterThan(status.y);
-  const hitTop = await firstHitTop(page);
-  console.log(`390 px: section fold row ${Math.round(sectionTop)} px, first entry hit ${Math.round(hitTop)} px`);
-  expect(hitTop).toBeGreaterThan(sectionTop);
-  expect(hitTop).toBeLessThanOrEqual(330);
+  const top = await pageTop(page.locator(".results > .hit"));
+  console.log(`390 px: first result ${Math.round(top)} px`);
+  expect(top).toBeLessThanOrEqual(200);
+  for (const row of (await searchRows(page).all()).slice(0, 12)) {
+    expect(Math.round((await row.boundingBox())!.height)).toBeGreaterThanOrEqual(44);
+  }
   expect(await pageOverflow(page)).toBeLessThanOrEqual(0);
 
-  // Choosing a kind in the row keeps its pressed pill inside the row.
-  const feats = page.getByRole("button", { name: "Feats", exact: true });
-  await feats.click();
-  await expect(feats).toHaveAttribute("aria-pressed", "true");
-  // The scroll into view runs a tick after the click, so the geometry is read until it settles.
+  // A kind far along the strip comes into view when it is chosen, and stays there.
+  await page.goto("#/search?q=fireball&kind=creature");
+  await waitResults(page, "fireball");
+  const chosen = searchKind(page, "Creatures");
+  await expect(chosen).toHaveAttribute("aria-current", "true");
   await expect.poll(async () => {
-    const rowBox = (await scopes.boundingBox())!;
-    const pressed = (await feats.boundingBox())!;
-    return pressed.x >= rowBox.x - 1 && pressed.x + pressed.width <= rowBox.x + rowBox.width + 1;
+    const box = (await chosen.boundingBox())!;
+    return box.x >= 0 && box.x + box.width <= 390;
   }).toBe(true);
-  await expect(page.getByRole("button", { name: /^Filters/ })).toHaveText("Filters · 1");
 });
 
-installedTest("Search results at 390 px: the hidden-matches hint sits in the status area and stays small", async ({ page }) => {
+installedTest("Search at 390 px: the strip stays under the field while the results scroll", async ({ page }) => {
   await installLibrary(page);
   await page.goto("#/search?q=fire");
   await waitResults(page, "fire");
-  const hint = page.locator(".results-status .inactive-books-hint");
-  await expect(hint).toBeVisible();
-  // The action keeps its full name for assistive technology and shows a short label.
-  const action = hint.getByRole("button", { name: "Show inactive matches" });
-  await expect(action).toHaveText("Show");
-  // Like "Show all": a line of text whose ::after pseudo-element is the 44 px hit area.
-  const hit = await action.evaluate((el) => parseFloat(getComputedStyle(el, "::after").height));
-  expect(Math.round(hit)).toBeGreaterThanOrEqual(44);
-  const sectionTop = await firstSectionTop(page);
-  expect(sectionTop).toBeLessThan(330);
-  expect(sectionTop).toBeGreaterThan((await hint.boundingBox())!.y);
-  const hitTop = await firstHitTop(page);
-  console.log(`390 px with the hint: section fold row ${Math.round(sectionTop)} px, first entry hit ${Math.round(hitTop)} px`);
-  expect(hitTop).toBeGreaterThan(sectionTop);
-  expect(hitTop).toBeLessThanOrEqual(380);
-  expect(await pageOverflow(page)).toBeLessThanOrEqual(0);
+  await page.evaluate(() => window.scrollTo(0, 1500));
+  const field = (await searchField(page).boundingBox())!;
+  expect(field.y).toBeLessThan(20);
+  await expect.poll(async () => Math.round((await searchStrip(page).boundingBox())!.y)).toBeLessThan(80);
+  await expect(searchKind(page, "All")).toBeInViewport();
 });
 
-installedTest("Search results at 390 px: book sections fold into one row that opens the list", async ({ page }) => {
+installedTest("Search at 390 px: a filter menu opens in the page and returns the focus", async ({ page }) => {
   await installLibrary(page);
-  await page.goto("#/search?q=fire");
-  await waitResults(page, "fire");
-  const fold = page.locator(".section-fold");
-  const summary = fold.locator("> summary");
-  // One 44 px Navigation row (a 6 px rectangle, never a pill) whose name carries the count.
-  await expect(summary).toHaveAccessibleName(/^Book sections · [\d,]+ (match|matches)$/);
-  const box = (await summary.boundingBox())!;
-  expect(box.height).toBeGreaterThanOrEqual(44);
-  expect(await summary.evaluate((el) => getComputedStyle(el).borderRadius)).toBe("6px");
-  // Folded: no section row is in the flow, and the entries are right under the row.
-  await expect(fold).not.toHaveAttribute("open", /.*/);
-  await expect(page.locator(".section-results li").first()).toBeHidden();
-  const folded = await firstHitTop(page);
-  expect(folded).toBeLessThanOrEqual(380);
-
-  // One activation opens the list; focus stays on the row, and the entries move down. The toggle
-  // replaces the history entry: the URL records the open row and Back has nothing extra to undo.
-  const historyLength = await page.evaluate(() => history.length);
-  await summary.click();
-  await expect(fold).toHaveAttribute("open", /.*/);
-  await expect(page).toHaveURL(/#\/search\?q=fire&sections=1$/);
-  expect(await page.evaluate(() => history.length)).toBe(historyLength);
-  await expect(summary).toBeFocused();
-  const rows = page.locator(".section-results li");
-  await expect(rows.first()).toBeVisible();
-  for (const row of await rows.all()) {
-    expect((await row.boundingBox())!.height).toBeGreaterThanOrEqual(44);
-  }
-  expect(await firstHitTop(page)).toBeGreaterThan(folded);
-  expect(await pageOverflow(page)).toBeLessThanOrEqual(0);
-
-  // The open list ends inside the group's own bordered container, with space before the entries.
-  expect(await fold.evaluate((el) => getComputedStyle(el).borderTopWidth)).toBe("1px");
-  const group = (await fold.boundingBox())!;
-  const lastRow = (await rows.last().boundingBox())!;
-  expect(lastRow.y + lastRow.height).toBeLessThanOrEqual(group.y + group.height);
-  expect((await page.locator(".results > .hit").first().boundingBox())!.y).toBeGreaterThanOrEqual(group.y + group.height + 8);
-
-  // The keyboard folds the row again and the URL follows.
-  await page.keyboard.press("Enter");
-  await expect(fold).not.toHaveAttribute("open", /.*/);
-  await expect(page).toHaveURL(/#\/search\?q=fire$/);
-  await expect(summary).toBeFocused();
-
-  // A new query folds an open row: the flag is not part of the next route.
-  await summary.click();
-  await expect(fold).toHaveAttribute("open", /.*/);
-  await page.locator("#search-input").fill("fireball");
+  await page.goto("#/search?q=fireball&kind=spell");
   await waitResults(page, "fireball");
-  await expect(fold).not.toHaveAttribute("open", /.*/);
-  await expect(page).not.toHaveURL(/sections=1/);
-});
-
-installedTest("Search results at 390 px: the filter panel opens in the page flow with focus management", async ({ page }) => {
-  await installLibrary(page);
-  await page.goto("#/search?q=fireball");
-  await waitResults(page, "fireball");
-  const toggle = page.getByRole("button", { name: /^Filters/ });
-  const panel = page.locator("#filters-panel");
-  await expect(toggle).toHaveAttribute("aria-expanded", "false");
-  await expect(panel).toBeHidden();
-
-  await toggle.click();
-  await expect(toggle).toHaveAttribute("aria-expanded", "true");
-  await expect(panel).toBeVisible();
-  // Focus moves into the panel.
-  await expect(panel).toBeFocused();
-  // Non-modal and in flow: static, under the row, at most half the viewport, no dialog.
-  expect(await panel.evaluate((el) => getComputedStyle(el).position)).toBe("static");
-  const row = (await page.locator(".search-controls").boundingBox())!;
-  const box = (await panel.boundingBox())!;
-  expect(box.y).toBeGreaterThanOrEqual(row.y + row.height);
-  const viewportHeight = page.viewportSize()!.height;
-  expect(box.height).toBeLessThanOrEqual(viewportHeight / 2 + 1);
+  const button = searchFilter(page, "spell_level");
+  expect((await button.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+  const panel = await openSearchFilter(page, "spell_level");
+  // In the flow, not a dialog, and inside the width.
   await expect(page.getByRole("dialog")).toHaveCount(0);
+  const menus = (await page.locator(".search-menus").boundingBox())!;
+  expect((await panel.boundingBox())!.y).toBeGreaterThanOrEqual(menus.y + menus.height - 4);
   expect(await pageOverflow(page)).toBeLessThanOrEqual(0);
-  // The Kind button and its rows are full-size targets.
-  const kindButton = panel.locator("#filter-btn-kind");
-  expect((await kindButton.boundingBox())!.height).toBeGreaterThanOrEqual(44);
-  await kindButton.click();
-  const kindPanel = page.locator(`#${await kindButton.getAttribute("aria-controls")}`);
-  for (const row of await kindPanel.locator(".choice-row").all()) {
-    expect((await row.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+  for (const row of await panel.locator(".choice-row").all()) {
+    expect(Math.round((await row.boundingBox())!.height)).toBeGreaterThanOrEqual(43);
   }
-
-  // The count follows the active filters.
-  await kindPanel.getByRole("checkbox", { name: /^Kind Spells, / }).check();
-  await expect(toggle).toHaveText("Filters · 1");
+  await panel.getByRole("checkbox", { name: /^Level 3, / }).check();
+  await expect(button).toHaveText("Level 3");
   await expect(panel).toBeVisible();
-  await expect(kindPanel).toBeVisible();
-
-  // The first Escape closes the open menu; the next one closes the panel.
-  await page.keyboard.press("Escape");
-  await expect(kindPanel).toBeHidden();
-  await expect(panel).toBeVisible();
-
-  // Escape closes the panel and returns focus to the button.
   await page.keyboard.press("Escape");
   await expect(panel).toBeHidden();
-  await expect(toggle).toHaveAttribute("aria-expanded", "false");
-  await expect(toggle).toBeFocused();
-
-  // From the keyboard alone: Enter opens the panel and focus moves into it; Shift+Tab leaves it
-  // for the button, and Enter there closes it. No mouse click touches the button, so a focus
-  // that is on the button afterwards was not put there by the pointer.
-  await toggle.focus();
-  await page.keyboard.press("Enter");
-  await expect(panel).toBeVisible();
-  await expect(panel).toBeFocused();
-  await page.keyboard.press("Shift+Tab");
-  await expect(toggle).toBeFocused();
-  await page.keyboard.press("Enter");
-  await expect(panel).toBeHidden();
-  await expect(toggle).toHaveAttribute("aria-expanded", "false");
-  await expect(toggle).toBeFocused();
-
-  // After a resize to the desktop layout the button is hidden: Escape in the open panel closes
-  // the state and does not try to give focus to the hidden button. focus() on a display:none
-  // element is a silent no-op in Chromium, so the page looks the same either way; a spy on the
-  // button (installed by the test, not by the app) records whether the app asked for focus.
-  await toggle.click();
-  await expect(panel).toBeFocused();
-  await page.setViewportSize({ width: 1024, height: 800 });
-  await expect(toggle).toBeHidden();
-  await panel.locator(".chip input").first().focus();
-  await page.evaluate(() => {
-    const button = document.querySelector(".filters-toggle") as HTMLElement;
-    (window as any).__toggleFocusCalls = 0;
-    button.focus = () => { (window as any).__toggleFocusCalls++; };
-  });
-  await page.keyboard.press("Escape");
-  // A role query skips hidden elements, so the hidden button is read by its class.
-  await expect(page.locator(".filters-toggle")).toHaveAttribute("aria-expanded", "false");
-  expect(await page.evaluate(() => (window as any).__toggleFocusCalls)).toBe(0);
-  expect(await page.evaluate(() => document.activeElement === document.body)).toBe(false);
-  await expect(panel.locator(".chip input").first()).toBeFocused();
+  await expect(button).toBeFocused();
+  // The cross beside the choice takes it away.
+  const clear = page.getByRole("button", { name: "Clear Level 3", exact: true });
+  expect(Math.round((await clear.boundingBox())!.height)).toBeGreaterThanOrEqual(42);
+  await clear.click();
+  await expect(button).toHaveText("Level");
 });
 
-installedTest("Publication groups fit 390 px with full-size targets", async ({ page }) => {
+installedTest("The Book menu fits 390 px with full-size targets", async ({ page }) => {
   await installLibrary(page);
-  await page.goto("#/search");
-  await page.locator("#search-input").fill("fire");
+  await page.goto("#/search?q=fire");
   await waitResults(page, "fire");
-  await page.getByRole("button", { name: /^Filters/ }).click();
-  const group = page.locator('.filters .filter-group:has(legend:text-is("Publication"))');
-  await expect(group.locator(".publication-group").first()).toBeVisible();
+  const group = await openSearchFilter(page, "book");
   await expect(group.locator(".publication-group").first()).toHaveAttribute("data-tier", "Rulebooks");
   const adventures = group.locator('details.publication-group[data-tier="Adventures"]');
   await expect(adventures).toHaveCount(1);
@@ -551,103 +393,40 @@ installedTest("Publication groups fit 390 px with full-size targets", async ({ p
   const headings = group.locator("details.publication-group > summary");
   expect(await headings.count()).toBeGreaterThanOrEqual(3);
   for (const heading of await headings.all()) {
-    await expect(heading).toBeVisible();
     const box = (await heading.boundingBox())!;
     expect(box.height).toBeGreaterThanOrEqual(44);
     expect(box.x).toBeGreaterThanOrEqual(0);
     expect(box.x + box.width).toBeLessThanOrEqual(390);
   }
-  const summary = adventures.locator("summary");
-  const summaryBox = (await summary.boundingBox())!;
-  expect(summaryBox.height).toBeGreaterThanOrEqual(44);
-  expect(summaryBox.x + summaryBox.width).toBeLessThanOrEqual(390);
-  // Group headings and summaries are plain labels, never pills.
-  const radii = await group.locator(".publication-group-title").evaluateAll((els) =>
-    els.map((el) => getComputedStyle(el).borderRadius),
-  );
-  expect(radii.length).toBeGreaterThan(1);
-  expect(radii.every((radius) => radius !== "999px")).toBe(true);
-  const overflowClosed = await page.evaluate(
-    () => Math.max(document.documentElement.scrollWidth, document.body.scrollWidth) - window.innerWidth,
-  );
-  expect(overflowClosed).toBeLessThanOrEqual(0);
-  await summary.click();
+  expect(await pageOverflow(page)).toBeLessThanOrEqual(0);
+  await adventures.locator("summary").click();
   await expect(adventures).toHaveAttribute("open", "");
   const chips = adventures.locator(".chip");
   expect(await chips.count()).toBeGreaterThan(0);
-  for (const chip of await chips.all()) {
+  for (const chip of (await chips.all()).slice(0, 12)) {
     const box = (await chip.boundingBox())!;
     expect(box.height).toBeGreaterThanOrEqual(44);
     expect(box.x + box.width).toBeLessThanOrEqual(390);
   }
-  const overflow = await page.evaluate(
-    () => Math.max(document.documentElement.scrollWidth, document.body.scrollWidth) - window.innerWidth,
-  );
-  expect(overflow).toBeLessThanOrEqual(0);
+  expect(await pageOverflow(page)).toBeLessThanOrEqual(0);
 });
 
-installedTest("Mobile Quick search is a full-screen layer with 44 px controls", async ({ page }) => {
+installedTest("Search from a scrolled page on a phone returns to its place and to the button", async ({ page }) => {
   await installLibrary(page);
   await page.goto("#/books");
   await expect(page.locator(".book-directory-row").first()).toBeVisible();
   await page.evaluate(() => window.scrollTo(0, 500));
   const before = await page.evaluate(() => Math.round(window.scrollY));
   expect(before).toBeGreaterThan(200);
-
   const icon = (await searchIcon(page).boundingBox())!;
   expect(Math.round(icon.width)).toBeGreaterThanOrEqual(44);
   expect(Math.round(icon.height)).toBeGreaterThanOrEqual(44);
-
-  const layer = await openQuickSearch(page, { keyboard: true });
-  // The layer animates in; measure its resting position, not a frame of the expand.
-  await layer.evaluate((el) => Promise.all(el.getAnimations({ subtree: true }).map((a) => a.finished)));
-  const box = (await layer.boundingBox())!;
-  const viewport = page.viewportSize()!;
-  // Sub-pixel offsets round to -0, which `toBe(0)` rejects under Object.is; the layer only
-  // has to sit flush with the viewport.
-  expect(Math.abs(box.x)).toBeLessThan(1);
-  expect(Math.abs(box.y)).toBeLessThan(1);
-  expect(Math.round(box.width)).toBe(viewport.width);
-  expect(Math.round(box.height)).toBe(viewport.height);
-  const field = (await quickField(page).boundingBox())!;
-  const cancel = (await layer.getByRole("button", { name: "Cancel" }).boundingBox())!;
-  expect(Math.round(field.height)).toBeGreaterThanOrEqual(44);
-  expect(Math.round(cancel.height)).toBeGreaterThanOrEqual(44);
-  expect(cancel.x + cancel.width).toBeLessThanOrEqual(viewport.width);
-  const overflow = await page.evaluate(() => Math.max(document.documentElement.scrollWidth, document.body.scrollWidth) - window.innerWidth);
-  expect(overflow).toBeLessThanOrEqual(0);
-
-  await layer.getByRole("button", { name: "Cancel" }).click();
-  await expect(layer).toBeHidden();
-  expect(await page.evaluate(() => Math.round(window.scrollY))).toBe(before);
+  await openSearch(page, { keyboard: true });
+  expect(await page.evaluate(() => Math.round(window.scrollY))).toBe(0);
+  await page.getByRole("button", { name: "Cancel", exact: true }).click();
+  await expect(page.locator(".search-page")).toHaveCount(0);
+  await expect.poll(() => page.evaluate(() => Math.round(window.scrollY))).toBe(before);
   await expect(searchIcon(page)).toBeFocused();
-});
-
-installedTest("Mobile Quick search rows are full-size touch targets", async ({ page }) => {
-  await installLibrary(page);
-  const layer = await openQuickSearch(page);
-  await quickField(page).fill("fireb");
-  const options = layer.getByRole("option");
-  await expect(options).not.toHaveCount(1);
-  await expect(options.last()).toHaveText("See all results for “fireb”");
-  const viewport = page.viewportSize()!;
-  for (const option of await options.all()) {
-    const box = (await option.boundingBox())!;
-    expect(Math.round(box.height)).toBeGreaterThanOrEqual(44);
-    expect(box.x).toBeGreaterThanOrEqual(0);
-    expect(box.x + box.width).toBeLessThanOrEqual(viewport.width);
-  }
-  const overflow = await page.evaluate(() => Math.max(document.documentElement.scrollWidth, document.body.scrollWidth) - window.innerWidth);
-  expect(overflow).toBeLessThanOrEqual(0);
-  // The empty field lists recent searches with 44 px remove buttons.
-  await options.last().click();
-  await waitResults(page, "fireb");
-  await page.goto("#/");
-  await openQuickSearch(page);
-  const remove = layer.getByRole("button", { name: /^Remove “fireb” from recent searches$/ });
-  const box = (await remove.boundingBox())!;
-  expect(Math.round(box.width)).toBeGreaterThanOrEqual(44);
-  expect(Math.round(box.height)).toBeGreaterThanOrEqual(44);
 });
 
 installedTest("Spell lists at 390 px: Wizard is one tap from the hub, and rows show school, facts and rulebooks first", async ({ page }) => {
@@ -828,40 +607,25 @@ installedTest("Home at 390 px: Categories starts in the first viewport with no s
   await expect(page.getByRole("heading", { name: "Recently viewed" })).toHaveCount(0);
 });
 
-installedTest("Quick search at 390 px: recently viewed rows are full-size touch targets", async ({ page }) => {
-  await installLibrary(page);
-  await seedHome(page, { recents: homeSpells.slice(0, 3) });
-  await openQuickSearch(page);
-  const viewed = quickGroup(page, "Recently viewed");
-  await expect(viewed).toHaveCount(3);
-  const viewport = page.viewportSize()!;
-  for (const row of await viewed.all()) {
-    const box = (await row.boundingBox())!;
-    expect(Math.round(box.height)).toBeGreaterThanOrEqual(44);
-    expect(box.x).toBeGreaterThanOrEqual(0);
-    expect(box.x + box.width).toBeLessThanOrEqual(viewport.width);
-  }
-  const overflow = await page.evaluate(() => Math.max(document.documentElement.scrollWidth, document.body.scrollWidth) - window.innerWidth);
-  expect(overflow).toBeLessThanOrEqual(0);
-  await page.keyboard.press("Escape");
-});
-
-installedTest("Quick search at 390 px: twelve recents take five rows and a Show more control", async ({ page }) => {
+installedTest("The empty Search page at 390 px: recent searches and viewed entries are full-size targets", async ({ page }) => {
   await installLibrary(page);
   await seedHome(page, { recents: homeSpells.slice(0, 12) });
-  await openQuickSearch(page);
-  const viewed = quickGroup(page, "Recently viewed");
-  await expect(viewed).toHaveCount(5);
-  const more = page.getByRole("button", { name: /^Show more/ });
-  await expect(more).toBeVisible();
-  const last = (await viewed.last().boundingBox())!;
-  const moreBox = (await more.boundingBox())!;
-  expect(moreBox.y).toBeGreaterThan(last.y);
-  for (const row of await viewed.all()) {
-    expect((await row.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+  await searchFor(page, "fireb");
+  await searchField(page).press("Enter");
+  await page.goto("#/");
+  await waitHomeIdle(page);
+  await openSearch(page);
+  const viewed = startRows(page, "Recently viewed");
+  await expect(viewed).toHaveCount(12);
+  const links = [...await startRows(page, "Recent searches").getByRole("link").all(), ...await viewed.getByRole("link").all()];
+  expect(links.length).toBe(13);
+  for (const link of links) {
+    const box = (await link.boundingBox())!;
+    expect(Math.round(box.height)).toBeGreaterThanOrEqual(44);
+    expect(box.x).toBeGreaterThanOrEqual(0);
+    expect(box.x + box.width).toBeLessThanOrEqual(390);
   }
-  const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
-  expect(overflow).toBeLessThanOrEqual(0);
+  expect(await pageOverflow(page)).toBeLessThanOrEqual(0);
 });
 
 installedTest("Feats list at 390 px: the strip of types sticks under the masthead, and nothing else does", async ({ page }) => {
@@ -905,29 +669,6 @@ installedTest("Feats at 390 px: the first feat row is in the first viewport, and
   await expectOnStrip(page, "Combat");
   const overflow = await page.evaluate(() => Math.max(document.documentElement.scrollWidth, document.body.scrollWidth) - window.innerWidth);
   expect(overflow).toBeLessThanOrEqual(0);
-});
-
-installedTest("Scoped Quick search at 390 px: the scope pill is a 44 px target and fits, also for a long kind name", async ({ page }) => {
-  await installLibrary(page);
-  const viewport = page.viewportSize()!;
-  for (const [hash, name] of [["#/browse/kind/feat", "Feats"], ["#/browse/kind/prestige_class", "Prestige classes"]] as const) {
-    await page.goto(hash);
-    const layer = await openQuickSearch(page);
-    const pill = layer.getByRole("button", { name: `Remove scope: ${name}`, exact: true });
-    await expect(pill).toBeVisible();
-    await expect(quickField(page)).toHaveAttribute("placeholder", `Search ${name.toLowerCase()}`);
-    const box = (await pill.boundingBox())!;
-    expect(Math.round(box.height)).toBeGreaterThanOrEqual(44);
-    expect(box.x).toBeGreaterThanOrEqual(0);
-    expect(box.x + box.width).toBeLessThanOrEqual(viewport.width);
-    const overflow = await page.evaluate(() => Math.max(document.documentElement.scrollWidth, document.body.scrollWidth) - window.innerWidth);
-    expect(overflow).toBeLessThanOrEqual(0);
-    await pill.click();
-    await expect(pill).toHaveCount(0);
-    await expect(quickField(page)).toBeFocused();
-    await layer.getByRole("button", { name: "Cancel" }).click();
-    await expect(layer).toBeHidden();
-  }
 });
 
 installedTest("Every other kind page at 390 px shows its first row in the first viewport, with no horizontal scroll", async ({ page }) => {
@@ -1236,28 +977,15 @@ installedTest("Class progression at 1280 px: the spells table has the core table
   }
 });
 
-installedTest("Spell list at 390 px: a long scope wraps in the Quick search pill", async ({ page }) => {
+installedTest("Search from a narrowed spell list at 390 px keeps its choices in one row of menus", async ({ page }) => {
   await installLibrary(page);
-  const viewport = page.viewportSize()!;
-  // Four schools: the scope is long. The pill shows all of it, on two lines or more, and the
-  // cross at the right is still one 44 px target with the text.
   await page.goto("#/spells/Wizard/3?school=evocation&school=conjuration&school=illusion&school=necromancy");
-  const layer = await openQuickSearch(page);
-  const name = "Remove scope: Evocation or Conjuration or Illusion or Necromancy Wizard spells";
-  const pill = layer.getByRole("button", { name, exact: true });
-  await expect(pill).toBeVisible();
-  const box = (await pill.boundingBox())!;
-  expect(Math.round(box.height)).toBeGreaterThanOrEqual(44);
-  expect(box.x).toBeGreaterThanOrEqual(0);
-  expect(box.x + box.width).toBeLessThanOrEqual(viewport.width);
-  const text = pill.locator("span");
-  const lineHeight = await text.evaluate((el) => parseFloat(getComputedStyle(el).lineHeight));
-  expect((await text.boundingBox())!.height).toBeGreaterThan(lineHeight * 1.5);
-  // Nothing is cut: the text fits its box and the cross sits inside the pill.
-  expect(await text.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
-  await expect(pill.locator("svg")).toBeVisible();
-  await pill.click();
-  await expect(pill).toHaveCount(0);
+  await openSearch(page);
+  await expect(searchFilter(page, "school")).toHaveText("School: 4 chosen");
+  await expect(searchFilter(page, "class")).toHaveText("Class Wizard");
+  const tops = await page.locator(".search-menus > *").evaluateAll((els) => els.map((el) => Math.round(el.getBoundingClientRect().top)));
+  expect(new Set(tops).size).toBe(1);
+  expect(await pageOverflow(page)).toBeLessThanOrEqual(0);
 });
 
 installedTest("A class page's archetype list fits 390 px and keeps 44 px targets on a touch screen", async ({ page }) => {

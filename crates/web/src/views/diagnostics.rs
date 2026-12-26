@@ -56,7 +56,6 @@ async fn collect(library: &Library, store: bool) -> Report {
         earlier: diagnostics::earlier_launches(&stored, &launch),
         launch,
         typing_pause_ms: crate::views::search::ONE_LETTER_MS,
-        quick_pause_ms: crate::views::quick_search::SUGGEST_DEBOUNCE_MS,
     };
     diagnostics::report(&snapshot)
 }

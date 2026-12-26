@@ -1,5 +1,5 @@
 import { installedTest as test, expect, type Locator, type Page } from "./fixtures";
-import { installLibrary } from "./helpers";
+import { homeCategories, homeStars, installLibrary } from "./helpers";
 
 /**
  * The frame that a route change schedules to move focus to <main> (#419) yields to a control the
@@ -564,7 +564,7 @@ const pageKinds: PageKind[] = [
   { kind: "book page", address: "#/browse/book/core-rulebook?kind=item", row: (page) => page.locator("ul.book-rows > li > a").nth(300) },
   { kind: "chapter page", address: "#/browse/book/core-rulebook/combat", row: (page) => page.locator("main .chapter-head a").nth(20) },
   { kind: "search", address: "#/search?q=dragon", row: (page) => page.locator(".results a[href*='#/entry/']").nth(15) },
-  { kind: "Home", address: "#/", row: (page) => page.locator("main .cat").last() },
+  { kind: "Home", address: "#/", row: (page) => homeCategories(page).last() },
 ];
 for (const { kind, address, row: rowOf, late, open = [] } of pageKinds) {
   test(`Back to the ${kind} finds the row that was left, and its link has the focus (#1033)`, async ({ page }) => {
@@ -679,7 +679,7 @@ test("Back after a reload returns to the row that was left, and a new visit open
 test("An address that is new to its history entry opens at its section, and a reload stays there (#1066)", async ({ page }) => {
   await installLibrary(page);
   await page.goto("#/");
-  await expect(page.locator("main .cat").first()).toBeVisible();
+  await expect(homeCategories(page).first()).toBeVisible();
   await frames(page, 5);
   // The entry keeps its mark, and the app does not see the change.
   await page.evaluate(() => history.replaceState(history.state, "", "#/entry/ref/class/wizard?s=archetypes"));
@@ -784,13 +784,13 @@ test("After Back the next Tab goes on from the link that was left, and a link th
   await star.click();
   await expect(star).toHaveAttribute("aria-pressed", "true");
   await page.goto("#/");
-  await page.locator(".home-bookmarks a").first().click();
+  await homeStars(page).getByRole("link").first().click();
   await expect(star).toHaveAttribute("aria-pressed", "true");
   await star.click();
   await expect(star).toHaveAttribute("aria-pressed", "false");
   await page.goBack();
-  await expect(page.locator("main .cat").first()).toBeVisible();
-  await expect(page.locator(".home-bookmarks")).toHaveCount(0);
+  await expect(homeCategories(page).first()).toBeVisible();
+  await expect(homeStars(page)).toHaveCount(0);
   await expect(page.locator("main#main")).toBeFocused();
 });
 

@@ -2,7 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { test, expect, distManifest, distRelease, goOnline, ROOT, type Page } from "./fixtures";
-import { installLibrary, storedMeta, waitControlled, waitReady, waitResults, writeMeta } from "./helpers";
+import { homeStars, installLibrary, storedMeta, waitControlled, waitReady, waitResults, writeMeta } from "./helpers";
 
 // Prepared Cast Iron: the app and its library in one HTML file, opened from disk (#1198).
 
@@ -129,7 +129,7 @@ test("A backup from the file brings stars and characters into the installed app"
   const app = await context.newPage();
   await installLibrary(app);
   await waitControlled(app);
-  await expect(app.locator(".home-bookmarks > li")).toHaveCount(0);
+  await expect(homeStars(app).getByRole("listitem")).toHaveCount(0);
   // The website names the file, and nothing of it loads before a tap.
   await app.goto("#/settings/about");
   const link = settings(app, "about-device").getByRole("link", { name: /^Prepared Cast Iron/ });
@@ -141,7 +141,7 @@ test("A backup from the file brings stars and characters into the installed app"
   await app.getByRole("dialog").getByRole("button", { name: "Restore", exact: true }).click();
   await expect(settings(app, "set-backup").getByRole("status")).toContainText("Backup restored.");
   await app.goto("#/");
-  await expect(app.locator(".home-bookmarks > li")).toHaveCount(1);
-  await expect(app.locator(".home-bookmarks")).toContainText("Fireball");
+  await expect(homeStars(app).getByRole("listitem")).toHaveCount(1);
+  await expect(homeStars(app)).toContainText("Fireball");
   expect(await storedMeta(app, "attack_routine_weapons")).toBe(CHARACTERS);
 });

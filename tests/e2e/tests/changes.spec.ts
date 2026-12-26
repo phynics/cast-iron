@@ -88,7 +88,7 @@ test("The Elephant active: the base shows one expanded Changes section", async (
     .locator(".results .hit")
     .filter({ has: page.locator(".hit-title", { hasText: "Unchained Monk (The Elephant in the Room)" }) });
   await expect(row).toHaveCount(1);
-  await expect(row.locator(".hit-meta")).toHaveText(`Changes · ${BOOK}`);
+  await expect(row.locator(".hit-meta")).toHaveText("Changes");
 
   // Turning the book off removes the section on the next load.
   await onlyBooks(page, [PLAYER_GUIDE, UNCHAINED]);

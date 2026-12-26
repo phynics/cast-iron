@@ -2,7 +2,7 @@
 title: "Continue reading per book"
 date: 2026-11-09
 status: partly-superseded
-superseded_by: ["2026-12-26-a-chapter-reads-on-as-one-text"]
+superseded_by: ["2026-12-26-a-chapter-reads-on-as-one-text", "2026-12-26-home-continues"]
 issues: [161, 162, 346]
 prs: []
 area: ui

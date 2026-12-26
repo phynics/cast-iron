@@ -2,27 +2,31 @@ import type { Locator, Page } from "@playwright/test";
 import { installedTest as test, expect, goOffline, loadCorpus } from "./fixtures";
 import {
   allSpellRows,
-  installLibrary,
-  waitControlled,
   bodyHeadings,
   bodyLinks,
-  corpusEntry,
+  bookReadingOrder,
   bookSources,
   bookTrees,
-  bookReadingOrder,
-  closeQuickSearch,
+  chapterLinks,
+  corpusEntry,
   firstEntry,
+  homeStars,
+  installLibrary,
+  leaveSearch,
   letterId,
   openBookEntry,
-  openQuickSearch,
+  openSearch,
+  openSearchFilter,
   pathToEntry,
-  quickField,
+  searchField,
   searchIcon,
+  searchStrip,
   seedHome,
+  showAllStars,
+  waitControlled,
   waitHomeIdle,
   waitReady,
   writeMeta,
-  chapterLinks,
 } from "./helpers";
 
 /**
@@ -194,11 +198,12 @@ test("Keyboard focus stays clear of the fixed bars and small links keep a 44 px 
   expect(reachedLastChapter, "the walk goes through all the chapters before it ends").toBe(true);
   expect(scrolled).toBeGreaterThan(0);
 
-  // M2: a focused scope pill is fully visible, and the Filters button does not cover it.
+  // M2: a focused kind of the search is fully visible in its strip.
   await page.goto("#/search?q=fire");
-  const spells = page.locator(".search-scopes .scope-choice", { hasText: /^Spells$/ });
+  const strip = searchStrip(page).locator(".jump");
+  const spells = strip.nth(1);
   await expect(spells).toBeVisible();
-  await page.locator(".search-scopes .scope-choice").first().focus();
+  await strip.first().focus();
   for (let step = 0; step < 6; step++) {
     if (await spells.evaluate((el) => el === document.activeElement)) break;
     await page.keyboard.press(tabKey);
@@ -208,13 +213,11 @@ test("Keyboard focus stays clear of the fixed bars and small links keep a 44 px 
   await settle();
   await expect.poll(async () => {
     const pill = (await spells.boundingBox())!;
-    const filters = (await page.locator(".search-controls .filters-toggle").boundingBox())!;
-    const scroller = (await page.locator(".search-scopes").boundingBox())!;
+    const scroller = (await searchStrip(page).boundingBox())!;
     return {
-      clearOfFilters: pill.x + pill.width <= filters.x + 0.5,
       insideScroller: pill.x >= scroller.x - 0.5 && pill.x + pill.width <= scroller.x + scroller.width + 0.5,
     };
-  }).toEqual({ clearOfFilters: true, insideScroller: true });
+  }).toEqual({ insideScroller: true });
 
   // L7: the diagnostics way back and the book page's legal line keep a 44 px target. The hit
   // area is the link's box including its ::after, so probe the point 20 px below the text's
@@ -411,11 +414,11 @@ test("Keyboard users get a fixed star name, 3:1 control edges and an answer to t
       expect(ratio, `${name} edge ${border} in ${scheme}: ${ratio.toFixed(2)}:1`).toBeGreaterThanOrEqual(3);
     }
     await page.goto("#/search?q=fire");
-    const pill = page.locator(".search-scopes .scope-choice:not([aria-pressed=\"true\"])").first();
+    const pill = page.locator(".search-strip .jump:not([aria-current])").first();
     await expect(pill).toBeVisible();
-    const { border } = await edge(".search-scopes .scope-choice:not([aria-pressed=\"true\"])");
+    const { border } = await edge(".search-strip .jump:not([aria-current])");
     const ratio = contrastRatio(border, await pageGround());
-    expect(ratio, `scope pill edge ${border} in ${scheme}: ${ratio.toFixed(2)}:1`).toBeGreaterThanOrEqual(3);
+    expect(ratio, `kind edge ${border} in ${scheme}: ${ratio.toFixed(2)}:1`).toBeGreaterThanOrEqual(3);
   }
   await page.emulateMedia({ colorScheme: null });
 
@@ -466,11 +469,12 @@ test("Keyboard focus stays on the page when a press takes its button away or kee
   const spell = corpusEntry("spell", "Fireball");
   const other = corpusEntry("feat", "Dodge");
   await seedHome(page, { stars: [spell, other].map(({ id, title, kind }) => ({ id, title, kind })) });
-  const star = page.locator(".home-bookmarks").getByRole("button", { name: `Star ${spell.title}`, exact: true });
+  await showAllStars(page);
+  const star = homeStars(page).getByRole("button", { name: `Star ${spell.title}`, exact: true });
   await star.focus();
   await page.keyboard.press("Space");
   await expect(star).toHaveCount(0);
-  await expect(page.locator(".home-bookmarks .star-btn")).toBeFocused();
+  await expect(homeStars(page).locator(".star-btn")).toBeFocused();
   const undo = page.getByRole("button", { name: "Undo", exact: true });
   await undo.focus();
   await page.keyboard.press("Enter");
@@ -619,18 +623,17 @@ test("Large text gives a field and a name the room that the control beside it to
     .filter((el) => el.getClientRects().length > 0 && el.scrollWidth > el.clientWidth + 1)
     .map((el) => el.textContent));
 
-  // Quick search: the typed word is readable, and Cancel is clear of the field.
-  await openQuickSearch(page);
-  await quickField(page).fill("fireball");
-  expect(await room(quickField(page)), "room for the typed words").toBeGreaterThan(110);
+  // Search: the typed word is readable, and Cancel is clear of the field.
+  await openSearch(page);
+  await searchField(page).fill("fireball");
+  expect(await room(searchField(page)), "room for the typed words").toBeGreaterThan(110);
   const [field, cancel] = [
-    (await quickField(page).boundingBox())!,
+    (await searchField(page).boundingBox())!,
     (await page.getByRole("button", { name: "Cancel", exact: true }).boundingBox())!,
   ];
   expect(cancel.y >= field.y + field.height - 0.5 || cancel.x >= field.x + field.width - 0.5, "Cancel is clear of the field").toBe(true);
   expect(cancel.x + cancel.width).toBeLessThanOrEqual(320);
-  await quickField(page).fill("");
-  await closeQuickSearch(page);
+  await leaveSearch(page);
 
   // A class spell list, in both row forms: every name is whole.
   await page.goto("#/spells/Wizard");
@@ -667,14 +670,12 @@ test("Large text gives a field and a name the room that the control beside it to
   await expect(page.locator("h1")).toBeVisible();
   expect(await splitWords(page, "h1")).toEqual([]);
 
-  // Search: the kinds have a line of their own, and the open filters keep the width of the page.
+  // Search: the strip has the width of the page, and an open menu stays inside it.
   await page.goto("#/search?q=fire");
   await expect(page.locator(".results > .hit").first()).toBeVisible();
-  expect((await page.locator(".search-scopes").boundingBox())!.width).toBeGreaterThan(200);
-  const filters = page.getByRole("button", { name: /^Filters/ });
-  await filters.click();
-  await expect(page.locator("#filters-panel")).toBeVisible();
-  expect(await overflow(), "open filters").toBeLessThanOrEqual(0);
+  expect((await searchStrip(page).boundingBox())!.width).toBeGreaterThan(200);
+  await openSearchFilter(page, "book");
+  expect(await overflow(), "open menu").toBeLessThanOrEqual(0);
 
   // The sheet of the filters shows its first choice.
   await page.goto("#/browse/kind/spell");

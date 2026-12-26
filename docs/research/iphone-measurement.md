@@ -62,13 +62,13 @@ The app's own number starts when the page starts. It does not include the time i
 
 This is one launch. Do all of it without closing the app. The text you copy at the end has the details for this launch only.
 
-The search icon at the top opens **Quick search**, a small box with suggestions. The app measures its suggestions and, separately, the **full results page** that you reach from it. You use both here.
+The search icon at the top opens the **Search page**. Results come while you type, and the app measures each search.
 
 1. Close the app fully, as in Part 3. Tap the icon. Wait for Home.
 2. Open **Settings > Diagnostics**. Write down the launch number under "This launch" (for example `#4`). Opening this screen also switches on the measuring of pages for this launch. Go back to Home.
-3. **First search.** Tap the search icon at the top. Type `grapple`. The suggestions you see are Quick search. Press the **Search** key on the keyboard. This opens the full results page. If you see the words "Loading search index…", write that down.
-4. **Check that the numbers are being recorded.** Open Settings > Diagnostics. Under "Full results searches in this launch" it must show at least 1 search, and under "Quick search suggestions" it must show at least 1. If either says "none yet", stop and write that down. Then go back to the search.
-5. **Typical search.** Use the search field on the results page itself (not the icon at the top). Clear it and search for each of these, waiting for the results each time: `fireball`, `cure light wounds`, `initiative`, `dragon`. Then search for `a`, and `wizard`. These are full-results measurements. Quick search has already done part of the work for the first query, so the first number is a little better than a first search from nothing.
+3. **First search.** Tap the search icon at the top. Type `grapple`. Results show while you type. If you see the words "Loading search index…", write that down.
+4. **Check that the numbers are being recorded.** Open Settings > Diagnostics. Under "Searches in this launch" it must show at least 1 search. If it says "none yet", stop and write that down. Then go back to the search.
+5. **Typical search.** Clear the field and search for each of these, waiting for the results each time: `fireball`, `cure light wounds`, `initiative`, `dragon`. Then search for `a`, and `wizard`.
 6. **Large page.** Open the Wizard class page. Go to Home > Classes > Wizard, or search for `wizard` and tap the result that is marked Class. Wait until the text shows. Write down how long it took, roughly.
 7. Scroll to the very bottom with repeated flicks. Scroll back to the top. Tap two links on the page and come back with Back.
 8. Watch for these and write down each one you see:
@@ -88,7 +88,7 @@ The search icon at the top opens **Quick search**, a small box with suggestions.
 - **WebAssembly memory allocated (high-water mark)** shows the most memory the search and library code asked for. It never shrinks. It is not live data, and it is not the memory of Safari or of the whole page.
 - **whether the launch number went up** (step 9) is a hint about memory, not a proof.
 
-**What a search time means.** "Painted after" counts from the start of the run until two frames after the results were shown, so it includes drawing them. "Work" stops just before the results are handed to the screen. The typing pause before the run (at most 250 ms for results and 100 ms for suggestions) is not in either number. "Median" is the middle value (the lower one when there is an even count). With fewer than 20 searches after the first, the 95th percentile is just the slowest one, so read the sample count too.
+**What a search time means.** "Painted after" counts from the start of the run until two frames after the results were shown, so it includes drawing them. "Work" stops just before the results are handed to the screen. The typing pause before the run (at most 250 ms) is not in either number. "Median" is the middle value (the lower one when there is an even count). With fewer than 20 searches after the first, the 95th percentile is just the slowest one, so read the sample count too.
 
 ## Part 5: VoiceOver (6 minutes)
 
@@ -183,7 +183,7 @@ Part 6 Verify library result:
 Part 7 (later): date of Part 1, date of the check, days you used Safari, touched the site in Safari? (yes/no), how full the phone is, tab copy kept / cleared, Home Screen app kept / cleared:
 ```
 
-The pasted report has no names, no search words and no account data. It holds the browser's user-agent line, which names the phone type and iOS family, and counts and times. Quick search keeps your recent searches in a different place, and they are not in the report.
+The pasted report has no names, no search words and no account data. It holds the browser's user-agent line, which names the phone type and iOS family, and counts and times. The Search page keeps your recent searches in a different place, and they are not in the report.
 
 If you want the record gone from the phone, open Settings > Diagnostics and tap **Clear diagnostics**. That removes this record and nothing else: not the library, not your stars. Use one Cast Iron window at a time during the session. The Safari tab and the Home Screen app keep separate records, so they do not mix.
 
@@ -202,7 +202,7 @@ Then set Auto-Lock back (Settings > Display & Brightness).
 | Storage used and quota | "Storage and memory" | `navigator.storage.estimate()` when the page is opened or refreshed. |
 | Cold start to usable Home | "This launch": app code running, library files checked, catalog read, library ready, Home on screen | Marks in `app.rs`, `library.rs` and `home.rs`, each as `performance.now()` since the page began. Home is marked two animation frames after it mounts, and only when the launch opened on Home. |
 | Search index load | "This launch": search index read, decode, ready at | `Library::search_index` times the cache read and the decode of `search.bin`. Home loads it in the background; "ready at" is when it was done. |
-| First and typical search | "Full results searches" and "Quick search suggestions" | Each screen records every run: query length, result count, wait for the index, engine time, work until the results are handed to the screen, and total until two animation frames after that (painted). A run that a newer one replaced is dropped. The first search is kept apart. The typing pause (at most 250 ms for results and 100 ms for suggestions) comes before these numbers. The query text is not kept. |
+| First and typical search | "Searches in this launch" | The Search page records every run: query length, result count, wait for the index, engine time, work until the results are handed to the screen, and total until two animation frames after that (painted). A run that a newer one replaced is dropped. The first search is kept apart. The typing pause (at most 250 ms) comes before these numbers. The query text is not kept. |
 | Large page | "Pages opened in this launch" | The Entry screen records the time from opening to two animation frames after the text arrives, then the element count and the text length of the whole document. Only after Diagnostics has been opened in the launch, so an ordinary reader never pays for the count. |
 | Memory | "Storage and memory" | The size of the WebAssembly linear memory (`wasm_bindgen::memory()`): memory allocated so far, a high-water mark that never shrinks, not live objects and not the process total. `performance.memory` on browsers that offer it (Chromium); Safari does not, and the text says so. |
 | Offline restart | "This launch": online at start, Home on screen | `navigator.onLine` at the start of the page, and whether Home was reached. |

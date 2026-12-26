@@ -9,7 +9,7 @@
 //! is plain DOM, built from typed nodes (no `inner_html`) and outside the reactive tree, so it
 //! still appears when that tree no longer updates.
 //!
-//! The notice is a modal `<dialog>`. Quick search is one too, and it can be open when the panic
+//! The notice is a modal `<dialog>`. The filter sheet of a list is one too, and it can be open when the panic
 //! comes: a node outside the topmost modal is inert, and no `z-index` lifts a node above the top
 //! layer. A modal that opens later is the topmost one, so the Reload button takes focus and clicks
 //! whatever is open. Nothing here closes the other dialog, because its `close` handler is

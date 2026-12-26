@@ -1,6 +1,6 @@
 import type { Locator } from "@playwright/test";
 import { installedTest as test, expect, loadCorpus } from "./fixtures";
-import { expectOnStrip, firstEntry, installLibrary, openQuickSearch, waitResults, closeQuickSearch } from "./helpers";
+import { expectOnStrip, firstEntry, installLibrary, leaveSearch, openSearch, openSearchFilter, startRows, waitResults } from "./helpers";
 
 // The entry header and the four chip roles in DESIGN.md: metadata is a text line, filters are the
 // only pills, navigation is a rectangle, labels carry no border.
@@ -91,21 +91,21 @@ test("Keyboard focus is visible on the star and on metadata links", async ({ pag
 });
 
 test("Chips keep one form per role", async ({ page }) => {
-  // Navigation: Quick search's recently viewed entries are plain link rows, not pills or boxes.
+  // Navigation: the recently viewed entries of Search are plain link rows, not pills or boxes.
   await page.goto(`#/entry/${single.id}`);
   await expect(page.getByTestId("entry-title")).toBeVisible();
   await page.goto("#/");
-  await openQuickSearch(page);
-  const recent = page.locator("#quick-search-list-viewed .quick-search-row").first();
+  await openSearch(page);
+  const recent = startRows(page, "Recently viewed").getByRole("link").first();
   await expect(recent).toBeVisible();
   expect(await recent.evaluate((el) => getComputedStyle(el).borderTopWidth)).toBe("0px");
   expect(await recent.evaluate((el) => getComputedStyle(el).borderRadius)).toBe("0px");
-  await closeQuickSearch(page);
+  await leaveSearch(page);
 
-  // Filters: Publication uses compact checkbox rows with tabular counts, highlighted when checked.
+  // Filters: the Book menu uses compact checkbox rows with tabular counts, highlighted when checked.
   await page.goto("#/search?q=fire");
   await waitResults(page, "fire");
-  const chip = page.locator('.filters .filter-group:has(legend:text-is("Publication")) .chip').first();
+  const chip = (await openSearchFilter(page, "book")).locator(".chip").first();
   const checkbox = chip.locator('input[type="checkbox"]');
   await expect(checkbox).not.toBeChecked();
   await chip.click();

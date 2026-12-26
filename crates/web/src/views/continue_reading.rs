@@ -4,9 +4,9 @@
 //! from a book page, a chapter page or a previous/next link arrives (#161, #346). Opening the
 //! same entry from search leaves the stored point alone.
 //!
-//! The reader keeps one point per book, in the `meta` store next to `recent`. Quick search shows
-//! the most recently read book's point as the first recently viewed row, and the book page shows
-//! that book's own point. Stored ids resolve through the alias map; a point whose entry the
+//! The reader keeps one point per book, in the `meta` store next to `recent`. Home and the
+//! empty search show the most recently read book's point, and the book page shows that book's own
+//! point. Stored ids resolve through the alias map; a point whose entry the
 //! library no longer holds is hidden. Resolution happens on read, so a stale row never reaches
 //! the screen.
 //!
@@ -20,6 +20,8 @@
 //! would then open outside the book and lose the reading footer under a label that claims it.
 
 use crate::library::{Library, Resolution};
+use crate::reading_place::Place;
+use crate::route::Route;
 use crate::store::{self, ContinuePoint};
 use cast_iron_schema::EntryId;
 
@@ -82,6 +84,40 @@ pub async fn load(library: &Library) -> Vec<ContinuePoint> {
             library.source(source).is_some() && entry_in_book(library, entry_id, source)
         },
     )
+}
+
+/// The place in the book that the reader read last, while the book and the entry are active.
+#[derive(Clone, PartialEq)]
+pub struct Stop {
+    pub source: String,
+    pub book: String,
+    /// The entry where they stopped.
+    pub entry: String,
+    pub route: Route,
+    pub place: Option<Place>,
+}
+
+/// Finds the place to continue at. `None` when no book was read, or when it is off.
+pub async fn latest(library: &Library) -> Option<Stop> {
+    let mut points = load(library).await;
+    let unknown = |point: &ContinuePoint| library.stub(&point.entry_id).is_none();
+    if !library.aliases_loaded() && points.iter().any(unknown) {
+        let _ = library.ensure_aliases().await;
+        points = load(library).await;
+    }
+    points.retain(|point| library.book_active(&point.source));
+    let mut point = store::latest_continue_point(&points)?.clone();
+    point.entry_id = live_target(library, &point.entry_id)?;
+    if !library.is_entry_active(&point.entry_id) {
+        return None;
+    }
+    Some(Stop {
+        source: point.source.clone(),
+        book: library.source(&point.source)?.title.clone(),
+        entry: library.stub(&point.entry_id)?.title.clone(),
+        route: point.route(),
+        place: point.place,
+    })
 }
 
 /// The point for one book, when the reader has one there.

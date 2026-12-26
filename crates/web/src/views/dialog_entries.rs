@@ -1,5 +1,4 @@
-//! The history entries of a layer that covers the page: Quick search, and the full-screen dialog of
-//! a tool.
+//! The history entries of a layer that covers the page: the full-screen dialog of a tool.
 //!
 //! An open layer has one history entry over the page's own, and a step inside it has one more, so
 //! Back closes one level at a time and the reader stays on the page (#971). A layer that closes by
@@ -17,9 +16,6 @@ pub struct DialogEntries {
     field: &'static str,
     /// The fields of the page's entry that the layer's entries copy.
     keep: &'static [&'static str],
-    /// Whether the layer belongs to one page: that page scrolls to what a save changed, and it
-    /// removes the entry of a dialog that is gone, such as after a reload.
-    of_page: bool,
     /// How many levels the layer shows. Zero is closed.
     levels: StoredValue<u32>,
     /// When the layer asked for a step back that the browser has yet to report.
@@ -55,24 +51,14 @@ fn step(shown: u32, entry: u32) -> Step {
 }
 
 impl DialogEntries {
-    /// The entries of Quick search, which can open over every page.
-    pub fn over_any_page(field: &'static str) -> Self {
-        Self {
-            field,
-            keep: &[],
-            of_page: false,
-            levels: StoredValue::new(0),
-            stepping: StoredValue::new(None),
-            first: StoredValue::new(First::Own),
-        }
-    }
-
     /// The entries of the dialog of one tool. Create them with the page.
     pub fn of_tool(keep: &'static [&'static str]) -> Self {
         Self {
+            field: route::DIALOG_FIELD,
             keep,
-            of_page: true,
-            ..Self::over_any_page(route::DIALOG_FIELD)
+            levels: StoredValue::new(0),
+            stepping: StoredValue::new(None),
+            first: StoredValue::new(First::Own),
         }
     }
 
@@ -80,11 +66,6 @@ impl DialogEntries {
     pub fn set(self, levels: u32) {
         self.levels.set_value(levels);
         self.follow();
-    }
-
-    /// Opens the layer with an entry of its own, also over an entry that a closed layer left.
-    pub fn open_new(self) {
-        self.set(route::layer_level(self.field) + 1);
     }
 
     /// Makes the entry of the page the first level. Call it before the layer opens.
@@ -98,20 +79,6 @@ impl DialogEntries {
     pub fn keep_page(self) {
         if self.first.get_value() == First::Page {
             self.first.set_value(First::Left);
-        }
-    }
-
-    /// Whether Back from the current history entry closes a level of the open layer.
-    pub fn holds_current(self) -> bool {
-        let levels = self.levels.get_value();
-        levels > 0 && route::layer_level(self.field) == levels
-    }
-
-    /// Ends the layer and leaves the history as it is, for a page that takes the entry over.
-    pub fn forget(self) {
-        self.levels.set_value(0);
-        if self.of_page {
-            route::browser_restores_scroll(true);
         }
     }
 
@@ -136,7 +103,7 @@ impl DialogEntries {
             }
         }
         while step(shown, entry) == Step::Push {
-            if entry == 0 && self.of_page {
+            if entry == 0 {
                 // The page must not jump back from what a save scrolled to.
                 route::browser_restores_scroll(false);
             }
@@ -155,12 +122,11 @@ impl DialogEntries {
     /// the one it gets. `forward` can open the layer again on an entry that it left, and returns
     /// false when the reader is to stay where they are.
     pub fn watch(self, back_to: impl Fn(u32) + 'static, forward: impl Fn() -> bool + 'static) {
-        if self.of_page {
-            if route::layer_level(self.field) == 0 {
-                route::browser_restores_scroll(true);
-            }
-            self.follow();
+        if route::layer_level(self.field) == 0 {
+            route::browser_restores_scroll(true);
         }
+        // The entry of a dialog that is gone, such as after a reload, goes.
+        self.follow();
         let popstate = window_event_listener(leptos::ev::popstate, move |_| {
             let own = self.is_stepping();
             self.stepping.set_value(None);
@@ -181,7 +147,7 @@ impl DialogEntries {
                     }
                 }
             }
-            if self.of_page && self.levels.get_value() == 0 {
+            if self.levels.get_value() == 0 {
                 // The browser scrolls about now, if it does.
                 request_animation_frame(|| route::browser_restores_scroll(true));
             }

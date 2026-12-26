@@ -1,5 +1,5 @@
 import { test, installedTest, expect, loadCorpus, loadBacklinks, type Page } from "./fixtures";
-import { aliasOf, bodyLinks, buildLibraryWithoutBacklinks, count, installLibrary, storedMeta, waitControlled, waitReady, writeMeta } from "./helpers";
+import { aliasOf, bodyLinks, buildLibraryWithoutBacklinks, count, installLibrary, openSearchFilter, searchKind, searchStrip, storedMeta, waitControlled, waitReady, writeMeta } from "./helpers";
 
 const corpus = loadCorpus();
 const backlinks = loadBacklinks();
@@ -55,15 +55,17 @@ const sum = (kinds: Map<string, Set<string>>) => [...kinds.values()].reduce((n, 
 
 const number = (text: string | null) => Number(/[\d,]+/.exec(text ?? "")?.[0].replace(/,/g, "") ?? "0");
 
-/** The number of rows that the count line states: `Top 50 of 2,625 results in Items`. */
+/** The number of rows that the count line states: `2,625 results`. */
 async function results(page: Page) {
   const line = page.locator(".result-count");
   await expect(line).toHaveText(/results?\b/);
   const text = (await line.textContent())!;
-  return number(/of ([\d,]+) results/.exec(text)?.[1] ?? /^No /.exec(text)?.[0] ?? text);
+  return text.startsWith("No results") ? 0 : number(text);
 }
 
-const pills = (page: Page) => page.getByRole("group", { name: "Search scope" }).getByRole("button");
+/** The entry whose references are searched, as the button that ends the limit names it. */
+const limit = (page: Page) => page.locator(".search-limit");
+const current = (page: Page) => searchStrip(page).locator('[aria-current="true"] > span:first-child');
 
 installedTest("Mentioned in names a short kind in a line and opens a long kind as a search of those entries", async ({ page }) => {
   await installLibrary(page);
@@ -90,7 +92,8 @@ installedTest("Mentioned in names a short kind in a line and opens a long kind a
 
   await long.filter({ hasText: /^Items/ }).click();
   await expect(page).toHaveURL(/#\/search\?kind=item&mentions=ref\/feat\/craft-wondrous-item$/);
-  await expect(pills(page)).toHaveText(["Mentions Craft Wondrous Item", "Items"]);
+  await expect(limit(page)).toHaveText("Mentions Craft Wondrous Item");
+  await expect(current(page)).toHaveText("Items");
   await expect.poll(() => results(page)).toBe(kinds.get("item")!.size);
   const field = page.getByRole("searchbox", { name: "Search the rules" });
   await expect(field).toHaveAttribute("placeholder", "Search these items");
@@ -117,11 +120,11 @@ installedTest("Mentioned in names a short kind in a line and opens a long kind a
   // Each limit is removed alone. Without the kind, every kind counts.
   await field.fill("");
   await expect(page.locator(".results-region")).toHaveAttribute("data-query", "");
-  await page.getByRole("button", { name: "Remove scope: Items" }).click();
-  await expect(pills(page)).toHaveText(["Mentions Craft Wondrous Item"]);
+  await searchKind(page, "All").click();
+  await expect(limit(page)).toHaveText("Mentions Craft Wondrous Item");
   await expect.poll(() => results(page)).toBe(all);
-  await page.getByRole("button", { name: "Spells", exact: true }).click();
-  await expect(page.locator(".results-region")).toContainText("No entries match.");
+  await page.goto("#/search?kind=spell&mentions=ref/feat/craft-wondrous-item");
+  await expect(page.locator(".result-count")).toContainText("No results");
   await page.getByRole("button", { name: "Remove limit: Mentions Craft Wondrous Item" }).click();
   await expect(page).toHaveURL(/#\/search\?kind=spell$/);
   await expect.poll(() => results(page)).toBeGreaterThan(1000);
@@ -144,7 +147,8 @@ installedTest("Refers to opens a long kind as a search, and Back returns to the 
   const offset = () => page.evaluate(() => Math.round(window.scrollY));
   const left = await offset();
   await row.click();
-  await expect(pills(page)).toHaveText(["Mentioned in Domains", "Deities"]);
+  await expect(limit(page)).toHaveText("Mentioned in Domains");
+  await expect(current(page)).toHaveText("Deities");
   await expect.poll(() => results(page)).toBe(count);
   await page.goBack();
   await expect(panel).toHaveJSProperty("open", true);
@@ -174,12 +178,12 @@ installedTest("The count on the entry is the count of the results while some boo
       await page.goto(row.href);
       await expect.poll(() => results(page), row.href).toBe(number(row.count));
     }
-    // The hidden matches are references too, and Show adds them to the list.
-    const hint = page.locator(".inactive-books-hint");
-    const hidden = number(await hint.textContent());
+    // The hidden matches are references too, and the button adds them to the list.
+    const more = page.locator("#inactive-matches");
+    const hidden = number(await more.textContent());
     expect(hidden).toBeGreaterThan(0);
     const before = await results(page);
-    await hint.getByRole("button", { name: "Show inactive matches" }).click();
+    await more.click();
     await expect.poll(() => results(page)).toBe(before + hidden);
   }
 });
@@ -195,7 +199,8 @@ installedTest("An address that limits the search to nothing says why and never l
   ] as const) {
     await page.goto(`#/search?kind=item&${address}`);
     await expect(box, address).toContainText(message);
-    await expect(pills(page), address).toHaveText([label, "Items"]);
+    await expect(limit(page), address).toHaveText(label);
+    await expect(current(page), address).toHaveText("Items");
     await expect(page.locator(".result-count")).toHaveText("No results");
     await expect(page.locator(".results .hit")).toHaveCount(0);
   }
@@ -207,19 +212,13 @@ installedTest("An address that limits the search to nothing says why and never l
   const legacy = aliasOf("advanced-players-guide/classes/alchemist");
   const title = corpus.entries.get(legacy.target)!.title;
   await page.goto(`#/search?mentions=${legacy.old}`);
-  await expect(pills(page)).toHaveText([`Mentions ${title}`]);
+  await expect(limit(page)).toHaveText(`Mentions ${title}`);
   await expect.poll(() => results(page)).toBe(sum(await mentionsOf(page, legacy.target)));
 });
 
 /** The options of one filter with their counts, read from their names: `Price Up to 1 gp, 12 items`. */
-async function options(page: Page, filter: RegExp) {
-  const filters = page.locator(".filters");
-  const button = filters.getByRole("button", { name: filter });
-  const group = filters.getByRole("group", { name: filter });
-  await expect(button.or(group).first()).toBeVisible();
-  const menu = (await button.count()) > 0;
-  if (menu && (await button.getAttribute("aria-expanded")) !== "true") await button.click();
-  const box = menu ? page.locator(`#${await button.getAttribute("aria-controls")}`) : group;
+async function options(page: Page, field: string) {
+  const box = await openSearchFilter(page, field);
   const boxes = box.getByRole("checkbox");
   await expect(boxes.first()).toHaveAttribute("aria-label", /, [\d,]+ \w+$/);
   const names = await boxes.evaluateAll((all) => all.map((el) => el.getAttribute("aria-label")!));
@@ -235,17 +234,17 @@ installedTest("The price, save and trap filters count and narrow only the entrie
   const saveOf = (entry: any) => /^(Fortitude|Reflex|Will) /.exec(entry.affliction?.save ?? "")?.[1];
   const cases = [
     {
-      target: CRAFT, kind: "item", filter: /^Price: /, facet: "price_band:100-1000", choice: /Over 100, up to 1,000 gp, /,
+      target: CRAFT, kind: "item", filter: "price_band", facet: "price_band:100-1000", choice: /Over 100, up to 1,000 gp, /,
       has: (entry: any) => typeof entry.price_cp === "number",
       chosen: (entry: any) => entry.price_cp > 10_000 && entry.price_cp <= 100_000,
     },
     {
-      target: "ref/misc/fatigued", kind: "affliction", filter: /^Save/, facet: "affliction_save:Fortitude", choice: /^(Save )?Fortitude, /,
+      target: "ref/misc/fatigued", kind: "affliction", filter: "affliction_save", facet: "affliction_save:Fortitude", choice: /^(Save )?Fortitude, /,
       has: (entry: any) => !!saveOf(entry),
       chosen: (entry: any) => saveOf(entry) === "Fortitude",
     },
     {
-      target: "ref/spell/fireball", kind: "trap", filter: /^(Trap type|Type)/, facet: "trap_type:magic", choice: /Magic, /,
+      target: "ref/spell/fireball", kind: "trap", filter: "trap_type", facet: "trap_type:magic", choice: /Magic, /,
       has: (entry: any) => !!entry.trap?.trap_type,
       chosen: (entry: any) => entry.trap?.trap_type === "magic",
     },
@@ -258,7 +257,7 @@ installedTest("The price, save and trap filters count and narrow only the entrie
     await page.goto(`#/entry/${target}`);
     await expect(page.locator("#entry-backlinks")).toBeVisible();
     await page.goto(address);
-    await expect(pills(page).first()).toHaveText(`Mentions ${corpus.entries.get(target)!.title}`);
+    await expect(limit(page)).toHaveText(`Mentions ${corpus.entries.get(target)!.title}`);
     await expect.poll(() => results(page), address).toBe(titles(all));
     // No option counts an entry outside the limit.
     const { box, counts } = await options(page, filter);

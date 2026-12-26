@@ -987,7 +987,7 @@ async fn edit_continue_points(version: &str, edit: PointsEdit) -> Result<Continu
     Ok(ContinueWrite::Recorded)
 }
 
-/// Removes every continue point, so Quick search's Clear also forgets where the reader stopped.
+/// Removes every continue point, so Clear on the Search page also forgets where the reader stopped.
 pub async fn clear_continue_points() -> Result<()> {
     remove_meta(KEY_CONTINUE_POINTS).await
 }

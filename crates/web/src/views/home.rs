@@ -1,29 +1,33 @@
-//! Home: saved entries and the category directory.
+//! Home: what the reader was doing, their starred entries, and every category.
 
 use crate::focus_guard::FocusTicket;
 use crate::library::use_library;
-use crate::route::{self, Route};
+use crate::route::{self, Route, RuleListPage};
 use crate::single_file::storage_off;
 use crate::store::{self, Bookmark};
-use crate::views::browse::CategoryDirectory;
-use crate::views::icons;
-use crate::views::util::{kind_name, set_title};
+use crate::views::continue_reading::{self, Stop};
+use crate::views::util::{kind_name, local_resource, set_title};
+use crate::views::{
+    attack_routine, categories, encounter, fractional_bonuses, icons, recent, spellcasting,
+};
 use cast_iron_schema::{EntryId, EntryKind};
 use leptos::prelude::*;
 use leptos::task::spawn_local;
 use std::collections::BTreeSet;
 use wasm_bindgen::JsCast;
 
-/// Starred rows shown before the reader asks for the rest.
+/// Starred names shown before the reader asks for the rest.
 const STARRED_PREVIEW: usize = 6;
+/// How long the categories wait for what stands above them, so that they do not move. A device that
+/// takes longer to answer shows them first.
+const SETTLE_MS: u32 = 150;
 
-/// What one Home row shows.
-struct RowData {
+/// One starred entry.
+struct Starred {
     id: EntryId,
     title: String,
-    kind: Option<EntryKind>,
-    book: Option<String>,
-    /// False for a starred entry the installed library no longer holds.
+    kind: EntryKind,
+    /// False when the installed library no longer holds it.
     in_library: bool,
 }
 
@@ -36,7 +40,7 @@ fn focus_star_near(index: usize) {
             let Some(document) = web_sys::window().and_then(|window| window.document()) else {
                 return;
             };
-            let Ok(stars) = document.query_selector_all(".home-bookmarks .star-btn") else {
+            let Ok(stars) = document.query_selector_all(".home-starred .star-btn") else {
                 return;
             };
             let Some(last) = stars.length().checked_sub(1) else {
@@ -57,7 +61,7 @@ fn star_id(id: &EntryId) -> String {
     format!("home-star-{id}")
 }
 
-/// Lower-cased titles that occur more than once, so those rows can also name their book.
+/// Lower-cased titles that occur more than once: those rows also name their kind.
 fn duplicate_titles<'a>(titles: impl Iterator<Item = &'a str>) -> BTreeSet<String> {
     let mut seen = BTreeSet::new();
     let mut duplicates = BTreeSet::new();
@@ -70,38 +74,166 @@ fn duplicate_titles<'a>(titles: impl Iterator<Item = &'a str>) -> BTreeSet<Strin
     duplicates
 }
 
-/// One line: a link (title that truncates, then a muted kind and, when titles collide, the
-/// book), and an optional trailing action.
-fn entry_row(row: &RowData, show_book: bool, action: Option<AnyView>) -> AnyView {
-    let meta = if row.in_library {
-        let kind = row.kind.map(kind_name);
-        let book = show_book.then(|| row.book.clone()).flatten();
-        match (kind, book) {
-            (Some(kind), Some(book)) => format!("{kind} · {book}"),
-            (Some(kind), None) => kind.to_string(),
-            (None, Some(book)) => book,
-            (None, None) => String::new(),
-        }
-    } else {
-        "Not in this library".to_string()
-    };
-    // The name is the bare title, except when titles collide: then it carries the kind and
-    // book, so a screen reader can tell the rows apart as a sighted reader does.
-    let name = if show_book && row.in_library {
-        format!("{}, {}", row.title, meta.replace(" · ", ", "))
-    } else {
-        row.title.clone()
-    };
+/// The name of a starred entry, with what tells it apart where the name does not.
+fn starred_name(row: &Starred, note: Option<&'static str>) -> AnyView {
     let body = view! {
-        <span class="home-row-title">{row.title.clone()}</span>
-        <span class="home-row-meta">{meta}</span>
+        <span>{row.title.clone()}</span>
+        {note.map(|note| view! { " " <span class="home-count">{note}</span> })}
     };
-    let main = if row.in_library {
-        view! { <a class="home-row-link" aria-label=name href=Route::entry(row.id.clone()).href()>{body}</a> }.into_any()
+    if row.in_library {
+        view! { <a href=Route::entry(row.id.clone()).href()>{body}</a> }.into_any()
     } else {
-        view! { <span class="home-row-link home-bookmark-missing">{body}</span> }.into_any()
+        view! { <span class="home-missing">{body}</span> }.into_any()
+    }
+}
+
+/// One row of Continue: the name, where the reader was in it, and an arrow.
+fn line(
+    href: String,
+    name: String,
+    value: String,
+    click: impl Fn(leptos::ev::MouseEvent) + 'static,
+) -> AnyView {
+    view! {
+        <li><a href=href on:click=click>
+            <span class="home-line-name">{name}</span>" "
+            <span class="home-line-value">{value}</span>
+            {icons::chevron_right("home-line-chevron")}
+        </a></li>
+    }
+    .into_any()
+}
+
+/// The tools with saved work.
+fn tool_lines() -> impl Fn() -> Vec<AnyView> {
+    let attack = expect_context::<attack_routine::Session>();
+    let casting = expect_context::<spellcasting::Session>();
+    let fractional = expect_context::<fractional_bonuses::Session>();
+    let encounter = expect_context::<encounter::Session>();
+    attack.refresh_on_mount();
+    casting.refresh_on_mount();
+    fractional.refresh_on_mount();
+    encounter.refresh_on_mount();
+    move || {
+        [
+            ("Attack routine", Route::AttackRoutine, attack.main_weapon()),
+            (
+                "Spellcasting",
+                Route::Spellcasting,
+                casting.short().unwrap_or_default(),
+            ),
+            (
+                "Fractional bonuses",
+                Route::FractionalBonuses,
+                fractional.short(),
+            ),
+            ("Encounter", Route::Encounter, encounter.short()),
+        ]
+        .into_iter()
+        .filter(|(_, _, value)| !value.is_empty())
+        .map(|(name, route, value)| {
+            line(route.href(), name.to_string(), value, move |event| {
+                if route == Route::Spellcasting {
+                    spellcasting::handle_table_link(&event, &route);
+                }
+            })
+        })
+        .collect()
+    }
+}
+
+/// Every category with its count, in two columns.
+#[component]
+fn Categories(hint: Signal<bool>) -> impl IntoView {
+    let library = use_library();
+    // The counts are totals for the effective rows: a revision replaces its base and a removed
+    // or merged feat leaves the kind, so neither inflates the number. The adjustment arrives with
+    // the relation graph; the rows render once without it, then settle. Without a third-party book
+    // there is nothing to adjust, so the graph waits for the search index.
+    if library.has_third_party_on() {
+        let library = library.clone();
+        let part = route::late_part();
+        spawn_local(async move {
+            let _ = library.revisions().await;
+            drop(part);
+        });
+    }
+    // A memo, because revisions that hide nothing leave the rows as they are.
+    let counts = {
+        let library = library.clone();
+        Memo::new(move |_: Option<&Vec<(EntryKind, usize)>>| library.shown_kind_counts())
     };
-    view! { <li class="home-row">{main}{action}</li> }.into_any()
+    // The lists of rules stand in a file of their own.
+    let loaded = {
+        let library = library.clone();
+        local_resource(async move { library.discovery().rule_lists().await.ok().flatten() })
+    };
+    let has_spell_lists = library.has_spell_lists();
+    let row = |route: Route, name: &'static str, count: Option<usize>| {
+        view! {
+            <li><a href=route.href()>
+                <span>{name}</span>
+                {count.map(|count| view! {
+                    " " <span class="home-count">{crate::fmt::count(count)}</span>
+                })}
+            </a></li>
+        }
+        .into_any()
+    };
+    let rows = move || {
+        let lists = loaded.get().flatten().unwrap_or_default();
+        let none = library.discovery().entries().next().is_none();
+        // Without a book every category stands there with nothing in it.
+        let arranged = counts.with(|counts| match none {
+            true => {
+                let all: Vec<_> = EntryKind::ALL.into_iter().map(|kind| (kind, 1)).collect();
+                categories::arrange(&all)
+            }
+            false => categories::arrange(counts),
+        });
+        let kinds = arranged.0.into_iter().chain(arranged.1);
+        let mut rows: Vec<AnyView> = kinds
+            .map(|(kind, count)| {
+                let count = if none { 0 } else { count };
+                row(Route::browse_kind(kind), kind.label(), Some(count))
+            })
+            .collect();
+        rows.extend(RuleListPage::ALL.into_iter().filter_map(|list| {
+            let count = list.count(&lists);
+            (count > 0).then(|| row(Route::rule_list(list), list.title(), Some(count)))
+        }));
+        if has_spell_lists {
+            rows.push(row(Route::Spells, "Spell lists", None));
+            rows.push(row(Route::feat_chains(), "Feat chains", None));
+        }
+        rows
+    };
+    let books = {
+        let library = use_library();
+        move || {
+            let sources = library.sources();
+            let active = sources.iter().filter(|book| library.book_active(&book.id));
+            let (active, all) = (active.count(), sources.len());
+            format!(
+                "{} of {} books",
+                crate::fmt::count(active),
+                crate::fmt::count(all)
+            )
+        }
+    };
+    view! {
+        <section class="home-categories" aria-labelledby="by-kind">
+            <div class="home-head">
+                <h2 id="by-kind">"Categories"</h2>
+                <a id="home-books" href=Route::books_manage().href()>{books}<span class="sr-only">" active. Manage books"</span></a>
+            </div>
+            // Teaches the star until the first one exists.
+            <Show when=move || hint.get()>
+                <p class="muted home-hint">"Tap "{icons::star()}<span class="sr-only">"the star"</span>" on an entry to keep it here."</p>
+            </Show>
+            <ul class="home-columns" aria-describedby="home-books">{rows}</ul>
+        </section>
+    }
 }
 
 #[component]
@@ -109,9 +241,28 @@ pub fn Home() -> impl IntoView {
     set_title("");
     let library = use_library();
     let bookmarks = RwSignal::new(None::<Result<Vec<Bookmark>, String>>);
-    // On Back the page returns to an offset that counts the starred entries above the directory,
-    // so the directory waits for them (#956).
+    // The parts above the categories come from the device. The categories wait for them, and on Back
+    // to an offset, which counts them, as long as they take (#956).
     let returns = route::returns_below_top();
+    let slow = RwSignal::new(false);
+    spawn_local(async move {
+        crate::js::sleep(SETTLE_MS).await;
+        slow.try_set(true);
+    });
+    let tools = tool_lines();
+    let recents = crate::app::use_app().recents;
+    // The place in a book to continue at, when the history has been read.
+    let stop = RwSignal::new(None::<Option<Stop>>);
+    {
+        let library = library.clone();
+        let part = route::late_part();
+        crate::reading_place::save();
+        spawn_local(async move {
+            recent::ready(&library, recents).await;
+            stop.try_set(Some(continue_reading::latest(&library).await));
+            drop(part);
+        });
+    }
     {
         let library = library.clone();
         let part = route::late_part();
@@ -140,8 +291,8 @@ pub fn Home() -> impl IntoView {
                     spawn_local(async move {
                         let _ = library.search_index().await;
                         crate::diagnostics::mark_index_ready();
-                        // The first suggestions of Quick search wait for these, and the counts
-                        // below read them. Neither is worth holding up the start for.
+                        // The first search waits for these, and the counts below read them.
+                        // Neither is worth holding up the start for.
                         let _ = library.revisions().await;
                         index_ready.try_set(true);
                     });
@@ -162,6 +313,40 @@ pub fn Home() -> impl IntoView {
     let restored = RwSignal::new(None::<String>);
     // Back shows the list as the reader left it (#971).
     let expanded = RwSignal::new(route::kept_shown() == Some(1));
+    let settled = Memo::new(move |_| {
+        (slow.get() && !returns) || (bookmarks.with(Option::is_some) && stop.with(Option::is_some))
+    });
+    let continue_library = library.clone();
+    let continues = move || {
+        let stop = stop.get()?;
+        let library = &continue_library;
+        library.selection_revision().track();
+        let mut lines = Vec::new();
+        let last = recents.with(|recents| recent::viewed(library, recents).into_iter().next());
+        if let Some((id, (title, kind))) = last {
+            lines.push(line(
+                Route::entry(id).href(),
+                title,
+                kind.to_string(),
+                |_| {},
+            ));
+        }
+        if let Some(stop) = stop.filter(|stop| library.book_active(&stop.source)) {
+            let (route, place) = (stop.route, stop.place);
+            lines.push(line(route.href(), stop.book, stop.entry, move |_| {
+                route::continue_at(route.clone(), place.clone());
+            }));
+        }
+        lines.extend(tools());
+        (!lines.is_empty()).then(|| {
+            view! {
+                <section class="home-continue" aria-labelledby="home-continue">
+                    <div class="home-head"><h2 id="home-continue">"Continue"</h2></div>
+                    <ul class="home-lines">{lines}</ul>
+                </section>
+            }
+        })
+    };
     let starred_library = library.clone();
     let undo_library = library.clone();
     let title_ref = NodeRef::<leptos::html::H1>::new();
@@ -181,16 +366,16 @@ pub fn Home() -> impl IntoView {
 
     view! {
         <div class="wide home-page" data-index-ready=move || index_ready.get().then_some("true")>
-            <h1 id="home-title" tabindex="-1" node_ref=title_ref>"Your rules reference"</h1>
+            <h1 id="home-title" class="sr-only" tabindex="-1" node_ref=title_ref>"Home"</h1>
             <Show when=move || use_library().discovery().entries().next().is_none()>
-                <p class="notice">"No books are active. Turn some on in "<a href=Route::books_manage().href()>"Manage books"</a>"."</p>
+                <p class="home-note">"No books are active. "<a href=Route::books_manage().href()>"Manage books"</a></p>
             </Show>
             <Show when=move || third_party_notice.get()>
-                <p class="notice third-party-notice" role="status">
-                    "Third-party books are now off by default. Turn them on in "
-                    <a href=Route::books_manage().href()>"Manage books"</a>". "
+                <p class="home-note" role="status">
+                    "Third-party books are now off by default. "
+                    <a href=Route::books_manage().href()>"Manage books"</a>" "
                     <button
-                        class="btn btn-quiet"
+                        class="text-btn"
                         type="button"
                         on:click=move |_| {
                             // The notice takes its button away.
@@ -205,6 +390,8 @@ pub fn Home() -> impl IntoView {
                 </p>
             </Show>
             {move || star_error.get().map(|error| view! { <p class="error" role="alert">{error}</p> })}
+            <div class="home-grid">
+            {continues}
             {move || match bookmarks.get() {
                 // Nothing while loading and nothing when empty: the section appears with the first star.
                 None => ().into_any(),
@@ -220,13 +407,12 @@ pub fn Home() -> impl IntoView {
                         library.canonical_target(id)
                     });
                     let total = shown.len();
-                    let rows: Vec<RowData> = shown.iter().map(|item| {
+                    let rows: Vec<Starred> = shown.iter().map(|item| {
                         let stub = library.stub(&item.entry_id);
-                        RowData {
+                        Starred {
                             id: item.entry_id.clone(),
                             title: stub.map_or_else(|| item.title_snapshot.clone(), |s| s.title.clone()),
-                            kind: Some(stub.map_or(item.kind, |s| s.kind)),
-                            book: stub.and_then(|s| library.source(&s.source)).map(|s| s.title.clone()),
+                            kind: stub.map_or(item.kind, |s| s.kind),
                             in_library: stub.is_some(),
                         }
                     }).collect();
@@ -234,11 +420,20 @@ pub fn Home() -> impl IntoView {
                     let visible = move || {
                         let take = if expanded.get() { usize::MAX } else { STARRED_PREVIEW };
                         rows.iter().take(take).enumerate().map(|(index, row)| {
+                            let note = match row.in_library {
+                                false => Some("Not in this library"),
+                                true => ambiguous.contains(&row.title.to_lowercase()).then(|| kind_name(row.kind)),
+                            };
+                            let name = starred_name(row, note);
+                            // The stars come with the whole list.
+                            if !expanded.get() {
+                                return view! { <li>{name}</li> }.into_any();
+                            }
                             let id = row.id.clone();
                             let bookmark_snapshot = Bookmark {
                                 entry_id: row.id.clone(),
                                 title_snapshot: row.title.clone(),
-                                kind: row.kind.unwrap_or(EntryKind::Rule),
+                                kind: row.kind,
                                 added_at: js_sys::Date::now(),
                             };
                             let star_name = format!("Star {}", row.title);
@@ -277,35 +472,34 @@ pub fn Home() -> impl IntoView {
                                 }>
                                     {icons::star()}
                                 </button>
-                            }.into_any();
-                            entry_row(row, ambiguous.contains(&row.title.to_lowercase()), Some(button))
+                            };
+                            view! { <li class="home-starred-row">{name}{button}</li> }.into_any()
                         }).collect_view()
                     };
-                    let more = (total > STARRED_PREVIEW).then(|| view! {
-                        <button
-                            class="btn btn-quiet home-list-more"
-                            type="button"
-                            aria-controls="home-bookmarks-list"
-                            aria-expanded=move || if expanded.get() { "true" } else { "false" }
-                            on:click=move |_| {
-                                expanded.update(|open| *open = !*open);
-                                route::keep_shown(u32::from(expanded.get_untracked()));
-                            }
-                        >
-                            {move || if expanded.get() { "Show fewer".to_string() } else { format!("See all ({})", crate::fmt::count(total)) }}
-                        </button>
-                    });
                     view! {
-                        <section aria-labelledby="home-bookmarks">
-                            <h2 id="home-bookmarks">"Starred"</h2>
-                            <ul class="home-list home-bookmarks" id="home-bookmarks-list">{visible}</ul>
+                        <section class="home-starred" class:home-starred-all=move || expanded.get() aria-labelledby="home-bookmarks">
+                            <div class="home-head">
+                                <h2 id="home-bookmarks">"Starred"</h2>
+                                <button type="button" class="text-btn" aria-controls="home-bookmarks-list"
+                                    aria-expanded=move || expanded.get().to_string()
+                                    on:click=move |_| {
+                                        expanded.update(|open| *open = !*open);
+                                        route::keep_shown(u32::from(expanded.get_untracked()));
+                                    }>
+                                    {move || if expanded.get() { "Done".to_string() } else { format!("All {}", crate::fmt::count(total)) }}
+                                </button>
+                            </div>
+                            <ul class="home-columns" id="home-bookmarks-list">{visible}</ul>
                             <p class="sr-only" role="status">{move || if expanded.get() { format!("Showing all {} starred entries", crate::fmt::count(total)) } else { String::new() }}</p>
-                            {more}
                         </section>
                     }.into_any()
                 }
             }}
-            // Undo line for an accidental unstar on Home.
+            <Show when=move || settled.get()>
+                <Categories hint=Signal::derive(move || matches!(bookmarks.get(), Some(Ok(ref items)) if items.is_empty())) />
+            </Show>
+            </div>
+            // Undo line for an accidental unstar.
             <p class="undo-line home-undo" role="status" class:has-status=move || last_unstarred.with(Option::is_some)>
                 {move || last_unstarred.with(|item| item.as_ref().map(|b| format!("Removed “{}” from Starred.", b.title_snapshot)).unwrap_or_default())}
                 <button type="button" class="text-btn" hidden=move || last_unstarred.with(Option::is_none) on:click=move |_| {
@@ -336,13 +530,6 @@ pub fn Home() -> impl IntoView {
             <p class="sr-only" role="status">
                 {move || restored.get().map(|title| format!("Restored “{title}” to Starred."))}
             </p>
-            // Teaches the star until the first one exists.
-            <Show when=move || matches!(bookmarks.get(), Some(Ok(ref items)) if items.is_empty())>
-                <p class="muted home-hint">"Tap "{icons::star()}<span class="sr-only">"the star"</span>" on an entry to keep it here."</p>
-            </Show>
-            <Show when=move || !returns || bookmarks.with(Option::is_some)>
-                <CategoryDirectory note=true />
-            </Show>
         </div>
     }
 }

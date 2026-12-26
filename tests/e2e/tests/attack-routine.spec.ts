@@ -1,5 +1,5 @@
 import { installedTest as test, expect, type Locator, type Page } from "./fixtures";
-import { activeLibrary, buildUpdatedLibrary, installLibrary, openManagedGroup, openQuickSearch, quickAllOptions, waitControlled } from "./helpers";
+import { activeLibrary, buildUpdatedLibrary, homeContinue, installLibrary, openManagedGroup, waitControlled } from "./helpers";
 
 const button = (page: Page | Locator, name: string) => page.getByRole("button", { name, exact: true });
 /** A row that opens a sheet or acts. Its name goes on with its note and its value. */
@@ -263,18 +263,14 @@ test("The options of a turn change the rolls, stay on the device only as long as
   await expect(toggle(turn(page), "Power Attack")).not.toBeChecked();
 });
 
-test("Quick search leads to the tools", async ({ page }) => {
-  const layer = await openQuickSearch(page, { keyboard: true });
-  const shortcut = quickAllOptions(page).first();
-  await expect(layer.getByRole("listbox", { name: "Tools", exact: true })).toBeVisible();
-  await expect(shortcut.locator(".quick-search-name")).toHaveText("Tools");
-  await expect(shortcut.locator(".quick-search-meta"))
-    .toHaveText("Attack routine · Dice · Spellcasting · Fractional bonuses · Encounter · Quick reference");
-  await page.keyboard.press("ArrowDown");
-  await page.keyboard.press("Enter");
-  await expect(page).toHaveURL(/#\/quick$/);
-  await page.getByRole("link", { name: "Spellcasting", exact: true }).click();
-  await expect(page).toHaveURL(/#\/quick\/spellcasting$/);
+test("Home continues the attack routine that has saved work, and the tools lead back to it", async ({ page }) => {
+  await character(page, { bab: "6", str: "4", dex: "3" });
+  await add(page, "Longsword", { kind: "Melee" });
+  await page.goto("#/");
+  const line = homeContinue(page).filter({ hasText: "Attack routine" });
+  await expect(line).toContainText("Longsword");
+  await line.click();
+  await expect(page).toHaveURL(/#\/quick\/attack/);
   await page.locator(".crumbs").getByRole("link", { name: "Tools", exact: true }).click();
   await expect(page).toHaveURL(/#\/quick$/);
 });

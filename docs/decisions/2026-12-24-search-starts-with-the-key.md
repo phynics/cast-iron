@@ -1,8 +1,8 @@
 ---
 title: "A search starts with the key press, and reads no file before its rows"
 date: 2026-12-24
-status: current
-superseded_by: []
+status: partly-superseded
+superseded_by: ["2026-12-26-search-is-one-place"]
 issues: [1091]
 prs: []
 area: search

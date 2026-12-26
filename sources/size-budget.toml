@@ -158,4 +158,5 @@ largest_file_bytes = 30970000
 # start and Home above; with the chapters that is about 5,176,010 bytes.
 # The card and the line of an archetype and the index of long entries (#1185) added about 1,743 bytes: about
 # 5,177,753 bytes with the lists above.
-wasm_bytes = 5182000
+# Search and Home (#1081, #1085) replace Quick search as a layer and take code out: measured 5,078,082 bytes.
+wasm_bytes = 5083000

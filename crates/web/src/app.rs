@@ -9,7 +9,9 @@ use crate::js;
 use crate::library::{Library, use_library};
 use crate::pwa::InstallCtx;
 use crate::report;
-use crate::route::{self, Route, provide_route, replace, use_route};
+use crate::route::{
+    self, Move, Route, Screen, page_key, page_move, provide_route, replace, use_route,
+};
 use crate::single_file::{APP_NAME, SINGLE_FILE, storage_notice};
 use crate::store::{self, ActiveLibrary};
 use crate::theme::{self, Theme};
@@ -18,7 +20,7 @@ use crate::views::{
     self,
     active_books::ActiveBooks,
     attack_routine::{AttackRoutine, Session as AttackRoutineSession},
-    book::{BookView, ChapterView, same_book},
+    book::{BookView, ChapterView},
     book_list,
     browse::{Books, BrowseSource},
     chains::FeatChains,
@@ -28,14 +30,14 @@ use crate::views::{
     home::Home,
     installer::{InstallNotice, InstallerScreen, OtherTabScreen},
     legal::Legal,
-    live_list::{self, LiveList},
+    live_list::LiveList,
     not_found::NotFound,
     quick::Quick,
-    quick_search::{QuickSearch, QuickSearchButton, QuickSearchLayer},
     recent::{self, Recent},
     search::Search,
+    search_field::{SearchBar, SearchButton, SearchField},
     settings::{About, Settings},
-    spells::{self, SpellListView, SpellsHub},
+    spells::{SpellListView, SpellsHub},
 };
 use cast_iron_schema::{NotesSince, notes_since};
 use leptos::prelude::*;
@@ -82,7 +84,7 @@ pub struct AppCtx {
     pub theme: RwSignal<Theme>,
     /// The reader's spell-row density. Both the spell lists and Settings read it.
     pub density: RwSignal<Density>,
-    /// Recently viewed entries. The entry screen records a visit here; Quick search shows them.
+    /// Recently viewed entries. The entry screen records a visit here; the empty search and Home show them.
     pub recents: RwSignal<Vec<Recent>>,
     pub app_check: RwSignal<AppCheck>,
     /// A newer app shell is installed and waiting for the user to reload.
@@ -503,11 +505,11 @@ fn Reader(library: Library) -> impl IntoView {
     let updates = crate::updates::UpdateCtx::provide(library.active().clone());
     crate::reading_place::install(library.version());
     follow_book_choice(library.clone());
-    provide_context(library);
+    provide_context(library.clone());
     provide_context(updates);
     let app = use_app();
     let current = use_route();
-    let quick = QuickSearch::provide();
+    let field = SearchField::provide();
     views::spellcasting::Session::provide();
     AttackRoutineSession::provide();
     views::fractional_bonuses::Session::provide();
@@ -516,77 +518,30 @@ fn Reader(library: Library) -> impl IntoView {
 
     // After each route change: scroll to the anchor or the top, or on Back and Forward to where
     // the reader left the page, and move focus to <main> so that screen readers announce the new
-    // page. Search edits its own route while the user types, so a change from one search route to
-    // another leaves scroll and focus alone.
+    // page. `route::page_move` says when the page on screen has only changed its own address.
     Effect::new(move |previous: Option<Route>| {
         let route = current.get();
         let first = previous.is_none();
-        // Typing in the find field of a book page edits this history entry, which changes nothing
-        // the reader should be moved for.
-        let in_book = previous.as_ref().is_some_and(|p| same_book(p, &route));
-        let within_search = matches!(
-            (&previous, &route),
-            (Some(Route::Search { .. }), Route::Search { .. })
-        ) || (in_book && route::is_current_arrival())
-            // A filter or a name edits the URL of the spell list that is on screen.
-            || previous.as_ref().is_some_and(|p| spells::same_spell_list(p, &route))
-            // So does a choice or a name on a kind list that filters in place (#919).
-            || previous.as_ref().is_some_and(|p| live_list::same_list(p, &route))
-            // And on a list of rules (#1168).
-            || matches!(
-                (&previous, &route),
-                (Some(Route::RuleList { list: a, .. }), Route::RuleList { list: b, .. }) if a == b
-            )
-            // A disclosure edits this history entry. A new visit to the same
-            // page still needs its own scroll and focus arrival.
-            || (matches!(
-                (&previous, &route),
-                (Some(Route::FeatChains { .. }), Route::FeatChains { .. })
-            ) && route::is_current_arrival())
-            // So does opening a rule or a group of Quick reference.
-            || (matches!(
-                (&previous, &route),
-                (Some(Route::QuickReference(_)), Route::QuickReference(_))
-            ) && route::is_current_arrival())
-            // Typing in the Find a book field of Books or Manage books edits `?q=` of the page.
-            || previous.as_ref().is_some_and(|p| views::book_find::same_page(p, &route))
-            // So does opening a group of Manage books beside the groups.
-            || previous.as_ref().is_some_and(|p| views::active_books::opens_beside(p, &route))
-            // So does choosing an archetype filter on the class page that is on screen.
-            || previous.as_ref().is_some_and(|p| p.only_arch_differs(&route))
-            // So does choosing a group or a filter in the Options section (#739).
-            || previous.as_ref().is_some_and(|p| p.only_options_differ(&route))
-            // So does narrowing the alternate traits of a race (#1104).
-            || previous.as_ref().is_some_and(|p| p.only_race_differs(&route));
-        // A burst can leave us at the same address on a different history entry (#778).
-        // That entry gets its own arrival, including its own Back/Forward offset.
-        let within_search =
-            within_search && (previous.as_ref() != Some(&route) || route::is_current_arrival());
-        // A jump to another section or feature of the entry page that is on screen, also from an
-        // `?a=` address. The page scrolls, and focus moves to the heading of the place, not to
-        // <main>.
-        let section_jump = previous.as_ref().is_some_and(|p| {
-            p.is_section_jump(&route)
-                || p.anchor_jump(&route).is_some_and(|anchor| {
-                    views::stat_note::takes_jump()
-                        || views::page_index::shows(anchor)
-                        || (p.same_chapter(&route) && route::has_anchor(anchor))
-                })
-                || spells::is_level_jump(p, &route)
-        });
+        let arrival = screen(library.has_books(), views::stat_note::takes_jump());
+        let moved = previous
+            .as_ref()
+            .map_or(Move::New, |shown| page_move(shown, &route, arrival));
+        // The page has changed its own address: the frame leaves the scroll and the focus alone.
+        let stays = moved == Move::Same;
+        let section_jump = moved == Move::Section;
         // Another part or order of the book that is on screen is a new entry of the history. The
         // page goes back to the start of the list when the reader is past it, and focus stays on
         // the control.
-        let book_jump = in_book && !within_search;
-        // The Search screen focuses its own box, so the frame leaves focus alone there.
-        let to_search = matches!(route, Route::Search { .. });
+        let book_jump = moved == Move::Part;
+        route::count_search_steps(first, &route);
+        let takes_focus = route.takes_focus();
         if let Some(title) = static_title(&route) {
             views::util::set_title(title);
         }
         let next = route.clone();
         // Back and Forward to an entry that was left earlier return to its scroll offset, also when
         // it is another choice on the page that is on screen.
-        let restore = if within_search {
+        let restore = if stays {
             route::stay_at_entry()
         } else {
             route::arrive_at_entry(&route)
@@ -600,7 +555,7 @@ fn Reader(library: Library) -> impl IntoView {
             if verdict == Verdict::Stale {
                 return;
             }
-            if within_search {
+            if stays {
                 // The focus is the reader's: the page has stayed.
                 if let Some(y) = restore {
                     route::restore_offset(y);
@@ -628,7 +583,7 @@ fn Reader(library: Library) -> impl IntoView {
                 route::keep_disclosures();
             }
             route::activate_arrival_scroll();
-            let to_main = !first && !to_search && !section_jump && !book_jump;
+            let to_main = !first && !takes_focus && !section_jump && !book_jump;
             if !moves_focus {
                 return;
             }
@@ -645,12 +600,12 @@ fn Reader(library: Library) -> impl IntoView {
         next
     });
 
-    views::search::install_slash_shortcut(quick);
+    field.install_shortcuts();
     let scroll = window_event_listener(leptos::ev::scroll, |_| route::remember_scroll());
     on_cleanup(move || scroll.remove());
 
     view! {
-        <div class="app">
+        <div class="app" class:on-search=move || matches!(current.get(), Route::Search { .. })>
             <header class="app-header">
                 <a class="brand" href=Route::Home.href()>
                     <span class="brand-mark" aria-hidden="true"></span>
@@ -670,10 +625,10 @@ fn Reader(library: Library) -> impl IntoView {
                         <span class="sr-only">". Everything here still works."</span>
                     </span>
                 </Show>
-                <QuickSearchButton />
+                <SearchButton />
             </header>
+            <SearchBar />
             <InstallGuide />
-            <QuickSearchLayer />
             <main id="main" tabindex="-1">
                 {storage_notice()}
                 <RouteView />
@@ -828,11 +783,21 @@ fn static_title(route: &Route) -> Option<&'static str> {
     }
 }
 
+/// What the browser adds to the comparison of two addresses.
+fn screen(book_pages: bool, asked: bool) -> Screen {
+    Screen {
+        current: route::is_current_arrival(),
+        wide: views::util::at_least_64rem().get_untracked(),
+        book_pages,
+        asked,
+        indexed: views::page_index::shows,
+        holds: route::has_anchor,
+    }
+}
+
 #[component]
 fn RouteView() -> impl IntoView {
     let current = use_route();
-    // The Search screen reads and edits its own route, so edits must not rebuild it.
-    // So does a book page: the open part, the order and the find text are its own state.
     let library = use_library();
     let has_books = library.has_books();
     let revision = library.selection_revision();
@@ -850,97 +815,10 @@ fn RouteView() -> impl IntoView {
         });
     }
     let page = Memo::new(move |previous: Option<&(Route, u64, Option<u32>)>| {
-        let wanted = current.get();
-        let route = match wanted.clone() {
-            Route::Search { .. } => Route::search(""),
-            Route::Book { source, .. } | Route::BookKind { source, .. } => Route::Book {
-                source,
-                chapter: None,
-            },
-            // An old link to a publication is its book page when the library has book order.
-            Route::BrowseSource(id) if has_books => Route::Book {
-                source: id,
-                chapter: None,
-            },
-            // A share link is Manage books with a question on top. Clearing the code after the
-            // reader answers must not rebuild the page, which would drop the Undo line it just
-            // wrote.
-            Route::BooksSet(_) | Route::BooksManage { .. } => Route::books_manage(),
-            // The find text of Books and Manage books is the page's own state: it reads the text
-            // from the route and must not be rebuilt for a keystroke, which would drop the focus
-            // in the field. The removed-book line is the same page, so a search clears it without
-            // a rebuild.
-            Route::Books { .. } | Route::BookRemoved(_) => Route::books(),
-            // The level and the filters of a spell list are the list's own state: it reads them from
-            // the route and must not be rebuilt for a choice, which would close its open menu.
-            Route::SpellList { class, .. } => Route::spell_list(class, None),
-            // So are the letter, the choices and the name of a kind list that filters in place.
-            Route::BrowseKind {
-                kind, source, adds, ..
-            } => live_list::page_key(kind, source, adds),
-            Route::RuleList { list, .. } => Route::rule_list(list),
-            // The open chain of the feat chains page is the page's own state: opening a head
-            // writes it into the URL, and that must not rebuild the page and close the rest.
-            Route::FeatChains { .. } => Route::feat_chains(),
-            // So are the group and the open rule of Quick reference.
-            Route::QuickReference(_) => Route::QuickReference(Default::default()),
-            // The section of a class page is a place on the page that is already on screen: a
-            // jump scrolls it and must not rebuild it, which would drop open disclosures. The page
-            // reads its section from the route itself. A section chosen from an `?a=` address
-            // clears the anchor; the page that shows that entry keeps its key, so the clear is not
-            // a rebuild either. Nor is a move to a heading that the index of the page names.
-            Route::Entry {
-                id, anchor, book, ..
-            } => {
-                let kept = previous.and_then(|(shown, _, _)| match shown {
-                    Route::Entry {
-                        id: shown_id,
-                        anchor: shown_anchor,
-                        book: shown_book,
-                        ..
-                    } if *shown_id == id
-                        && *shown_book == book
-                        && anchor.as_deref().is_none_or(views::page_index::shows) =>
-                    {
-                        Some(shown_anchor.clone())
-                    }
-                    _ => None,
-                });
-                Route::Entry {
-                    id,
-                    anchor: kept.unwrap_or(anchor),
-                    book,
-                    section: None,
-                    arch: Default::default(),
-                }
-            }
-            // Nor is a move to another place of the chapter on screen, which draws its text in parts.
-            Route::BookChapter { ref anchor, .. } => match previous {
-                Some((shown, _, _))
-                    if shown.same_chapter(&wanted)
-                        && anchor.as_deref().is_none_or(route::has_anchor) =>
-                {
-                    shown.clone()
-                }
-                _ => wanted,
-            },
-            other => other,
-        };
-        // Keep Books mounted so toggles preserve disclosure, focus, and scroll state.
+        let shown = previous.map(|(key, _, _)| key);
+        let route = page_key(shown, &current.get(), screen(has_books, false));
         // Other screens rebuild their discovery snapshot after a saved selection change.
-        // Manage books and a book page write the selection themselves, so they stay mounted too:
-        // a rebuild after each toggle would drop focus and the scroll position.
-        // Settings restores a backup, and its answer and `Undo` stand on the page.
-        let selection = if matches!(
-            route,
-            Route::Books { .. }
-                | Route::BooksSet(_)
-                | Route::BookRemoved(_)
-                | Route::BooksManage { .. }
-                | Route::Book { .. }
-                | Route::BookChapter { .. }
-                | Route::Settings
-        ) {
+        let selection = if route.outlives_book_choice() {
             0
         } else {
             revision.get()
@@ -948,9 +826,10 @@ fn RouteView() -> impl IntoView {
         // Two hash changes can skip rendering the intervening page (#846).
         // Keep disclosures only within one visit. replaceState preserves this
         // mark when a toggle updates ?open= without adding a history entry.
-        let chain_visit = matches!(route, Route::FeatChains { .. })
+        let visit = route
+            .is_new_each_visit()
             .then(|| route::mark_current_entry("chainVisit"));
-        (route, selection, chain_visit)
+        (route, selection, visit)
     });
     move || match page.get().0 {
         Route::Home => view! { <Home /> }.into_fresh(),

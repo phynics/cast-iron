@@ -1,5 +1,5 @@
 import { test, installedTest, expect, loadCorpus } from "./fixtures";
-import { installLibrary, waitControlled, waitReady } from "./helpers";
+import { homeStars, installLibrary, showAllStars, waitControlled, waitReady } from "./helpers";
 
 const corpus = loadCorpus();
 /** Ordinary entries the compiled library holds, so the test does not name one dataset's ids. */
@@ -55,13 +55,14 @@ test("Home keeps legacy collection members as unique stars across offline restar
   page = await context.newPage();
   await page.goto("#/bookmarks");
   await waitReady(page);
-  const rows = page.locator(".home-bookmarks > li");
+  const rows = homeStars(page).getByRole("listitem");
   await expect(rows).toHaveCount(3);
   await expect(rows).toContainText(["Remembered Rule", distinctSpells[1].title, distinctSpells[0].title]);
   await expect(rows.filter({ hasText: "Remembered Rule" })).toContainText("Not in this library");
   await expect(page.getByRole("link", { name: "Books", exact: true })).toBeVisible();
 
   // The missing item has a usable Star control; it must not navigate away from Home.
+  await showAllStars(page);
   await rows.filter({ hasText: "Remembered Rule" }).getByRole("button", { name: "Star Remembered Rule", exact: true }).click();
   await expect(rows).toHaveCount(2);
   await expect(page).toHaveURL(/#\/?$/);
@@ -84,23 +85,22 @@ installedTest("More than six starred entries stay independently openable and rem
     await expect(page.locator(".bookmark-toggle")).toHaveAttribute("aria-pressed", "true");
   }
   await page.goto("#/");
-  const rows = page.locator(".home-bookmarks > li");
+  const rows = homeStars(page).getByRole("listitem");
   await expect(rows).toHaveCount(6);
-  const showAll = page.getByRole("button", { name: "See all (7)" });
+  const showAll = page.getByRole("button", { name: "All 7" });
   await expect(showAll).toHaveAttribute("aria-expanded", "false");
   await expect(showAll).toHaveAttribute("aria-controls", "home-bookmarks-list");
   await showAll.click();
   await expect(rows).toHaveCount(7);
-  const showFewer = page.getByRole("button", { name: "Show fewer" });
+  const showFewer = page.getByRole("button", { name: "Done" });
   await expect(showFewer).toHaveAttribute("aria-expanded", "true");
   await showFewer.click();
   await expect(rows).toHaveCount(6);
-  await page.getByRole("button", { name: "See all (7)" }).click();
+  await page.getByRole("button", { name: "All 7" }).click();
   await expect(rows).toHaveCount(7);
   const first = rows.filter({ has: page.getByRole("link", { name: distinct[0].title, exact: true }) });
   await first.getByRole("button", { name: `Star ${distinct[0].title}`, exact: true }).click();
   await expect(rows).toHaveCount(6);
-  await expect(page.getByRole("heading", { name: "Your rules reference" })).toBeVisible();
   const last = distinct[6];
   await rows.filter({ has: page.getByRole("link", { name: last.title, exact: true }) })
     .getByRole("link", { name: last.title, exact: true }).click();
