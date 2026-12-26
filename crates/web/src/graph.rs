@@ -63,6 +63,12 @@ const MAX_NODES: usize = 200;
 const MAX_DEPENDENT_NODES: usize = 5_000;
 
 impl Relations {
+    /// Every entry with an edge.
+    #[cfg(test)]
+    pub fn ids(&self) -> impl Iterator<Item = &EntryId> {
+        self.outgoing.keys().chain(self.incoming.keys())
+    }
+
     pub fn new(index: RelationIndex) -> Self {
         let mut outgoing: HashMap<EntryId, Edges> = HashMap::new();
         let mut incoming: HashMap<EntryId, Edges> = HashMap::new();

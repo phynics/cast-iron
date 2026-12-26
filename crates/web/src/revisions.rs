@@ -9,6 +9,7 @@
 use crate::graph::Relations;
 use cast_iron_schema::{Citation, EntryId, Expansion, RelationLabel, RuleEntry, TypedFields};
 use cast_iron_search::HitSummary;
+use std::cell::OnceCell;
 use std::collections::{BTreeMap, BTreeSet};
 use std::rc::Rc;
 
@@ -229,18 +230,23 @@ impl RevisionView {
 pub struct EffectiveRevisions {
     view: RevisionView,
     rows: RevisionRows,
-    graph: Rc<Relations>,
+    /// What the graph is made of. Counts and searches do not need it, so the first page that walks
+    /// it builds it.
+    relations: Rc<Relations>,
+    visible: Rc<BTreeSet<String>>,
+    graph: OnceCell<Rc<Relations>>,
 }
 
 impl EffectiveRevisions {
+    /// `visible` holds the ids of the entries whose books are active.
     pub fn build(
-        relations: &Relations,
+        relations: Rc<Relations>,
         is_active: impl Fn(&EntryId) -> bool,
         source_of: impl Fn(&EntryId) -> Option<String>,
         merge_target_of: impl Fn(&EntryId) -> Option<EntryId>,
-        visible: impl Fn(&EntryId) -> bool,
+        visible: Rc<BTreeSet<String>>,
     ) -> Self {
-        let mut view = RevisionView::build(relations, is_active, source_of);
+        let mut view = RevisionView::build(&relations, is_active, source_of);
         let targets: Vec<(EntryId, EntryId)> = view
             .merged_revisions()
             .filter_map(|active| {
@@ -250,9 +256,14 @@ impl EffectiveRevisions {
         for (base, target) in targets {
             view.set_merge_target(&base, target);
         }
-        let rows = view.rows(&visible);
-        let graph = Rc::new(view.effective_graph(relations, &visible));
-        Self { view, rows, graph }
+        let rows = view.rows(|id| visible.contains(id.as_str()));
+        Self {
+            view,
+            rows,
+            relations,
+            visible,
+            graph: OnceCell::new(),
+        }
     }
 
     pub fn view(&self) -> &RevisionView {
@@ -264,7 +275,10 @@ impl EffectiveRevisions {
     }
 
     pub fn graph(&self) -> Rc<Relations> {
-        Rc::clone(&self.graph)
+        Rc::clone(self.graph.get_or_init(|| {
+            let visible = |id: &EntryId| self.visible.contains(id.as_str());
+            Rc::new(self.view.effective_graph(&self.relations, visible))
+        }))
     }
 
     /// True for a row that an active revision keeps out of lists and counts.
@@ -299,7 +313,10 @@ impl RevisionRows {
     /// The ids this selection keeps out of lists, in id order. A category count subtracts the
     /// entries of its own kind, so a revision never inflates the number on Home.
     pub fn hidden_ids(&self) -> impl Iterator<Item = &EntryId> {
-        self.hidden_revisions.iter().chain(self.hidden_bases.iter())
+        // A revision that is itself revised is in both sets, and is one row.
+        let bases = self.hidden_bases.iter();
+        (self.hidden_revisions.iter())
+            .chain(bases.filter(|id| !self.hidden_revisions.contains(*id)))
     }
 
     /// The book id a row should name when a revised text is in force.
@@ -642,6 +659,15 @@ mod tests {
         assert_eq!(hits[0].source, "the-elephant");
     }
 
+    /// The state while the book of every entry in `relations` is on.
+    fn all_active(relations: Relations) -> EffectiveRevisions {
+        let visible = Rc::new(cast_iron_sort::set_of(
+            relations.ids().map(EntryId::to_string),
+        ));
+        let book = |_: &EntryId| Some("book".into());
+        EffectiveRevisions::build(Rc::new(relations), |_| true, book, |_| None, visible)
+    }
+
     fn graph(edges: &[(&str, RelationKind, &str, Option<&str>)]) -> Relations {
         Relations::new(RelationIndex {
             counts: BTreeMap::new(),
@@ -667,8 +693,7 @@ mod tests {
             ("c/revision", RelationKind::Revision, "c/base", None),
             ("c/dependent", RelationKind::Prerequisite, "c/base", None),
         ]);
-        let state =
-            EffectiveRevisions::build(&all, |_| true, |_| Some("book".into()), |_| None, |_| true);
+        let state = all_active(all);
         let effective = state.graph();
         assert_eq!(
             effective.targets_of(&id("c/base"), RelationKind::Prerequisite),
@@ -697,8 +722,7 @@ mod tests {
             ("c/revision-a", RelationKind::Revision, "c/base", None),
             ("c/revision-b", RelationKind::Revision, "c/base", None),
         ]);
-        let state =
-            EffectiveRevisions::build(&all, |_| true, |_| Some("book".into()), |_| None, |_| true);
+        let state = all_active(all);
         assert!(state.view().is_collision(&id("c/base")));
         assert!(state.view().in_force(&id("c/base")).is_none());
         let effective = state.graph();
@@ -773,13 +797,7 @@ mod tests {
                 "ref/feat/power-attack",
             ),
         ]);
-        let state = EffectiveRevisions::build(
-            &graph,
-            |_| true,
-            |_| Some("book".into()),
-            |_| None,
-            |_| true,
-        );
+        let state = all_active(graph);
         assert!(state.hides("ref/feat/dodge/eitr"));
         assert!(!state.hides("ref/feat/dodge"));
         assert!(state.hides("ref/feat/power-attack"));

@@ -26,6 +26,15 @@ impl EligibleMask {
         self.allowed.get(ord).copied().unwrap_or(false)
     }
 
+    /// The documents that this mask or `other` allows.
+    pub fn or(&self, other: &Self) -> Self {
+        Self::from_flags(
+            (0..self.len().max(other.len()))
+                .map(|ord| self.allows(ord) || other.allows(ord))
+                .collect(),
+        )
+    }
+
     /// The number of allowed documents.
     pub fn allowed_count(&self) -> usize {
         self.count
@@ -55,6 +64,22 @@ impl SearchIndex {
                 .map(|ord| accept(self.view(ord)))
                 .collect(),
         )
+    }
+
+    /// Sorts every document into one of `N` groups, with one call of `group` for each. Mask `i`
+    /// allows the documents of group `i`; a document of group `N` or higher is in no mask.
+    pub fn group_masks<const N: usize>(
+        &self,
+        group: impl Fn(DocView<'_>) -> usize,
+    ) -> [EligibleMask; N] {
+        let docs = self.meta.docs.len();
+        let mut flags: [Vec<bool>; N] = std::array::from_fn(|_| vec![false; docs]);
+        for ord in 0..docs {
+            if let Some(flags) = flags.get_mut(group(self.view(ord))) {
+                flags[ord] = true;
+            }
+        }
+        flags.map(EligibleMask::from_flags)
     }
 
     /// The mask for ids only. Equal to [`SearchIndex::eligible_mask`] over `eligible(doc.id)`.
