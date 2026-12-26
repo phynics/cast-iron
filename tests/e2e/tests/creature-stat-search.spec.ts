@@ -139,7 +139,17 @@ for (const width of [390, 1280]) {
     await query.fill("trample ac hp");
     // A disclosure belongs to one set. It must not turn a third field into another link.
     await expect(row(rider).locator(".stat-matches a")).toHaveCount(2);
-    await expect(row(rider).locator(".stat-matches details")).toHaveCount(2);
+    const sets = row(rider).locator(".stat-matches details");
+    await expect(sets).toHaveCount(2);
+    // A query replacement discards the rider's expansion even if the same
+    // words return later in this history entry.
+    await sets.first().locator("summary").click();
+    await expect(sets.first()).toHaveJSProperty("open", true);
+    await query.fill("trample");
+    await expect(sets).toHaveCount(0);
+    await query.fill("trample ac hp");
+    await expect(sets).toHaveCount(2);
+    await expect(sets.first()).toHaveJSProperty("open", false);
     const extra = row(kaminari).locator("details");
     await expect(row(kaminari).locator(".stat-excerpt:visible")).toHaveCount(2);
     const more = extra.locator("summary");
@@ -151,7 +161,6 @@ for (const width of [390, 1280]) {
     await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
 
     // Back restores both the entry and the particular set whose fields were open.
-    const sets = row(rider).locator(".stat-matches details");
     await sets.last().locator("summary").click();
     await expect(sets.last()).toHaveJSProperty("open", true);
     await row(kaminari).locator(":scope > a").click();

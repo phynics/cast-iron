@@ -111,14 +111,21 @@ impl Scope {
                 FILTER_BY_NAME
             };
             name_field(label.to_string(), name.into(), |route, name| {
-                matches!(
-                    route,
-                    Route::BrowseKind {
-                        kind: EntryKind::Creature,
-                        ..
-                    }
-                )
-                .then(|| route.with_group(None).with_name(name))
+                let Route::BrowseKind {
+                    kind: EntryKind::Creature,
+                    stat_blocks,
+                    name: previous,
+                    ..
+                } = &route
+                else {
+                    return None;
+                };
+                // Typing reuses the history entry. Removing old results does not
+                // send closing toggles for their expanded fields.
+                if *stat_blocks && *previous != name {
+                    crate::route::forget_disclosures_under("stat-fields");
+                }
+                Some(route.with_group(None).with_name(name))
             })
         };
         view! {
@@ -195,7 +202,7 @@ impl Matches {
                     .heading
                     .as_ref()
                     .map_or("", |(_, anchor)| anchor.as_str());
-                let key = format!("stat-fields:{id}:{anchor}");
+                let key = format!("{id}:{anchor}");
                 lines.push(
                     view! {
                         <details data-keep=key><summary>{label}</summary>{rest}</details>
@@ -204,6 +211,6 @@ impl Matches {
                 );
             }
         }
-        view! { <div class="stat-matches">{lines}</div> }.into_any()
+        view! { <div class="stat-matches" data-keep="stat-fields">{lines}</div> }.into_any()
     }
 }
