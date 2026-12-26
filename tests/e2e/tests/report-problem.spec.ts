@@ -33,7 +33,7 @@ test("Other pages open the app form with the route and versions", async ({ page 
   const manifest = distManifest();
   const shell = `${distRelease()} (${distShellVersion()})`;
 
-  for (const route of ["#/settings", "#/"]) {
+  for (const route of ["#/settings", "#/settings/about", "#/"]) {
     await page.goto(route);
     const footer = page.locator("footer.app-footer");
     const link = footer.getByRole("link", {

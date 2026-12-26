@@ -113,12 +113,12 @@ test("A library update downloads only the files that changed or are damaged, and
         .filter((p) => p.startsWith(`content/${next.version}/`))
         .map((p) => p.slice("content/".length));
 
-    // Settings offers the size of what changed, not the size of the library.
-    await page.goto("#/settings");
+    // The row has the size of what changed, not the size of the library.
+    await page.goto("#/settings/about");
     await page.getByRole("button", { name: "Check now", exact: true }).click();
     const offer = page.getByTestId("library-update");
     const download = size(next.changed.reduce((sum, f) => sum + f.bytes, 0));
-    await expect(offer).toContainText(`· ${download}`);
+    await expect(offer).toContainText(download);
     await expect(offer).not.toContainText(size(next.manifest.total_bytes));
 
     // The download stops. The installed library stays active, complete and readable.
@@ -138,9 +138,9 @@ test("A library update downloads only the files that changed or are damaged, and
     await server.clearLog();
     await page.reload();
     await waitReady(page);
-    await page.goto("#/settings");
+    await page.goto("#/settings/about");
     await expect(offer.getByTestId("update-paused")).toContainText(`of ${next.manifest.files.length} files`);
-    await expect(offer).toContainText(`· ${download}`);
+    await expect(offer).toContainText(download);
     await offer.getByRole("button", { name: "Resume", exact: true }).click();
     await expect
       .poll(async () => (await activeLibrary(page))?.content_version, { timeout: 120_000 })

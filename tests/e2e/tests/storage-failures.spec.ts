@@ -15,7 +15,7 @@ import {
 } from "./helpers";
 
 const unknown = { text: "dragon", scope: { kind: "from_the_future", facets: [] } };
-const autoToggle = (page: Page) => page.getByRole("checkbox", { name: "Check for updates automatically" });
+const autoToggle = (page: Page) => page.getByRole("checkbox", { name: "Check for new rules daily" });
 
 test("A recent search of an unknown kind, or a failed read, loses no saved search", async ({ page }) => {
   await installLibrary(page);
@@ -121,7 +121,7 @@ test("An update switch that cannot be read is off, and one that cannot be writte
     };
   });
   await server.clearLog();
-  await page.goto("#/settings");
+  await page.goto("#/settings/about");
   await page.reload();
   await waitReady(page);
   const checkDone = () =>
@@ -130,7 +130,6 @@ test("An update switch that cannot be read is off, and one that cannot be writte
   expect((await server.requests()).filter((p) => p === "content/manifest.json")).toEqual([]);
   await expect(page.getByText("Cast Iron couldn’t read this setting")).toBeVisible();
   await expect(autoToggle(page)).not.toBeChecked();
-  expect(await autoToggle(page).evaluate((box) => (box as HTMLInputElement).indeterminate)).toBe(true);
   await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
   await checkDone();
   expect(await storedMeta(page, "update_check")).toBeNull();

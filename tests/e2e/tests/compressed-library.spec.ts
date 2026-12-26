@@ -79,7 +79,7 @@ test("A corrupted gzip file stops the update and the old library stays active", 
   const bad = shardPath();
   await server.overlay(lib.dir);
   await server.hook(`content/${bad}`, "corrupt");
-  await page.goto("#/settings");
+  await page.goto("#/settings/about");
   await page.getByRole("button", { name: "Check now", exact: true }).click();
   await page.getByRole("button", { name: "Download library update" }).click();
   await expect(page.getByRole("alert").filter({ hasText: "Part of the library is damaged." })).toBeVisible({ timeout: 120_000 });
@@ -140,6 +140,6 @@ test("A browser without DecompressionStream reads a gzip library through the Rus
   await expect(page.getByRole("navigation", { name: "Primary" })).toBeVisible();
 
   await expectEntryAndSearch(page);
-  await page.goto("#/settings");
-  await expect(page.getByTestId("library-version")).toHaveText(corpusLabel(lib.manifest));
+  await page.goto("#/settings/about");
+  await expect(page.getByTestId("library-version")).toHaveAttribute("data-build", lib.manifest.content_version);
 });
