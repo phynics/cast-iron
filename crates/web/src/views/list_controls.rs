@@ -61,7 +61,16 @@ fn chosen_in(facets: &Facets, field: &str) -> Vec<String> {
         .collect()
 }
 
-impl Controls {
+/// The row data shared by routed lists and menus in a tool sheet.
+#[derive(Clone, Copy)]
+pub(super) struct MenuFields {
+    pub facets: LoadedFacets,
+    pub named: Memo<Vec<bool>>,
+    pub applied: Memo<Facets>,
+    pub noun: (&'static str, &'static str),
+}
+
+impl MenuFields {
     fn read<T>(&self, read: impl FnOnce(&RowFacets) -> T) -> Option<T> {
         self.facets.with(|loaded| match loaded {
             Some(Ok(facets)) => Some(read(facets)),
@@ -113,6 +122,17 @@ impl Controls {
         self.named
             .with(|named| self.read(|facets| facets.rows(choices, named).len()))
             .unwrap_or(0)
+    }
+}
+
+impl Controls {
+    fn fields(&self) -> MenuFields {
+        MenuFields {
+            facets: self.facets,
+            named: self.named,
+            applied: self.applied,
+            noun: self.noun,
+        }
     }
 
     fn push(&self, choices: Facets, sort: ListSort) {
@@ -205,12 +225,12 @@ pub(crate) fn field_strip(
         Memo::new(move |_| applied.with(|applied| chosen_in(applied, spec.field)))
     };
     let counts = {
-        let controls = controls.clone();
+        let controls = controls.fields();
         let applied = controls.applied;
         Memo::new(move |_| applied.with(|applied| controls.counts(spec.field, applied)))
     };
     let all = {
-        let controls = controls.clone();
+        let controls = controls.fields();
         Signal::derive(move || {
             let others = controls.applied.with(|a| with_choices(a, spec.field, &[]));
             // The name alone needs no index, so the first number is there with the page.
@@ -235,6 +255,7 @@ pub(crate) fn field_strip(
         let controls = controls.clone();
         move || {
             let held: Vec<(String, usize)> = controls
+                .fields()
                 .read(|facets| {
                     let values = facets.values(spec.field).iter();
                     values
@@ -314,7 +335,7 @@ pub(crate) fn several(controls: &Controls, spec: MenuSpec) -> AnyView {
     let applied = controls.applied;
     let on = Signal::derive(move || applied.with(|a| chosen_in(a, spec.field).len() > 1));
     let button = {
-        let controls = controls.clone();
+        let controls = controls.fields();
         move || {
             (loaded.with(Option::is_none) || controls.holds(spec.field))
                 .then(|| menu_button(spec, state, text, on))
@@ -328,11 +349,29 @@ pub(crate) fn several(controls: &Controls, spec: MenuSpec) -> AnyView {
 /// One menu of the filter row: its button, and the panel that goes under the row. The counts
 /// follow the name and the other menus, so each one is what a tick adds.
 pub(crate) fn menu(controls: &Controls, spec: MenuSpec, state: MenuState) -> (AnyView, AnyView) {
+    let on_change = {
+        let controls = controls.clone();
+        Callback::new(move |next: Vec<String>| controls.choose(spec.field, &next))
+    };
+    let all_href = {
+        let controls = controls.clone();
+        Signal::derive(move || controls.href(spec.field, &[]))
+    };
+    choice_menu(controls.fields(), spec, state, on_change, Some(all_href))
+}
+
+/// In a sheet, both ticking a choice and clearing the field edit the sheet in place.
+pub(super) fn choice_menu(
+    controls: MenuFields,
+    spec: MenuSpec,
+    state: MenuState,
+    on_change: Callback<Vec<String>>,
+    all_href: Option<Signal<String>>,
+) -> (AnyView, AnyView) {
     let applied = controls.applied;
     let facets = controls.facets;
     let chosen = Signal::derive(move || applied.with(|applied| chosen_in(applied, spec.field)));
     let text = {
-        let controls = controls.clone();
         Signal::derive(move || {
             if facets.with(Option::is_none) {
                 return None;
@@ -357,18 +396,10 @@ pub(crate) fn menu(controls: &Controls, spec: MenuSpec, state: MenuState) -> (An
         })
     };
     let narrowed = Signal::derive(move || chosen.with(|chosen| !chosen.is_empty()));
-    let counts = {
-        let controls = controls.clone();
-        Memo::new(move |_| applied.with(|applied| controls.counts(spec.field, applied)))
-    };
-    let on_change = {
-        let controls = controls.clone();
-        Callback::new(move |next: Vec<String>| controls.choose(spec.field, &next))
-    };
+    let counts = Memo::new(move |_| applied.with(|applied| controls.counts(spec.field, applied)));
     let noun = controls.noun;
     // Built once, when the index has answered: a tick or a key changes only what the rows show.
     let panel = {
-        let controls = controls.clone();
         move || {
             if !controls.holds(spec.field) && chosen.with_untracked(Vec::is_empty) {
                 return None;
@@ -394,10 +425,6 @@ pub(crate) fn menu(controls: &Controls, spec: MenuSpec, state: MenuState) -> (An
                     Some(held.map_or(0, |(_, count)| *count))
                 })
             });
-            let all_href = Signal::derive({
-                let controls = controls.clone();
-                move || controls.href(spec.field, &[])
-            });
             Some(
                 view! {
                     <MultiFilterMenuPanel spec state options chosen all_href
@@ -409,7 +436,6 @@ pub(crate) fn menu(controls: &Controls, spec: MenuSpec, state: MenuState) -> (An
     };
     // A library without the field has no menu, and neither has one whose index failed to load.
     let button = {
-        let controls = controls.clone();
         move || {
             (facets.with(Option::is_none) || controls.holds(spec.field))
                 .then(|| menu_button(spec, state, text, narrowed))
@@ -633,14 +659,16 @@ fn named_filters(
             })
             .collect();
         let available = |spec: &MenuSpec| {
-            controls.holds(spec.field)
+            controls.fields().holds(spec.field)
                 || controls
                     .applied
                     .with_untracked(|a| a.iter().any(|(f, _)| f == spec.field))
         };
         direct.retain(available);
         filters.menus.retain(available);
-        filters.order = filters.order.filter(|(field, _)| controls.holds(field));
+        filters.order = filters
+            .order
+            .filter(|(field, _)| controls.fields().holds(field));
         let fields = Shared::new(Fields {
             controls: controls.clone(),
             filters,
@@ -731,6 +759,7 @@ impl Fields {
             0 => "Any".into(),
             1 | 2 => self
                 .controls
+                .fields()
                 .options(spec.field, &chosen)
                 .into_iter()
                 .filter(|(v, _)| chosen.iter().any(|c| c.eq_ignore_ascii_case(v)))
@@ -752,7 +781,7 @@ impl Fields {
                 Some(spec) if spec.field == "cr" => cr_body(controls, draft),
                 Some(spec) => {
                     let chosen = draft.choices.with_untracked(|c| chosen_in(c, spec.field));
-                    let mut options = controls.options(spec.field, &chosen);
+                    let mut options = controls.fields().options(spec.field, &chosen);
                     // Keep the initial ticks first without moving a row under the finger.
                     cast_iron_sort::sort_by_key(&mut options, |(v, _)| {
                         !chosen.iter().any(|c| c.eq_ignore_ascii_case(v))
@@ -814,7 +843,7 @@ fn actions(
     clear: Callback<Opener>,
 ) -> Vec<AnyView> {
     let count = {
-        let controls = controls.clone();
+        let controls = controls.fields();
         Signal::derive(move || {
             let n = draft.choices.with(|choices| controls.rows(choices));
             format!(
@@ -863,7 +892,7 @@ pub(crate) fn on_page_entry(then: impl FnOnce() + 'static, tries: u32) {
 fn cr_body(controls: &Controls, draft: Draft) -> AnyView {
     let chosen = Signal::derive(move || draft.choices.with(|choices| chosen_in(choices, "cr")));
     let counts = {
-        let controls = controls.clone();
+        let controls = controls.fields();
         Signal::derive(move || draft.choices.with(|choices| controls.counts("cr", choices)))
     };
     cr_grid(chosen, counts, set_field(draft, "cr"), controls.noun)
@@ -932,7 +961,7 @@ fn filter_body(
         let chosen = draft
             .choices
             .with_untracked(|choices| chosen_in(choices, spec.field));
-        let options = untrack(|| controls.options(spec.field, &chosen));
+        let options = untrack(|| controls.fields().options(spec.field, &chosen));
         if options.is_empty() {
             continue;
         }
@@ -966,7 +995,7 @@ fn filter_body(
         body.push(chip_group(spec.group, chips));
     }
     if let Some((field, orders)) = filters.order
-        && untrack(|| controls.holds(field))
+        && untrack(|| controls.fields().holds(field))
     {
         let chips = std::iter::once(ListSort::Name)
             .chain(orders)
@@ -1053,7 +1082,7 @@ fn values_body(
     let chosen =
         Signal::derive(move || draft.choices.with(|choices| chosen_in(choices, spec.field)));
     let counts = {
-        let controls = controls.clone();
+        let controls = controls.fields();
         Memo::new(move |_| {
             draft
                 .choices

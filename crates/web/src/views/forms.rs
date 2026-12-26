@@ -95,7 +95,7 @@ fn scope(spell: Spell) -> AnyView {
     .into_any()
 }
 
-const ABILITY: MenuSpec = MenuSpec {
+pub(super) const ABILITY: MenuSpec = MenuSpec {
     field: "ability",
     group: "Ability",
     all_label: "All abilities",

@@ -103,7 +103,7 @@ impl Edit {
         let choices = self.choices;
         let chosen = derive(move || choices.with(|a| chosen_in(a, CR)));
         let noun = controls.noun;
-        let controls = controls.clone();
+        let controls = controls.fields();
         let counts = derive(move || choices.with(|a| controls.counts(CR, a)));
         let set = on(move |values: Vec<String>| {
             let other = without(&choices.get_untracked(), CR);
@@ -147,6 +147,7 @@ impl Edit {
 
     fn options(self, controls: &Controls, field: &'static str) -> AnyView {
         let choices = self.choices;
+        let controls = controls.fields();
         let types = field == TYPE;
         let opts = if types {
             untrack(|| controls.options(TYPE, &chosen_in(&choices.get_untracked(), TYPE)))
@@ -156,7 +157,6 @@ impl Edit {
                 .map(|v| (v.to_string(), facet_label(TERRAIN, v)))
                 .collect()
         };
-        let controls = controls.clone();
         let counts = memo(move || {
             choices.with(|a| {
                 if types {
@@ -254,6 +254,7 @@ impl Edit {
 fn extra(controls: &Controls, choices: &Facets, key: &str) -> usize {
     let exact = with_choices(choices, "include", &[]);
     let more = with_choices(&exact, "include", &[key.into()]);
+    let controls = controls.fields();
     controls.rows(&more).saturating_sub(controls.rows(&exact))
 }
 
@@ -549,16 +550,17 @@ pub(in crate::views) fn empty(
     book: Option<&str>,
     scope: crate::views::stat_search::Scope,
 ) -> AnyView {
+    let fields = controls.fields();
     let mut ways = Vec::new();
     let mut offer = |label: &str, choices: Facets, query: &str| {
         let n = if query.is_empty() && !name.is_empty() {
-            controls.named.with(|rows| {
-                controls
+            fields.named.with(|rows| {
+                fields
                     .read(|f| f.rows(&choices, &vec![true; rows.len()]).len())
                     .unwrap_or(0)
             })
         } else {
-            controls.rows(&choices)
+            fields.rows(&choices)
         };
         if n > 0 {
             let href = (controls.route_with)(choices, query.into(), controls.sort.get()).href();
