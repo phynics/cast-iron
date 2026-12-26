@@ -1,8 +1,8 @@
 ---
 title: "The library is shipped, verified and stored as gzip files (schema 8)"
 date: 2026-11-27
-status: current
-superseded_by: []
+status: partly-superseded
+superseded_by: ["2026-12-26-libdeflate"]
 issues: [744, 746, 747]
 prs: [748]
 area: install-offline

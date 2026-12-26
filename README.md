@@ -60,6 +60,7 @@ Cast Iron is written in Rust and compiled to WebAssembly with Leptos. It is a pr
 Prerequisites:
 
 - [rustup](https://rustup.rs/). `rust-toolchain.toml` pins the toolchain.
+- A C compiler such as GCC or Clang for the content compiler. Cargo builds the bundled copy of libdeflate.
 - Trunk, which builds the WebAssembly app: `cargo install trunk --locked`.
 - Node.js, only to run the browser acceptance tests.
 - Python 3.11 or newer for source selection, publication checks, and mapping tests in `cargo xtask check`.

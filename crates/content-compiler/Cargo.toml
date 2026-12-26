@@ -18,10 +18,13 @@ cast-iron-sort.workspace = true
 cast-iron-corpus.workspace = true
 cast-iron-schema = { workspace = true, features = ["printed-fields"] }
 cast-iron-search.workspace = true
-flate2.workspace = true
+libdeflater.workspace = true
 serde.workspace = true
 serde_json = { workspace = true, features = ["preserve_order"] }
 sha2.workspace = true
+
+[dev-dependencies]
+flate2.workspace = true
 
 [lints]
 workspace = true

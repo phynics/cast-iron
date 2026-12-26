@@ -1,38 +1,30 @@
-//! Compresses the library files (docs/decisions/2026-11-27-precompressed-library.md, section 2).
+//! Compresses the library files (docs/decisions/2026-12-26-libdeflate.md).
 //!
-//! Every file except `manifest.json` is stored as one gzip member. The bytes must depend only on
-//! the input (AGENTS.md rule 5): level 6, one member, and a header with mtime 0, no file name, no
-//! comment, no extra field, and operating system 255 (unknown). `Cargo.lock` pins `flate2` and
-//! `miniz_oxide`, so a change to either can change the bytes and so the content version; the
-//! golden test below fails when that happens, and the lock update then says so in its pull request.
+//! Cargo.lock pins both libdeflater and the bundled C implementation in libdeflate-sys.
+//! A change in their output changes stored hashes and forces a new library download.
 
-use flate2::{Compression, GzBuilder, write::GzEncoder};
+use libdeflater::{CompressionLvl, Compressor};
 use std::collections::BTreeMap;
-use std::io::Write;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicUsize, Ordering};
-
-/// The compression level of the library: 0.9% larger than level 9 and up to twice as fast.
-const LEVEL: u32 = 6;
-
-/// The header's operating-system byte: unknown, so a build on any host gives the same bytes.
-const OS_UNKNOWN: u8 = 255;
 
 /// The suffix of a stored library file.
 pub const SUFFIX: &str = ".gz";
 
 /// Compresses `bytes` into one gzip member with the fixed header.
 pub fn gzip(bytes: &[u8]) -> Result<Vec<u8>, String> {
-    let mut encoder: GzEncoder<Vec<u8>> = GzBuilder::new()
-        .mtime(0)
-        .operating_system(OS_UNKNOWN)
-        .write(Vec::new(), Compression::new(LEVEL));
-    encoder
-        .write_all(bytes)
+    let mut compressor = Compressor::new(CompressionLvl::new(12).expect("valid libdeflate level"));
+    let mut stored = vec![0; compressor.gzip_compress_bound(bytes.len())];
+    let len = compressor
+        .gzip_compress(bytes, &mut stored)
         .map_err(|e| format!("cannot compress: {e}"))?;
-    encoder
-        .finish()
-        .map_err(|e| format!("cannot compress: {e}"))
+    stored.truncate(len);
+    // Keep only the compressed size while the other files finish.
+    stored.shrink_to_fit();
+    // libdeflate writes no optional fields, mtime 0 and OS 255. Clear its level hint
+    // (XFL = 2) to preserve our fixed header. The trailer covers only decoded data.
+    stored[8] = 0;
+    Ok(stored)
 }
 
 /// Compresses every file on worker threads and returns the result by its stored name: the name of
@@ -116,10 +108,10 @@ mod tests {
         assert_eq!(decoded, input);
     }
 
-    /// The golden hash: a change of `flate2` or `miniz_oxide` that changes the bytes fails here,
+    /// The golden hash: a change of `libdeflater` or `libdeflate-sys` that changes the bytes fails here,
     /// and so changes the content version of every library. Update the value in the pull request
     /// that updates `Cargo.lock`, and say so there.
-    const GOLDEN_SHA256: &str = "08ed627f7535babb46624608f46619d85f46c0736614e8512cc333c25672aacc";
+    const GOLDEN_SHA256: &str = "15f6495f76b624065c4458ec2420aa2145b0dfc06060fb17b4f57dbbf2412115";
 
     #[test]
     fn the_output_for_a_fixed_input_is_the_committed_bytes() {
