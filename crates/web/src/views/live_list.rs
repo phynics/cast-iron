@@ -657,12 +657,13 @@ fn page(
                     _ => None,
                 })
             {
-                return view! { <p class="error" role="alert">{text}</p> }.into_any();
+                return super::util::unreadable(text);
             }
             if let Some(text) = stats.and_then(|s| s.error()) {
-                return view! {
-                    <p class="error" role="alert">{text}" Switch to Name and back to Stat block to retry."</p>
-                }.into_any();
+                return super::util::library_error(
+                    "The stat blocks can't be read. Switch to Name and back to Stat block to retry.",
+                    text,
+                );
             }
             let (applied, name, group, sort) = state.get();
             let Some(rows) = shown.get() else {

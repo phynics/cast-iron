@@ -16,12 +16,12 @@ use crate::library::{Library, LibraryError};
 use crate::page_index::{Row, worth_an_index};
 use crate::route::{self, Route, Stop, late_part};
 use crate::store::ChapterStop;
-use crate::views::book::BOOK_UNREADABLE_LINE;
+use crate::views::book::unreadable_book;
 use crate::views::option_list::covered_to;
 use crate::views::page_index::{Page, PageIndex};
 use crate::views::rich::{InChapter, chapter_text};
 use crate::views::sources::page_text;
-use crate::views::util::{Shared, recovery_details, section_label};
+use crate::views::util::{Shared, section_label};
 use cast_iron_schema::books::Hide;
 use cast_iron_schema::{Block, BookNode, EntryId};
 use leptos::prelude::*;
@@ -430,11 +430,7 @@ pub(super) fn chapter_body(
             {index}
             <div id=TEXT_ID class="chapter-text">
                 {kinds}
-                {move || failed.get().map(|error| view! {
-                    <p class="error" role="alert">{BOOK_UNREADABLE_LINE}</p>
-                    <p><a href=Route::Settings.href()>"Open Settings"</a></p>
-                    {recovery_details(error)}
-                })}
+                {move || failed.get().map(unreadable_book)}
                 {super::link_preview::prose(sections, false)}
             </div>
         </div>

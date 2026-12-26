@@ -1308,7 +1308,7 @@ test("The creature menus take several values, count under each other, and Back s
   const typeButton = creatureTypeButton(page);
   const crButton = creatureCrButton(page);
   await expectOnStrip(page, "All");
-  await expect(crButton).toHaveAccessibleName("CR: All CRs");
+  await expect(crButton).toHaveAccessibleName("CR: Any");
   await expect(listCount(page)).toHaveText(`${count(creatureCount)} creatures`);
   // The remaining menus are together in the page.
   await main.getByRole("button", { name: "More filters" }).click();
@@ -1344,7 +1344,7 @@ test("The creature menus take several values, count under each other, and Back s
 
   // Back undoes one choice at a time, and Forward replays them.
   await page.goBack();
-  await expect(crButton).toHaveAccessibleName("CR: All CRs");
+  await expect(crButton).toHaveAccessibleName("CR: Any");
   await expect(listCount(page)).toHaveText(narrowed(dragons.length));
   await page.goBack();
   await expect.poll(() => hashOf(page)).toBe("#/browse/kind/creature");

@@ -154,17 +154,8 @@ pub fn RuleListView(list: RuleListPage) -> impl IntoView {
                     <p class="muted list-count" role="status" aria-live="polite">"Loading…"</p>
                 }
                 .into_any(),
-                Some(Ok(None)) => view! {
-                    <p class="notice">
-                        "This library does not have this list. "
-                        "Open Settings and check for a library update."
-                    </p>
-                    <p><a href=Route::Settings.href()>"Open Settings"</a></p>
-                }
-                .into_any(),
-                Some(Err(error)) => {
-                    view! { <p class="error" role="alert">{error.to_string()}</p> }.into_any()
-                }
+                Some(Ok(None)) => super::util::old_library("This library does not have this list."),
+                Some(Err(error)) => super::util::unreadable(error.to_string()),
             };
             view! { <div class="wide list-page"><h1 tabindex="-1">{list.title()}</h1>{said}</div> }
                 .into_any()

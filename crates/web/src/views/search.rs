@@ -734,7 +734,10 @@ enum Phase {
         correction: Option<String>,
     },
     /// The address limits the search to the references of an entry, and there are none to list.
-    NoLimit(String),
+    NoLimit {
+        message: String,
+        no_index: bool,
+    },
     Failed(String),
 }
 
@@ -1097,8 +1100,11 @@ pub fn Search() -> impl IntoView {
                                 inactive.set(0);
                                 counts.set(Some(FilterCounts::default()));
                                 phase.set(match none {
-                                    NoLimit::Failed(message) => Phase::Failed(message.to_string()),
-                                    none => Phase::NoLimit(none.message(way)),
+                                    NoLimit::Failed(error) => Phase::Failed(error.to_string()),
+                                    none => Phase::NoLimit {
+                                        message: none.message(way),
+                                        no_index: matches!(none, NoLimit::NoIndex { .. }),
+                                    },
                                 });
                                 focus_late();
                                 return;
@@ -2010,17 +2016,14 @@ pub fn Search() -> impl IntoView {
     let results = move || match phase.get() {
         Phase::Idle => view! { <SearchStart /> }.into_any(),
         Phase::LoadingIndex => ().into_any(),
-        Phase::Failed(message) => view! {
-            <p class="error" role="alert">{message}</p>
-            <p><a href=Route::Settings.href()>"Open Settings"</a></p>
-        }
-        .into_any(),
-        Phase::NoLimit(message) => {
+        Phase::Failed(detail) => super::util::unreadable(detail),
+        Phase::NoLimit { message, no_index } => {
             let mut whole = state.get_untracked();
             whole.linked = None;
             view! {
                 <div class="search-none" data-testid="no-limit">
                     <p>{message}</p>
+                    {no_index.then(super::util::update_link)}
                     <p><a class="count-action" href=whole.route().href()>"Search without this limit"</a></p>
                 </div>
             }
@@ -2154,7 +2157,7 @@ pub fn Search() -> impl IntoView {
     // the line is for a screen reader alone.
     let count_text = Memo::new(move |_| match phase.get() {
         Phase::LoadingIndex => "Loading search index…".to_string(),
-        Phase::NoLimit(_) => "No results".to_string(),
+        Phase::NoLimit { .. } => "No results".to_string(),
         Phase::Done { groups, .. } => {
             let n = match shows_sections.get() {
                 true => section_total.get(),

@@ -76,10 +76,9 @@ pub enum LibraryError {
 impl fmt::Display for LibraryError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            LibraryError::Missing(path) => write!(
-                f,
-                "The library file {path} is missing from this device. Open Settings and reinstall the library."
-            ),
+            LibraryError::Missing(path) => {
+                write!(f, "The library file {path} is missing from this device.")
+            }
             LibraryError::Corrupt { path, message } => {
                 write!(f, "The library file {path} is damaged: {message}")
             }
@@ -92,6 +91,8 @@ impl fmt::Display for LibraryError {
     }
 }
 
+pub const UNREADABLE: &str = "Part of the library can't be read on this device.";
+
 impl LibraryError {
     /// What a reader sees: no id, path or file name. The technical text of `Display` goes under
     /// a `Details for a bug report` disclosure.
@@ -103,9 +104,7 @@ impl LibraryError {
             LibraryError::Missing(_)
             | LibraryError::Corrupt { .. }
             | LibraryError::Storage(_)
-            | LibraryError::BookSelection(_) => {
-                "Part of the library can't be read on this device. Open Settings and verify the library."
-            }
+            | LibraryError::BookSelection(_) => UNREADABLE,
         }
     }
 }
