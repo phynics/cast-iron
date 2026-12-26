@@ -429,7 +429,7 @@ test("A rule of a book that is off says so, and a text that cannot be read says 
   await expect(text(page, "Shaken").getByRole("alert")).toContainText("Part of the library can't be read on this device.");
   await expect(text(page, "Shaken").getByRole("link", { name: "Open the page" })).toBeVisible();
 
-  await page.goto("#/books/manage");
+  await page.goto("#/books/manage/rulebooks");
   const book = page.locator(".book-directory-item[data-book-id='core-rulebook']").getByRole("checkbox");
   await book.uncheck();
   await expect(book).not.toBeChecked();

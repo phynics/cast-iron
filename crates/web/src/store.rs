@@ -14,6 +14,7 @@
 use crate::backup::{self, Device, Plan, Undo};
 use crate::js;
 use crate::reading_place::Place;
+use crate::route::Route;
 use cast_iron_schema::{AliasIndex, EntryId, EntryKind, ReleaseNotes};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use std::cell::{Cell, RefCell};
@@ -198,6 +199,32 @@ pub struct ContinuePoint {
     /// has none, and a release that does not know it reads the record without it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub place: Option<Place>,
+    /// The section of the chapter page that they read, when it was not the entry's own page (#1184).
+    /// A release that does not know it opens the entry.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub chapter: Option<ChapterStop>,
+}
+
+/// A place on a chapter page.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ChapterStop {
+    pub chapter: String,
+    /// The anchor of the section.
+    pub anchor: String,
+}
+
+impl ContinuePoint {
+    /// The page that Continue reading opens.
+    pub fn route(&self) -> Route {
+        match &self.chapter {
+            Some(stop) => Route::BookChapter {
+                source: self.source.clone(),
+                chapter: stop.chapter.clone(),
+                anchor: Some(stop.anchor.clone()),
+            },
+            None => Route::entry_in_book(self.entry_id.clone(), self.source.clone()),
+        }
+    }
 }
 
 /// Newest first, with the source as a stable tie-break.
@@ -226,6 +253,7 @@ pub fn upsert_continue_point(
         entry_id,
         read_at,
         place,
+        chapter: None,
     });
     sort_continue_points(points);
 }
@@ -281,6 +309,7 @@ pub fn resolve_continue_points(
             entry_id,
             read_at: point.read_at,
             place: point.place.clone(),
+            chapter: point.chapter.clone(),
         });
     }
     sort_continue_points(&mut out);
@@ -871,6 +900,28 @@ pub async fn record_continue_point(
     edit_continue_points(
         version,
         Box::new(move |points| upsert_continue_point(points, &source, entry_id, read_at)),
+    )
+    .await
+}
+
+/// Records that the reader stopped at a section of a chapter page (#1184). `entry_id` is the entry
+/// that the section prints.
+pub async fn record_chapter_point(
+    source: &str,
+    entry_id: &EntryId,
+    stop: ChapterStop,
+    read_at: f64,
+    version: &str,
+) -> Result<ContinueWrite> {
+    let (source, entry_id) = (source.to_string(), entry_id.clone());
+    edit_continue_points(
+        version,
+        Box::new(move |points| {
+            upsert_continue_point(points, &source, entry_id, read_at);
+            if let Some(point) = points.iter_mut().find(|point| point.source == source) {
+                (point.place, point.chapter) = (None, Some(stop));
+            }
+        }),
     )
     .await
 }
@@ -1652,6 +1703,7 @@ mod tests {
             entry_id: id(entry),
             read_at: at,
             place: None,
+            chapter: None,
         }
     }
 

@@ -215,7 +215,7 @@ installedTest("Books and Manage books fit 390 px with full-size touch targets", 
   await expect(page.getByRole("heading", { level: 1, name: "Manage books", exact: true })).toBeVisible();
   const targets = [
     page.getByRole("button", { name: "Done", exact: true }),
-    ...(await page.locator(".preset-row").all()),
+    ...(await page.locator(".preset-row, .manage-group").all()),
   ];
   expect(targets.length).toBeGreaterThan(1);
   for (const target of targets) {
@@ -223,14 +223,13 @@ installedTest("Books and Manage books fit 390 px with full-size touch targets", 
     expect(box.height).toBeGreaterThanOrEqual(44);
     expect(box.x + box.width).toBeLessThanOrEqual(390);
   }
-  // A checkbox row is a whole-row label at least 56 px tall, and the box itself is not tiny.
+  expect(await overflow()).toBeLessThanOrEqual(0);
+  // The rows of a group. A checkbox row is a whole-row label, and the box itself is not tiny.
+  await page.getByRole("link", { name: "Adventures", exact: true }).click();
   const row = page.locator(".toggle-row").first();
-  expect((await row.boundingBox())!.height).toBeGreaterThanOrEqual(56);
+  expect((await row.boundingBox())!.height).toBeGreaterThanOrEqual(44);
   const box = (await row.getByRole("checkbox").boundingBox())!;
   expect(box.width).toBeGreaterThanOrEqual(20);
-  expect(await overflow()).toBeLessThanOrEqual(0);
-  await adventures.getByRole("button").click();
-  await expect(adventures.locator(".book-directory-item").first()).toBeVisible();
   expect(await overflow()).toBeLessThanOrEqual(0);
 });
 

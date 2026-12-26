@@ -2,6 +2,7 @@
 //! browser calls, so the rules are tested natively.
 
 use crate::reading_place::Place;
+use crate::route::Route;
 use crate::store::Recent;
 use crate::views::recent_searches::RecentSearch;
 use crate::views::source_variants::normalized_title;
@@ -37,8 +38,8 @@ pub struct ViewedRow {
     pub title: String,
     /// The muted line: the kind and book for a visit, the entry title for the Continue row.
     pub detail: String,
-    /// The book of the Continue row, which its link carries in its URL.
-    pub book: Option<String>,
+    /// The page that the Continue row opens: the entry in its book, or the section of a chapter page.
+    pub to: Option<Route>,
     /// Where the reader left the entry of the Continue row (#921).
     pub place: Option<Place>,
 }
@@ -392,7 +393,7 @@ mod tests {
             id: EntryId::parse(format!("ref/rule/viewed-{n}")).unwrap(),
             title: format!("Viewed {n}"),
             detail: "Rule · Core Rulebook".to_owned(),
-            book: None,
+            to: None,
             place: None,
         }
     }
@@ -402,7 +403,7 @@ mod tests {
             id: EntryId::parse("ref/rule/continue").unwrap(),
             title: "Continue Core Rulebook".to_owned(),
             detail: "Grapple".to_owned(),
-            book: Some("core-rulebook".to_owned()),
+            to: Some(Route::books()),
             place: None,
         }
     }
@@ -412,7 +413,7 @@ mod tests {
             id: EntryId::parse(id).unwrap(),
             title: title.to_owned(),
             detail: "Item · Core Rulebook".to_owned(),
-            book: None,
+            to: None,
             place: None,
         }
     }

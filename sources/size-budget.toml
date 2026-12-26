@@ -150,4 +150,7 @@ largest_file_bytes = 30970000
 # The start and Home load and count once (#1136), with the first screens that differ (#1187): one holder for a
 # value or the load that is running, used by each file of the library, and the counts and lists that are kept
 # for a choice of books. Added 9,647 bytes; measured 5,029,277 bytes.
-wasm_bytes = 5033000
+# Chapters as one text and Manage books by group (#1184): the text that arrives in parts, the place in it that
+# Back and Continue reading find, and the groups with their switches. Added 75,671 bytes to the 5,019,630 of
+# Settings above; with the start and Home that is about 5,104,948 bytes.
+wasm_bytes = 5109000

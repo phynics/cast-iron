@@ -53,6 +53,7 @@ use crate::picks::MAX_IN_LINK;
 use crate::quick_reference::Place as QuickPlace;
 use crate::reading_place::{self, Place};
 use crate::restore::{Control, Restore, Target, is_page_key};
+use crate::views::book_tier::Tier;
 use crate::views::option_list::settle_holds;
 use std::cell::{Cell, RefCell};
 
@@ -180,6 +181,8 @@ pub enum Route {
     /// Manage books: the presets and one checkbox per book. It is a route, so a reload and
     /// Back stay in it and Settings can link to it. The Books tab stays highlighted.
     BooksManage {
+        /// The group whose books are open (`#/books/manage/adventures`).
+        group: Option<Tier>,
         /// The text of the `Find a book` field, as typed (`?q=`). Empty is no search.
         find: String,
     },
@@ -305,6 +308,7 @@ impl Route {
     /// Manage books with no search.
     pub fn books_manage() -> Self {
         Route::BooksManage {
+            group: None,
             find: String::new(),
         }
     }
@@ -516,8 +520,14 @@ impl Route {
             ["books", "manage"] | ["books", "active"] => match shared_set(query) {
                 Some(code) if segments == ["books", "manage"] => Route::BooksSet(code),
                 _ => Route::BooksManage {
+                    group: None,
                     find: parse_text(query, "q"),
                 },
+            },
+            // An unknown group opens the groups.
+            ["books", "manage", group] => Route::BooksManage {
+                group: Tier::from_slug(group),
+                find: parse_text(query, "q"),
             },
             // There is one order. A link from when Books had sort options opens the list.
             ["books"] | ["browse", "books"] => match shared_set(query) {
@@ -763,7 +773,11 @@ impl Route {
             }
             Route::BrowseSource(id) => format!("#/browse/source/{}", percent_encode(id)),
             Route::Books { find } => with_text("#/books", "q", find),
-            Route::BooksManage { find } => with_text("#/books/manage", "q", find),
+            Route::BooksManage { group: None, find } => with_text("#/books/manage", "q", find),
+            Route::BooksManage {
+                group: Some(group),
+                find,
+            } => with_text(&format!("#/books/manage/{}", group.slug()), "q", find),
             Route::BooksSet(code) => format!("#/books/manage?set={}", percent_encode(code)),
             Route::BookRemoved(source) => format!("#/browse/book/{}", percent_encode(source)),
             Route::Book { source, chapter } => {
@@ -1039,6 +1053,10 @@ impl Route {
                     ..
                 },
             ) => id == other_id && book == other_book && self != other,
+            // Another place of the chapter that is on screen.
+            (Route::BookChapter { .. }, Route::BookChapter { anchor: None, .. }) => {
+                self.same_chapter(other) && self != other
+            }
             _ => false,
         }
     }
@@ -1057,8 +1075,23 @@ impl Route {
                     ..
                 },
             ) if id == other_id && book == other_book && self != other => Some(anchor),
+            (
+                Route::BookChapter { .. },
+                Route::BookChapter {
+                    anchor: Some(anchor),
+                    ..
+                },
+            ) if self.same_chapter(other) && self != other => Some(anchor),
             _ => None,
         }
+    }
+
+    /// Whether both routes are the page of one chapter, whatever place of it they name.
+    pub fn same_chapter(&self, other: &Route) -> bool {
+        matches!((self, other), (
+            Route::BookChapter { source: a, chapter: b, .. },
+            Route::BookChapter { source: c, chapter: d, .. },
+        ) if a == c && b == d)
     }
 
     /// The anchor to scroll to after the route renders.
@@ -1579,17 +1612,24 @@ pub fn push(route: &Route) {
     push_with_state(route, &wasm_bindgen::JsValue::NULL);
 }
 
-/// [`push`], with `field` set to true in the new entry's history state. The flag says how the
-/// reader came to this one entry; it is on the entry the moment it exists, so a click that
-/// pushes nothing (one that asks for another tab) sets nothing, and no later page can read a
-/// request that this entry never made.
-pub fn push_flagged(route: &Route, field: &str) {
-    let state = state_with(
-        &wasm_bindgen::JsValue::NULL,
-        field,
-        &wasm_bindgen::JsValue::TRUE,
+/// [`push`], with `level` in `field` of the new entry's history state ([`layer_level`] reads it). It
+/// says how the reader came to this one entry; it is on the entry the moment it exists, so a click
+/// that pushes nothing (one that asks for another tab) sets nothing, and no later page can read a
+/// request that this entry never made. Level 0 is no mark.
+pub fn push_at_level(route: &Route, field: &str, level: u32) {
+    if level == 0 {
+        return push(route);
+    }
+    let level = f64::from(level).into();
+    push_with_state(
+        route,
+        &state_with(&wasm_bindgen::JsValue::NULL, field, &level),
     );
-    push_with_state(route, &state);
+}
+
+/// [`push_at_level`] with level 1, for a field that only says whether.
+pub fn push_flagged(route: &Route, field: &str) {
+    push_at_level(route, field, 1);
 }
 
 fn push_with_state(route: &Route, state: &wasm_bindgen::JsValue) {
@@ -2327,6 +2367,13 @@ pub fn kept_shown() -> Option<u32> {
     restore(|restore| restore.known(entry)?.shown)
 }
 
+/// Moves a page that Back or Forward returned to to its place at `y`. The page has found the place by
+/// what it shows, such as a heading, when the offset that the reader left counts other rows.
+pub fn put_place(y: f64) {
+    restore(|restore| restore.place_at(y));
+    settle_later();
+}
+
 /// Whether the history entry on screen was left at an offset below its top. A page can ask before
 /// the arrival has run.
 pub fn returns_below_top() -> bool {
@@ -2607,6 +2654,11 @@ fn open_enclosing_disclosure(element: &web_sys::Element) {
     {
         let _ = details.set_attribute("open", "");
     }
+}
+
+/// Whether the page on screen has the place `anchor`.
+pub fn has_anchor(anchor: &str) -> bool {
+    anchor_start(anchor).is_some()
 }
 
 /// The element that a class page's section starts with.
@@ -3048,7 +3100,17 @@ mod tests {
     #[test]
     fn books_and_manage_books_keep_the_find_text_in_q() {
         let books = |find: &str| Route::Books { find: find.into() };
-        let manage = |find: &str| Route::BooksManage { find: find.into() };
+        let manage = |find: &str| Route::BooksManage {
+            group: None,
+            find: find.into(),
+        };
+        for group in Tier::ALL {
+            round_trip(Route::BooksManage {
+                group: Some(group),
+                find: "a b".into(),
+            });
+        }
+        assert_eq!(Route::parse("#/books/manage/nonesuch"), manage(""));
         assert_eq!(books("bestiary").href(), "#/books?q=bestiary");
         assert_eq!(manage("bestiary").href(), "#/books/manage?q=bestiary");
         assert_eq!(Route::parse("#/books?q=bestiary"), books("bestiary"));

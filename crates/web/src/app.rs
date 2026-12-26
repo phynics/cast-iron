@@ -550,6 +550,8 @@ fn Reader(library: Library) -> impl IntoView {
             ) && route::is_current_arrival())
             // Typing in the Find a book field of Books or Manage books edits `?q=` of the page.
             || previous.as_ref().is_some_and(|p| views::book_find::same_page(p, &route))
+            // So does opening a group of Manage books beside the groups.
+            || previous.as_ref().is_some_and(|p| views::active_books::opens_beside(p, &route))
             // So does choosing an archetype filter on the class page that is on screen.
             || previous.as_ref().is_some_and(|p| p.only_arch_differs(&route))
             // So does choosing a group or a filter in the Options section (#739).
@@ -566,7 +568,9 @@ fn Reader(library: Library) -> impl IntoView {
         let section_jump = previous.as_ref().is_some_and(|p| {
             p.is_section_jump(&route)
                 || p.anchor_jump(&route).is_some_and(|anchor| {
-                    views::stat_note::takes_jump() || views::page_index::shows(anchor)
+                    views::stat_note::takes_jump()
+                        || views::page_index::shows(anchor)
+                        || (p.same_chapter(&route) && route::has_anchor(anchor))
                 })
                 || spells::is_level_jump(p, &route)
         });
@@ -846,7 +850,8 @@ fn RouteView() -> impl IntoView {
         });
     }
     let page = Memo::new(move |previous: Option<&(Route, u64, Option<u32>)>| {
-        let route = match current.get() {
+        let wanted = current.get();
+        let route = match wanted.clone() {
             Route::Search { .. } => Route::search(""),
             Route::Book { source, .. } | Route::BookKind { source, .. } => Route::Book {
                 source,
@@ -909,6 +914,16 @@ fn RouteView() -> impl IntoView {
                     arch: Default::default(),
                 }
             }
+            // Nor is a move to another place of the chapter on screen, which draws its text in parts.
+            Route::BookChapter { ref anchor, .. } => match previous {
+                Some((shown, _, _))
+                    if shown.same_chapter(&wanted)
+                        && anchor.as_deref().is_none_or(route::has_anchor) =>
+                {
+                    shown.clone()
+                }
+                _ => wanted,
+            },
             other => other,
         };
         // Keep Books mounted so toggles preserve disclosure, focus, and scroll state.

@@ -2,7 +2,7 @@
 title: "Chapter pages and their address"
 date: 2026-11-09
 status: partly-superseded
-superseded_by: ["2026-11-23-entry-breadcrumbs-and-tabs", "2026-12-24-a-book-page-lists-its-entries"]
+superseded_by: ["2026-11-23-entry-breadcrumbs-and-tabs", "2026-12-24-a-book-page-lists-its-entries", "2026-12-26-a-chapter-reads-on-as-one-text"]
 issues: [161]
 prs: []
 area: ui

@@ -227,15 +227,56 @@ fn reveal_current(list: &web_sys::HtmlElement) {
     }
 }
 
+/// The page that an index belongs to, for the addresses of its rows.
+#[derive(Clone)]
+pub enum Page {
+    Entry {
+        id: EntryId,
+        book: Option<String>,
+    },
+    Chapter {
+        source: String,
+        chapter: String,
+    },
+    /// Its places have no address.
+    Legal,
+}
+
+impl Page {
+    /// The address of a place. A row of an entry keeps the choices of the address on screen
+    /// (`current`), so a jump to a feature and back does not drop the filters of the archetypes or
+    /// the options.
+    fn at(&self, stop: Option<Stop>, current: ReadSignal<Route>) -> Route {
+        let (anchor, section) = match stop {
+            Some(Stop::Anchor(anchor)) => (Some(anchor), None),
+            Some(Stop::Section(section)) => (None, Some(section)),
+            None => (None, None),
+        };
+        match self.clone() {
+            Page::Legal => Route::Legal,
+            Page::Entry { id, book } => Route::Entry {
+                id,
+                anchor,
+                book,
+                section,
+                arch: current.with(Route::arch),
+            },
+            Page::Chapter { source, chapter } => Route::BookChapter {
+                source,
+                chapter,
+                anchor,
+            },
+        }
+    }
+}
+
 /// `rows` are the places in the order of the text, from the top of the page. The panel opens at
 /// the current row and closes on a choice, Escape, a tap beside it or when the focus leaves it.
 #[component]
 pub fn PageIndex(
-    /// The entry of the page. `None` is the legal page, whose places have no address.
-    id: Option<EntryId>,
-    book: Option<String>,
+    page: Page,
     rows: Vec<Row>,
-    out: Option<OutLink>,
+    #[prop(optional_no_strip)] out: Option<OutLink>,
 ) -> impl IntoView {
     let current = use_route();
     let rows = Shared::new(rows);
@@ -328,26 +369,9 @@ pub fn PageIndex(
         move |at: usize| {
             let row = &rows[at];
             let stop = row.stop.clone();
-            // A row keeps the choices of the address, so a jump to a feature and back does not drop
-            // the filters of the archetypes or the options.
             let target = {
-                let (id, book, stop) = (id.clone(), book.clone(), stop.clone());
-                move || match &id {
-                    None => Route::Legal,
-                    Some(id) => Route::Entry {
-                        id: id.clone(),
-                        anchor: match &stop {
-                            Some(Stop::Anchor(anchor)) => Some(anchor.clone()),
-                            _ => None,
-                        },
-                        book: book.clone(),
-                        section: match stop {
-                            Some(Stop::Section(section)) => Some(section),
-                            _ => None,
-                        },
-                        arch: current.with(Route::arch),
-                    },
-                }
+                let (page, stop) = (page.clone(), stop.clone());
+                move || page.at(stop.clone(), current)
             };
             let href = {
                 let target = target.clone();

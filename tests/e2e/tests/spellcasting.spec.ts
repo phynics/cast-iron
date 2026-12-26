@@ -658,7 +658,7 @@ test("the spellbook comes first in the list, also when the book of a spell is of
   await expect(sheet.locator(".tool-rows").last().locator(".tool-row")).toHaveCount(2);
   await press(sheet, "Done");
 
-  await page.goto("#/books/manage");
+  await page.goto("#/books/manage/rulebooks");
   await page.getByRole("checkbox", { name: "Active Advanced Player's Guide" }).uncheck();
   await page.goto(tool);
   await level(page, "1st level").getByRole("button", { name: "Prepare Open slot" }).first().click();

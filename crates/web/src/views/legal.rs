@@ -11,7 +11,7 @@ use crate::page_index::Row;
 use crate::route::{Route, Stop};
 use crate::views::fresh::IntoFresh as _;
 use crate::views::icons;
-use crate::views::page_index::PageIndex;
+use crate::views::page_index::{Page, PageIndex};
 use crate::views::settings::way_back;
 use crate::views::util::{Shared, local_resource};
 use cast_iron_schema::{
@@ -214,7 +214,7 @@ fn legal_view(legal: &Rc<LegalNotices>) -> impl IntoView + use<> {
         .map(|(id, name)| Row::part(Some(Stop::Anchor(id.to_string())), name, None))
         .collect::<Vec<_>>();
     view! {
-        <PageIndex id=None book=None rows=index out=None />
+        <PageIndex page=Page::Legal rows=index />
         <section aria-labelledby="community-use">
             <h2 id="community-use" tabindex="-1">"Community Use notice"</h2>
             <pre class="legal-text">{breakable(&legal.community_use_notice)}</pre>

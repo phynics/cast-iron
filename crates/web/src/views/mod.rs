@@ -15,6 +15,7 @@ pub mod browse;
 pub(crate) mod cart;
 pub mod categories;
 pub mod chains;
+mod chapter;
 pub mod class_card;
 pub mod continue_reading;
 pub mod crumbs;

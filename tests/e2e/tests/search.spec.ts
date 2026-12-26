@@ -2,7 +2,7 @@ import { goneAddress, remappedAddress } from "./legacy-addresses";
 import type { Page } from "@playwright/test";
 import { test, installedTest, expect, loadCorpus } from "./fixtures";
 import { goOffline } from "./fixtures";
-import { aliasOf, bodyText, bookTrees, chapterIds, corpusEntry, count, expectOnStrip, hitTitles, installLibrary, latestPrintingGroup, listedChapters, memberBooks, visibleWithout, num, offNotice, openBookGroups, openQuickSearch, pct, quickAllOptions, quickField, quickGroup, quickOptions, quickSearch, quickSearchFor, searchIcon, seedHome, showAllResults, storedMeta, storedRecentCount, suggestionTitles, waitControlled, waitHomeIdle, waitResults, writeMeta, bookSources, closeQuickSearch } from "./helpers";
+import { aliasOf, bodyText, bookTrees, chapterIds, corpusEntry, count, expectOnStrip, hitTitles, installLibrary, latestPrintingGroup, listedChapters, memberBooks, visibleWithout, num, offNotice, openQuickSearch, pct, quickAllOptions, quickField, quickGroup, quickOptions, quickSearch, quickSearchFor, searchIcon, seedHome, showAllResults, storedMeta, storedRecentCount, suggestionTitles, waitControlled, waitHomeIdle, waitResults, writeMeta, bookSources, closeQuickSearch, openManagedGroup } from "./helpers";
 
 const corpus = loadCorpus();
 const entries = [...corpus.entries.values()];
@@ -1457,8 +1457,7 @@ installedTest("Recently viewed hides a missing entry and an entry from an inacti
   const visit = activeVisits[1];
   const source = activeSpells.find((stub: any) => stub.id === visit.id)!.source as string;
   const book = corpus.catalog.sources.find((s: any) => s.id === source)!;
-  await page.goto("#/books/manage");
-  await openBookGroups(page);
+  await openManagedGroup(page, source);
   const toggle = page
     .locator(`.book-directory-item[data-book-id="${source}"]`)
     .getByRole("checkbox", { name: `Active ${book.title}`, exact: true });
@@ -1846,8 +1845,7 @@ installedTest("An inactive first source is replaced by the active book that stil
 
   // Turning off only the first book leaves the second active, so the entry stays visible and
   // its label must name the active book instead.
-  await page.goto("#/books/manage");
-  await openBookGroups(page);
+  await openManagedGroup(page, first);
   const toggle = page.locator(`.book-directory-item[data-book-id="${first}"]`)
     .getByRole("checkbox", { name: `Active ${firstTitle}`, exact: true });
   await toggle.uncheck();
@@ -1918,8 +1916,7 @@ installedTest("Search and Quick search reveal hidden matches without changing sa
   expect(book, "the dragon's placement book is in the catalog").toBeTruthy();
 
   await installLibrary(page);
-  await page.goto("#/books/manage");
-  await openBookGroups(page);
+  await openManagedGroup(page, bookId);
   const toggle = page.locator(`.book-directory-item[data-book-id="${bookId}"]`)
     .getByRole("checkbox", { name: `Active ${book.title}`, exact: true });
   await toggle.uncheck();

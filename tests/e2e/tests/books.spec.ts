@@ -13,6 +13,7 @@ import {
   listedChapters,
   listedChapterTitles,
   openBookGroups,
+  openManagedGroup,
   searchFor,
   storedMeta,
   visibleWithout,
@@ -274,8 +275,7 @@ installedTest("A book row shows a month-year and an entry count, and the Inactiv
   await expect(page.getByText("Disabled")).toHaveCount(0);
 
   // Deactivate it on Manage books: the row on Books ends with a muted Inactive label.
-  await page.goto("#/books/manage");
-  await openBookGroups(page);
+  await openManagedGroup(page, source.id);
   await page.locator(`.book-directory-item[data-book-id="${source.id}"]`)
     .getByRole("checkbox", { name: `Active ${source.title}`, exact: true }).uncheck();
   await page.goto("#/books");
@@ -656,8 +656,7 @@ installedTest("An inactive book shows one off line and no toggle; turning it on 
     .poll(async () => (((await storedMeta(page, "continue_points")) ?? []) as { source: string; entry_id: string }[])
       .find((point) => point.source === book.source)?.entry_id)
     .toBe(read);
-  await page.goto("#/books/manage");
-  await openBookGroups(page);
+  await openManagedGroup(page, book.source);
   const toggle = page.locator(`.book-directory-item[data-book-id="${book.source}"]`)
     .getByRole("checkbox", { name: `Active ${source.title}`, exact: true });
   await toggle.uncheck();
@@ -697,8 +696,7 @@ installedTest("An inactive book shows one off line and no toggle; turning it on 
   await expect(manageHeading).toBeFocused();
 
   // Turning it on happens on Manage books; the line goes away on the book page.
-  await page.goto("#/books/manage");
-  await openBookGroups(page);
+  await openManagedGroup(page, book.source);
   await page.locator(`.book-directory-item[data-book-id="${book.source}"]`)
     .getByRole("checkbox", { name: `Active ${source.title}`, exact: true }).check();
   await page.goto(`#/browse/book/${book.source}`);

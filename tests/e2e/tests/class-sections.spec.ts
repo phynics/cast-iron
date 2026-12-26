@@ -2,7 +2,7 @@ import type { Locator, Page } from "@playwright/test";
 import fs from "node:fs";
 import path from "node:path";
 import { GENERATED, installedTest as test, expect, loadCorpus } from "./fixtures";
-import { installLibrary, openBookGroups, waitControlled } from "./helpers";
+import { installLibrary, openManagedGroup, waitControlled } from "./helpers";
 
 // The index of a class page (#1083, before it the section switcher of #170): the class, every part and
 // every feature with its level, the options, archetypes and favored class options with their counts, and
@@ -595,8 +595,7 @@ test("The race list leaves out a race whose book is off, and says so", async ({ 
   const hidden = races.filter((race) => (entryOf(race.id) as any).source_ids.every((id: string) => id === book));
   await installLibrary(page);
   await waitControlled(page);
-  await page.goto("#/books/manage");
-  await openBookGroups(page);
+  await openManagedGroup(page, book);
   const toggle = page.locator(`.book-directory-item[data-book-id="${book}"]`).getByRole("checkbox");
   await toggle.uncheck();
   await expect(toggle).not.toBeChecked();
@@ -635,8 +634,7 @@ test("Favored links open the general rules and lead to actual bonuses through Ra
 test("Favored rules remain directly readable with the Advanced Race Guide turned off", async ({ page }) => {
   await installLibrary(page);
   await waitControlled(page);
-  await page.goto("#/books/manage");
-  await openBookGroups(page);
+  await openManagedGroup(page, "advanced-race-guide");
   const toggle = page.locator('.book-directory-item[data-book-id="advanced-race-guide"]').getByRole("checkbox");
   await toggle.uncheck();
   await expect(toggle).not.toBeChecked();
@@ -645,8 +643,7 @@ test("Favored rules remain directly readable with the Advanced Race Guide turned
   await expectFavored(page, WIZARD);
   await followRules(page);
   await expect(page.locator(".disabled-book-notice")).toContainText("Advanced Race Guide, is turned off");
-  await page.goto("#/books/manage");
-  await openBookGroups(page);
+  await openManagedGroup(page, "advanced-race-guide");
   await expect(toggle).not.toBeChecked();
 });
 

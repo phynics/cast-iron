@@ -1,8 +1,8 @@
 ---
 title: "Continue reading per book"
 date: 2026-11-09
-status: current
-superseded_by: []
+status: partly-superseded
+superseded_by: ["2026-12-26-a-chapter-reads-on-as-one-text"]
 issues: [161, 162, 346]
 prs: []
 area: ui

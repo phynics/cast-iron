@@ -1,5 +1,5 @@
-//! Sharing the active books (#408): on Manage books, a disclosure that shows the code for the books
-//! that are on now (Copy code, Copy link) and takes a code, and the confirmation that every code
+//! Sharing the active books (#408): on Manage books, a row that shows the code for the books
+//! that are on now (Copy code, Copy link), a row that takes a code, and the confirmation that every code
 //! and every `#/books/manage?set=<code>` link opens. A link made while the section sat on Books
 //! (`#/books?set=<code>`) is rewritten to that address by the router. Nothing changes until the reader presses `Use this set`;
 //! the write goes through `Library::apply_active_plan`, and Undo restores the earlier set while
@@ -16,7 +16,6 @@ use crate::library::{Library, use_library};
 use crate::route::{self, Route, replace, use_route};
 use crate::single_file::{SINGLE_FILE, WEBSITE};
 use crate::views::active_books::{PAGE_HEADING, Recent, focus_and_reveal_after_frame, live_recent};
-use crate::views::icons;
 use leptos::prelude::*;
 use leptos::task::spawn_local;
 use std::cell::RefCell;
@@ -509,13 +508,10 @@ pub fn share_parts() -> ShareParts {
     }
     .into_any();
     let disclosure = view! {
-        <details class="share-set">
-            <summary>
-                {icons::chevron_right("disclosure-chevron")}
-                <span>"Share these books or enter a code"</span>
-            </summary>
+        <div class="tool-rows share-set">
+        <details class="share-give">
+            <summary class="tool-row">"Share these books"</summary>
             <div class="share-body">
-                <p class="muted">"A code names the books that are on. Send it to another player, who enters it here."</p>
                 <p class="share-code-line">
                     <code class="share-code" data-testid="share-code">{move || code.get()}</code>
                 </p>
@@ -533,12 +529,17 @@ pub fn share_parts() -> ShareParts {
                     }>"Copy link"</button>
                 </div>
                 <p class="muted share-note" role="status">{move || copied.get()}</p>
+            </div>
+        </details>
+        <details class="share-take">
+            <summary class="tool-row">"Enter a code"</summary>
+            <div class="share-body">
                 <form class="share-form" on:submit=move |event| {
                     event.prevent_default();
                     let text = submit.entered.get_untracked();
                     submit.review(&text, false);
                 }>
-                    <label for="share-entry">"Enter a code"</label>
+                    <label class="sr-only" for="share-entry">"Enter a code"</label>
                     <div class="share-entry">
                         <input id="share-entry" type="text" autocomplete="off" autocapitalize="characters"
                             spellcheck="false"
@@ -556,6 +557,7 @@ pub fn share_parts() -> ShareParts {
                 </form>
             </div>
         </details>
+        </div>
         <div class="undo-line share-status" id=STATUS tabindex="-1" role="status" class:has-status=move || live_class().is_some()>
             {move || live_text().map(|recent| recent.text)}
             {move || live().is_some_and(|recent| recent.has_undo()).then(|| {

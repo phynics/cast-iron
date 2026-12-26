@@ -7,7 +7,7 @@ import {
   expectOnStrip,
   installLibrary,
   offNotice,
-  openBookGroups,
+  openManagedGroup,
   openQuickSearch,
   quickOptions,
   seedHome,
@@ -113,8 +113,7 @@ test("With Chronicle of Legends off, the Also available names still link and the
   const book = corpus.catalog.sources.find((source) => source.id === shared.source)!;
   await installLibrary(page);
   await waitControlled(page);
-  await page.goto("#/books/manage");
-  await openBookGroups(page);
+  await openManagedGroup(page, book.id);
   const toggle = page
     .locator(`.book-directory-item[data-book-id="${book.id}"]`)
     .getByRole("checkbox", { name: `Active ${book.title}`, exact: true });
@@ -300,8 +299,7 @@ test("Search and Quick search label a class option with its group", async ({ pag
 test("With Ultimate Magic inactive, its discoveries leave the class page and the list", async ({ page }) => {
   await installLibrary(page);
   await waitControlled(page);
-  await page.goto("#/books/manage");
-  await openBookGroups(page);
+  await openManagedGroup(page, ultimateMagic);
   const toggle = page
     .locator(`.book-directory-item[data-book-id="${ultimateMagic}"]`)
     .getByRole("checkbox", { name: "Active Ultimate Magic", exact: true });
