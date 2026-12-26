@@ -29,6 +29,7 @@ mod book_presets;
 mod book_share;
 mod book_source;
 mod chapter_text;
+mod class_build;
 mod class_options;
 mod class_sections;
 mod class_summary;

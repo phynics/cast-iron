@@ -13,6 +13,7 @@ use crate::fmt;
 use crate::graph::Relations;
 use crate::library::Library;
 use crate::route::{ArchFilter, Route, push, use_route};
+use crate::views::class_cart::ClassPage;
 use crate::views::filter_menu::{
     MenuOption, MenuSpec, MenuState, MultiFilterMenuPanel, MultiOption, button_id,
     dismiss_on_change, focus_without_scroll, menu_button, menu_panel, multi_trigger_text, one_open,
@@ -40,6 +41,14 @@ const WITH: MenuSpec = MenuSpec {
     list_label: "Archetype to combine with",
     singular: "archetype",
     plural: "archetypes",
+};
+
+const SHOW: MenuSpec = MenuSpec {
+    field: "arch-show",
+    group: "Show",
+    all_label: "All archetypes",
+    list_label: "Archetypes to show",
+    ..WITH
 };
 
 /// The rows of a class, or of the familiar or animal companion: its archetypes in the active books,
@@ -70,17 +79,24 @@ pub fn rows_of(
 }
 
 /// `note` is what the archetype and the chosen one both change without a conflict.
-fn row_view(row: &Row, note: Option<String>) -> impl IntoView + use<> {
+fn row_view(
+    row: &Row,
+    note: Option<String>,
+    cart: Option<ClassPage>,
+    at: usize,
+) -> impl IntoView + use<> {
     let meta: Vec<String> = [row.replaces.clone(), row.alters.clone()]
         .into_iter()
         .flatten()
         .collect();
     view! {
-        <li class="arch-row">
+        <li class="arch-row" hidden=move || cart.is_some_and(|c|
+            c.fits.get() && !c.picks.with(|p| p.contains(&at)) && !c.fits_row(at))>
             <a href=Route::entry(row.id.clone()).href()>{row.title.clone()}</a>
             <span class="row-source muted">{row.book.clone()}</span>
             {(!meta.is_empty()).then(|| view! { <p class="arch-meta muted">{meta.join(" · ")}</p> })}
             {note.map(|note| view! { <p class="arch-note">{note}</p> })}
+            {cart.map(|page| page.action(at))}
         </li>
     }
 }
@@ -133,6 +149,7 @@ pub fn ArchetypeList(
     feature: &'static str,
     rows: Vec<Row>,
     features: Vec<FeatureOption>,
+    cart: Option<ClassPage>,
 ) -> impl IntoView {
     let route = use_route();
     let rows = Shared::new(rows);
@@ -145,6 +162,7 @@ pub fn ArchetypeList(
             let mut arch = route.with(Route::arch);
             // The Options section's typing is not this list's choice: the memo stays put for it.
             arch.options = Default::default();
+            arch.cart = Default::default();
             arch.keep
                 .retain(|anchor| features.iter().any(|feature| &feature.anchor == anchor));
             arch
@@ -164,8 +182,7 @@ pub fn ArchetypeList(
                 arch: ArchFilter {
                     keep,
                     with,
-                    options: route.with(|route| route.arch().options),
-                    race: Default::default(),
+                    ..route.with(Route::arch)
                 },
             },
         )
@@ -174,11 +191,74 @@ pub fn ArchetypeList(
         let rows = rows.clone();
         Memo::new(move |_| choice.with(|choice| archetypes::narrow(&rows, choice)))
     };
-    let nothing_chosen = move || choice.with(ArchFilter::is_empty);
+    let narrowed = move || cart.is_some_and(|c| c.fits.get());
+    let nothing_chosen = move || choice.with(ArchFilter::is_empty) && !narrowed();
+    let picked = move || cart.is_some_and(|c| !c.picks.with(Vec::is_empty));
+    let fit_count = Memo::new(move |_| {
+        shown.with(|s| {
+            s.compatible
+                .iter()
+                .filter(|&&at| cart.is_some_and(|c| c.fits_row(at)))
+                .count()
+        })
+    });
     let has_features = !features.is_empty();
     let keep_menu = MenuState::new();
     let with_menu = MenuState::new();
-    one_open(&[keep_menu, with_menu]);
+    let show_menu = MenuState::new();
+    one_open(&[keep_menu, with_menu, show_menu]);
+    dismiss_on_change(
+        show_menu,
+        SHOW,
+        Box::new(move || narrowed().then(|| "fits".to_string())),
+    );
+    let show_button = move || {
+        picked().then(|| {
+            menu_button(
+                SHOW,
+                show_menu,
+                Signal::derive(move || {
+                    Some(
+                        if narrowed() {
+                            "Show: Fits yours"
+                        } else {
+                            "Show: All"
+                        }
+                        .into(),
+                    )
+                }),
+                Signal::derive(narrowed),
+            )
+        })
+    };
+    let show_panel = {
+        let route_for = route_for.clone();
+        move || {
+            picked().then(|| {
+                let mut all = route_for(keep.get(), with.get());
+                if let Route::Entry { arch, .. } = &mut all {
+                    arch.cart.fits = false;
+                }
+                let all_href = all.href();
+                if let Route::Entry { arch, .. } = &mut all {
+                    arch.cart.fits = true;
+                }
+                let option = MenuOption {
+                    value: "fits".into(),
+                    label: "Fits yours".into(),
+                    count: fit_count.get() as u32,
+                    href: all.href(),
+                };
+                menu_panel(
+                    SHOW,
+                    show_menu,
+                    vec![option],
+                    narrowed().then(|| "fits".into()),
+                    all_href,
+                )
+            })
+        }
+    };
 
     // The buttons.
     let keep_text = {
@@ -295,7 +375,7 @@ pub fn ArchetypeList(
                             .iter()
                             .find(|(noted, _)| *noted == index)
                             .and_then(|(_, shared)| shared.note());
-                        row_view(&rows[index], note)
+                        row_view(&rows[index], note, cart, index)
                     })
                     .collect_view()
             })
@@ -309,13 +389,13 @@ pub fn ArchetypeList(
         let (rows, blocked) = (rows.clone(), blocked.clone());
         move || {
             shown.with(|s| {
-                (!s.unchecked.is_empty()).then(|| {
+                (!narrowed() && !s.unchecked.is_empty()).then(|| {
                     let hint =
                         blocked().unwrap_or_else(|| unchecked_hint(&rows, &s.unchecked, feature));
                     let items = s
                         .unchecked
                         .iter()
-                        .map(|&index| row_view(&rows[index], None))
+                        .map(|&index| row_view(&rows[index], None, cart, index))
                         .collect_view();
                     view! {
                         <h4 class="arch-unchecked">"Not checked"</h4>
@@ -330,7 +410,16 @@ pub fn ArchetypeList(
         let rows = rows.clone();
         move || {
             let total = choice.with(|choice| archetypes::others(&rows, choice));
-            if nothing_chosen() {
+            if picked() {
+                let many = fit_count.get();
+                let title = cart.map(|c| c.title()).unwrap_or_default();
+                format!(
+                    "{}, {} {} your {title}",
+                    fmt::pluralize(total, "archetype", "archetypes"),
+                    many,
+                    if many == 1 { "fits" } else { "fit" }
+                )
+            } else if nothing_chosen() {
                 fmt::pluralize(total, "archetype", "archetypes")
             } else {
                 shown.with(|s| archetypes::count_text(s, total))
@@ -341,7 +430,11 @@ pub fn ArchetypeList(
     let show_all = {
         let route_for = route_for.clone();
         move |_| {
-            push(&route_for(Vec::new(), None));
+            let mut all = route_for(Vec::new(), None);
+            if let Route::Entry { arch, .. } = &mut all {
+                arch.cart.fits = false;
+            }
+            push(&all);
             // The button that was pressed goes away with the choice: focus moves to the first menu.
             let target = button_id(if has_features { &KEEP } else { &WITH });
             request_animation_frame(move || focus_without_scroll(&target));
@@ -349,13 +442,15 @@ pub fn ArchetypeList(
     };
 
     view! {
-        <div class="arch-list">
+        <div class="arch-list" id="class-archetypes" tabindex="-1">
             <div class="filter-row">
                 {has_features.then(|| menu_button(KEEP, keep_menu, keep_text, keep_narrowed))}
                 {menu_button(WITH, with_menu, with_text, with_narrowed)}
+                {show_button}
             </div>
             {has_features.then(keep_panel)}
             {with_panel}
+            {show_panel}
             <p class="list-count" role="status">
                 {count_line}
                 {move || (!nothing_chosen()).then(|| view! {

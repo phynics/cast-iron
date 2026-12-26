@@ -23,9 +23,9 @@ use crate::page_index::Row;
 use crate::picks::{Offer, Picks, name_from_id, offer};
 use crate::race_build::{Alternate, Built, Fit, Left as Out, Named, Race};
 use crate::race_sections::{self, Layout, Parted, ShownTrait};
-use crate::route::{self, ArchFilter, RaceChoice, Route, use_route};
+use crate::route::{self, ArchFilter, CartChoice, Route, use_route};
 use crate::store;
-use crate::views::cart::{BAR_ID, Cart, Left, Picked, TITLE_ID, cart};
+use crate::views::cart::{BAR_ID, Cart, Held, Left, Picked, TITLE_ID, cart};
 use crate::views::filter_menu::{
     MenuOption, MenuSpec, MenuState, dismiss_on_change, menu_button, menu_panel,
 };
@@ -198,14 +198,14 @@ impl Data {
         (0..self.race.printed.len()).find(|&at| self.slug(at) == slug)
     }
 
-    fn address(&self, anchor: Option<&str>, race: RaceChoice) -> Route {
+    fn address(&self, anchor: Option<&str>, race: CartChoice) -> Route {
         Route::Entry {
             id: self.id.clone(),
             anchor: anchor.map(str::to_string),
             book: self.book.clone(),
             section: None,
             arch: ArchFilter {
-                race: Box::new(race),
+                cart: Box::new(race),
                 ..Default::default()
             },
         }
@@ -216,7 +216,8 @@ impl Data {
         let replaces = Some(self.slug(at).to_string());
         self.address(
             Some(RACE_PANEL),
-            RaceChoice {
+            CartChoice {
+                fits: false,
                 replaces,
                 picks: Vec::new(),
             },
@@ -276,56 +277,6 @@ pub(crate) struct RacePage {
     link: RwSignal<Option<(String, bool)>>,
     texts: StoredValue<Option<TraitTexts>, LocalStorage>,
     library: StoredValue<Library, LocalStorage>,
-}
-
-/// The place of what is in view, so that a change above it does not move it.
-struct Held(Vec<(web_sys::Element, f64)>);
-
-fn top_of(element: &web_sys::Element) -> f64 {
-    element.get_bounding_client_rect().top()
-}
-
-impl Held {
-    /// Holds the pressed control, or what is at the top of the view when the control is in the cart,
-    /// which does not scroll with the page.
-    fn take(pressed: Option<&web_sys::HtmlElement>) -> Self {
-        let in_page = pressed.filter(|control| !matches!(control.closest(".cart"), Ok(Some(_))));
-        let mut held: Vec<(web_sys::Element, f64)> = in_page
-            .map(|control| (control.clone().into(), top_of(control)))
-            .into_iter()
-            .collect();
-        if let Ok(found) =
-            document().query_selector_all(".entry > .rich > *, .alt-list > *, .alt-list li")
-        {
-            let covered = super::option_list::covered_to();
-            let parts = (0..found.length()).filter_map(|n| found.item(n)?.dyn_into().ok());
-            let below = parts.map(|part: web_sys::Element| {
-                let top = top_of(&part);
-                (part, top)
-            });
-            // A part that a filter hides has no place.
-            held.extend(
-                below
-                    .filter(|(part, top)| *top >= covered && part.client_height() > 0)
-                    .take(12),
-            );
-        }
-        Self(held)
-    }
-
-    /// Scrolls by what the first one that is still there has moved, before the page is painted.
-    fn settle(self) {
-        request_animation_frame(move || {
-            let still = self.0.iter().find(|(part, _)| part.is_connected());
-            if let Some((part, was)) = still {
-                let moved = top_of(part) - was;
-                if moved.abs() > 0.5 {
-                    window().scroll_by_with_x_and_y(0.0, moved);
-                    route::remember_scroll();
-                }
-            }
-        });
-    }
 }
 
 /// Whether a click on a link is the reader's plain one, which the page handles itself.
@@ -708,7 +659,7 @@ impl RacePage {
     fn pick_address(self, pick: usize) -> String {
         let data = self.data();
         let anchor = data.listing[pick].anchor.as_str();
-        data.address(Some(anchor), RaceChoice::default()).href()
+        data.address(Some(anchor), CartChoice::default()).href()
     }
 
     /// The name of a pick with its book, then its text.
@@ -883,6 +834,7 @@ impl RacePage {
                 .map(|at| Left {
                     name: data.race.printed[at].name.clone(),
                     count: data.listed_of(at),
+                    noun: (" alternate", " alternates"),
                     href: data.list_address(at).href(),
                     go: self.go(at),
                 })
@@ -956,7 +908,8 @@ impl RacePage {
                 .map(|&pick| data.race.alternates[pick].id.clone());
             ids.collect()
         });
-        let choice = RaceChoice {
+        let choice = CartChoice {
+            fits: false,
             replaces: None,
             picks,
         };
@@ -980,7 +933,7 @@ impl RacePage {
         let data = self.data();
         crate::views::util::effect(move || {
             let link = route.with(|route| match route {
-                Route::Entry { id, arch, .. } if *id == data.id => arch.race.picks.clone(),
+                Route::Entry { id, arch, .. } if *id == data.id => arch.cart.picks.clone(),
                 _ => Vec::new(),
             });
             if !self.session.keeper.is_ready() {
@@ -1066,7 +1019,7 @@ impl RacePage {
         let route = use_route();
         let replaces = memo(move || {
             let data = self.data();
-            let slug = route.with(|route| route.arch().race.replaces);
+            let slug = route.with(|route| route.arch().cart.replaces);
             slug.and_then(|slug| data.at_slug(&slug))
                 .filter(|&at| data.listed_of(at) > 0)
         });
@@ -1128,7 +1081,7 @@ impl RacePage {
             let to = |slug: Option<&str>| {
                 let mut next = route.get();
                 if let Route::Entry { arch, .. } = &mut next {
-                    arch.race.replaces = slug.map(str::to_string);
+                    arch.cart.replaces = slug.map(str::to_string);
                 }
                 next.href()
             };
@@ -1258,9 +1211,9 @@ impl RacePage {
 fn leave_link() {
     let mut route = Route::parse(&route::current_hash());
     if let Route::Entry { arch, .. } = &mut route
-        && !arch.race.picks.is_empty()
+        && !arch.cart.picks.is_empty()
     {
-        arch.race.picks.clear();
+        arch.cart.picks.clear();
         route::replace(&route);
     }
 }

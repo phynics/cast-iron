@@ -41,7 +41,8 @@ pub struct Row {
     /// `Alters Bonus feats`, the printed names of the alterations.
     pub alters: Option<String>,
     /// The resolved trades, in print order.
-    trades: Vec<FeatureTrade>,
+    pub(crate) trades: Vec<FeatureTrade>,
+    pub(crate) unresolved: Vec<String>,
     /// Whether every trade is resolved. False for a row without trades data or with a trade that
     /// names no feature.
     checked: bool,
@@ -50,9 +51,11 @@ pub struct Row {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-struct FeatureTrade {
-    feature: FeatureRef,
-    printed: String,
+pub(crate) struct FeatureTrade {
+    pub feature: FeatureRef,
+    pub printed: String,
+    pub op: TradeOp,
+    pub by: Vec<String>,
 }
 
 impl Row {
@@ -71,6 +74,12 @@ impl Row {
             replaces: trades.and_then(replaces_line_of),
             alters: trades.and_then(|row| trade_line_of(row, TradeOp::Alters)),
             trades: resolved,
+            unresolved: trades
+                .into_iter()
+                .flat_map(|row| &row.trades)
+                .filter(|trade| trade.feature.is_none())
+                .map(|trade| trade.printed.clone())
+                .collect(),
             checked,
             has_data: trades.is_some(),
         }
@@ -99,6 +108,8 @@ fn feature_trade(trade: &Trade) -> Option<FeatureTrade> {
     Some(FeatureTrade {
         feature: trade.feature.clone()?,
         printed: trade.printed.clone(),
+        op: trade.op,
+        by: trade.by.clone(),
     })
 }
 

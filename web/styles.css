@@ -7708,7 +7708,7 @@ html:has(.home-undo.has-status) {
   font-weight: 600;
 }
 
-.cart-mode + .race-card {
+.cart-mode + :is(.race-card, .class-card) {
   margin-top: 0;
 }
 
@@ -8965,11 +8965,56 @@ label.choice-row {
 /* `.arch-note` stays in the text colour: it is a rule about the reader's choice (#940). */
 .arch-row .arch-meta,
 .arch-row .arch-note,
+.arch-row .arch-reason,
 .opt-row .opt-meta {
   flex: 1 0 100%;
   margin: 0 0 var(--space-2);
   font-size: var(--step--1);
   overflow-wrap: break-word;
+}
+
+/* A class keeps the title link of the list and gives the cart action a separate target. */
+.arch-list {
+  container-type: inline-size;
+}
+
+.arch-list .arch-row[hidden],
+.entry .cart-mode[hidden] {
+  display: none;
+}
+
+.arch-row:has(.alt-btn) {
+  padding-inline-end: 6.75rem;
+  min-height: calc(var(--touch) + 2 * var(--space-2));
+}
+
+.arch-row .alt-btn {
+  z-index: 1;
+}
+
+.arch-row:has(.alt-btn) > a::after {
+  right: 6.75rem;
+}
+
+@container (max-width: 17rem) {
+  .arch-row:has(.alt-btn) {
+    padding-inline-end: 0;
+  }
+
+  .arch-row:has(.alt-btn) > a::after {
+    right: 0;
+    bottom: calc(var(--touch) + var(--space-2));
+  }
+}
+
+.progression-table s {
+  color: var(--ink-muted);
+}
+
+.rich .feature-head:has([id^="h-pick-"]) .power-name,
+.progression-table a[href*="a=pick-"] {
+  color: var(--accent);
+  font-weight: 700;
 }
 
 .arch-unchecked {
