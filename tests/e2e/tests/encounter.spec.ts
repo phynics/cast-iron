@@ -246,13 +246,38 @@ test("Add by CR keeps its input after Back, and what goes comes back with Undo",
   await expect(number(page, "Characters")).toBeHidden();
 });
 
-test("A party with mixed levels, small and large text, and a record that cannot be read", async ({ page }) => {
-  await number(page, "Level").fill("5");
+test("Another level returns focus to its button unless the reader already focused the new count", async ({ page }) => {
   await button(page, "Mixed levels").click();
-  await button(sheet(page), "Another level").click();
+  const another = button(sheet(page), "Another level");
+  await another.click();
+  await button(sheet(page), "Level 3").click();
+  await expect(another).toBeFocused();
+
+  await another.click();
+  // Take focus as soon as the new row appears, before the frame that restores the opener.
+  await page.evaluate(() => {
+    const rows = new MutationObserver(() => {
+      const count = document.querySelector<HTMLInputElement>('.tool-sheet:not([hidden]) input[aria-label="Level 4"]');
+      if (!count) return;
+      rows.disconnect();
+      count.focus();
+    });
+    rows.observe(document.body, { subtree: true, childList: true, attributeFilter: ["hidden"] });
+  });
   await button(sheet(page), "Level 4").click();
-  await number(sheet(page), "Level 4").fill("2");
-  await expect(sheet(page).locator(".tool-sheet-result")).toHaveText("APL 6");
+  await page.evaluate(() => new Promise<void>((done) => requestAnimationFrame(() => done())));
+  await expect(number(sheet(page), "Level 4")).toBeFocused();
+});
+
+test("A party with mixed levels, small and large text, and a record that cannot be read", async ({ page }) => {
+  await withFailureTimeline(page, "mixed-party", async () => {
+    await number(page, "Level").fill("5");
+    await button(page, "Mixed levels").click();
+    await button(sheet(page), "Another level").click();
+    await button(sheet(page), "Level 4").click();
+    await number(sheet(page), "Level 4").fill("2");
+    await expect(sheet(page).locator(".tool-sheet-result")).toHaveText("APL 6");
+  });
   await button(sheet(page), "Everybody one level up").click();
   await expect(number(sheet(page), "Level 6")).toHaveValue("4");
   await expect(number(sheet(page), "Level 5")).toHaveValue("2");

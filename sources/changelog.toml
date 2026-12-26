@@ -33,6 +33,7 @@ app = [
   "When you filter by CR, you can open the creatures left out because they have no rating.",
   "On wide screens, checking a box under Choose several in Creatures keeps the page in place.",
   "In Creatures and Add creatures, search stat blocks and see which line matched in each set.",
+  "When you add a level in Encounter and start typing right away, the new count keeps the focus.",
   "Pick archetypes on a class page to see what changes in the table, features and index.",
   "Archetype counts show how many choices are visible and how many more fit your class.",
   "On phones, choose filters, search kinds and book sections without scrolling sideways.",
