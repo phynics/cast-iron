@@ -36,11 +36,7 @@ pub fn Legal() -> impl IntoView {
         <h1>"Legal and attribution"</h1>
         {move || legal.with(|state| match state {
             None => view! { <p class="status" role="status">"Loading…"</p> }.into_fresh(),
-            Some(Err(error)) => view! {
-                <p class="error" role="alert">{error.reader_message()}</p>
-                <p><a href=Route::Settings.href()>"Open Settings"</a></p>
-                {crate::views::util::recovery_details(error.to_string())}
-            }.into_fresh(),
+            Some(Err(error)) => super::util::unreadable(error.to_string()),
             Some(Ok(legal)) => legal_view(legal).into_fresh(),
         })}
         <section aria-labelledby="software">
@@ -53,11 +49,7 @@ pub fn Legal() -> impl IntoView {
         <h2 id="coverage" tabindex="-1">"Coverage"</h2>
         {move || coverage.with(|state| match state {
             None => view! { <p class="status" role="status">"Loading…"</p> }.into_fresh(),
-            Some(Err(error)) => view! {
-                <p class="error" role="alert">{error.reader_message()}</p>
-                <p><a href=Route::Settings.href()>"Open Settings"</a></p>
-                {crate::views::util::recovery_details(error.to_string())}
-            }.into_fresh(),
+            Some(Err(error)) => super::util::unreadable(error.to_string()),
             Some(Ok(report)) => coverage_view(report).into_fresh(),
         })}
         {move || {

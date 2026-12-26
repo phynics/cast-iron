@@ -622,7 +622,7 @@ fn EntryInner(id: EntryId, anchor: Option<String>, book: Option<String>) -> impl
                             <p><a href=search.clone()>"Search for it"</a>" or "<a href=Route::Home.href()>"go to Home"</a>"."</p>
                         })}
                         {(!unknown).then(|| view! {
-                            <p><a href=Route::Settings.href()>"Open Settings"</a>" or "<a href=Route::Home.href()>"go to Home"</a>"."</p>
+                            <p>{super::util::verify_link()}" or "<a href=Route::Home.href()>"go to Home"</a>"."</p>
                             {recovery_details(error.to_string())}
                         })}
                     }.into_fresh()

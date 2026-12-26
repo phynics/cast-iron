@@ -194,14 +194,30 @@ pub fn ArchetypeList(
     let narrowed = move || cart.is_some_and(|c| c.fits.get());
     let nothing_chosen = move || choice.with(ArchFilter::is_empty) && !narrowed();
     let picked = move || cart.is_some_and(|c| !c.picks.with(Vec::is_empty));
-    let fit_count = Memo::new(move |_| {
+    // Fits yours keeps existing picks visible, but only other rows can be added.
+    // Keep and Combine with may have filtered out some of the picks.
+    let fit_counts = Memo::new(move |_| {
         shown.with(|s| {
-            s.compatible
-                .iter()
-                .filter(|&&at| cart.is_some_and(|c| c.fits_row(at)))
-                .count()
+            let Some(cart) = cart else { return (0, 0) };
+            let mut added = 0;
+            let mut available = 0;
+            for &at in &s.compatible {
+                if cart.picks.with(|p| p.contains(&at)) {
+                    added += 1;
+                } else if cart.fits_row(at) {
+                    available += 1;
+                }
+            }
+            (added + available, available)
         })
     });
+    let visible = move || {
+        if narrowed() {
+            fit_counts.get().0
+        } else {
+            shown.with(|s| s.compatible.len())
+        }
+    };
     let has_features = !features.is_empty();
     let keep_menu = MenuState::new();
     let with_menu = MenuState::new();
@@ -246,7 +262,7 @@ pub fn ArchetypeList(
                 let option = MenuOption {
                     value: "fits".into(),
                     label: "Fits yours".into(),
-                    count: fit_count.get() as u32,
+                    count: fit_counts.get().0 as u32,
                     href: all.href(),
                 };
                 menu_panel(
@@ -411,14 +427,14 @@ pub fn ArchetypeList(
         move || {
             let total = choice.with(|choice| archetypes::others(&rows, choice));
             if picked() {
-                let many = fit_count.get();
+                let many = fit_counts.get().1;
                 let title = cart.map(|c| c.title()).unwrap_or_default();
-                format!(
-                    "{}, {} {} your {title}",
-                    fmt::pluralize(total, "archetype", "archetypes"),
-                    many,
-                    if many == 1 { "fits" } else { "fit" }
-                )
+                let mut count = fmt::pluralize(total, "archetype", "archetypes");
+                if !nothing_chosen() {
+                    count = format!("{} of {count}", visible());
+                }
+                let verb = if many == 1 { "fits" } else { "fit" };
+                format!("{count}, {many} more {verb} your {title}")
             } else if nothing_chosen() {
                 fmt::pluralize(total, "archetype", "archetypes")
             } else {
@@ -426,7 +442,7 @@ pub fn ArchetypeList(
             }
         }
     };
-    let none_fit = move || !nothing_chosen() && shown.with(|s| s.compatible.is_empty());
+    let none_fit = move || !nothing_chosen() && visible() == 0;
     let show_all = {
         let route_for = route_for.clone();
         move |_| {

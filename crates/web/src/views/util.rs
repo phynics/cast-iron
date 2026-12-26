@@ -1,7 +1,7 @@
 //! Small helpers shared by views.
 
-use crate::route::{LatePart, late_part};
-use crate::single_file::APP_NAME;
+use crate::route::{LatePart, Route, late_part};
+use crate::single_file::{APP_NAME, SINGLE_FILE};
 use cast_iron_schema::{EntryKind, RelationLabel};
 use leptos::prelude::*;
 use leptos::task::spawn_local;
@@ -241,6 +241,39 @@ pub fn section_label(title: &str) -> String {
         _ => title,
     }
     .to_string()
+}
+
+/// Both editions can verify the library. Only the installed app can update it in place.
+pub fn verify_link() -> AnyView {
+    view! { <a href=Route::About.href()>"Verify library in About"</a> }.into_any()
+}
+
+pub fn update_link() -> AnyView {
+    let label = if SINGLE_FILE {
+        "Look for a newer file in About"
+    } else {
+        "Check now for updates in About"
+    };
+    view! { <a href=Route::About.href()>{label}</a> }.into_any()
+}
+
+/// The manifest lacks a feature that a newer library may have.
+pub fn old_library(message: &'static str) -> AnyView {
+    view! { <p class="notice">{message}</p><p>{update_link()}</p> }.into_any()
+}
+
+/// A file the manifest promised could not be read.
+pub fn library_error(message: &'static str, detail: String) -> AnyView {
+    view! {
+        <p class="error" role="alert">{message}</p>
+        <p>{verify_link()}</p>
+        {recovery_details(detail)}
+    }
+    .into_any()
+}
+
+pub fn unreadable(detail: String) -> AnyView {
+    library_error(crate::library::UNREADABLE, detail)
 }
 
 /// The engine's own text for a bug report, behind a closed disclosure under a recovery message.

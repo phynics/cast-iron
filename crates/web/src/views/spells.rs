@@ -8,7 +8,7 @@ use crate::app::use_app;
 use crate::density::{self, Density};
 use crate::fmt;
 use crate::graph::{ListedSpell, find_list, level_counts, list_total, listed_spells};
-use crate::library::{Library, LibraryError, use_library};
+use crate::library::{Library, use_library};
 use crate::list_filter::{FacetValue, Names, RowFacets, needle};
 use crate::page_index::Row as Place;
 use crate::route::{self, ListSort, Route, Stop, level_anchor, use_route};
@@ -77,22 +77,7 @@ fn level_label(level: u8) -> String {
     fmt::spell_level(level)
 }
 
-fn missing_lists() -> impl IntoView {
-    view! {
-        <p class="notice">
-            "This library has no spell lists. It was installed before they existed. "
-            "Open Settings and check for a library update."
-        </p>
-        <p><a href=Route::Settings.href()>"Open Settings"</a></p>
-    }
-}
-
-fn load_failed(error: &LibraryError) -> impl IntoView + use<> {
-    view! {
-        <p class="error" role="alert">{error.to_string()}</p>
-        <p><a href=Route::Settings.href()>"Open Settings"</a></p>
-    }
-}
+const NO_LISTS: &str = "This library has no spell lists.";
 
 fn spell_crumbs(last: Option<(&'static str, Route)>) -> impl IntoView {
     let mut items = vec![Crumb::new("Spells", Route::browse_kind(EntryKind::Spell))];
@@ -135,8 +120,8 @@ pub fn SpellsHub() -> impl IntoView {
                 None => {
                     view! { <p class="muted list-count" role="status" aria-live="polite">"Loading spell lists…"</p> }.into_fresh()
                 }
-                Some(Err(error)) => load_failed(error).into_fresh(),
-                Some(Ok(None)) => missing_lists().into_fresh(),
+                Some(Err(error)) => super::util::unreadable(error.to_string()),
+                Some(Ok(None)) => super::util::old_library(NO_LISTS),
                 Some(Ok(Some(lists))) => {
                     let (common, rest) = picker_groups(lists);
                     let common_jumps = common.iter().map(|l| class_jump(l)).collect_view();
@@ -199,11 +184,11 @@ pub fn SpellListView(class: String) -> impl IntoView {
             }
             .into_fresh(),
             Some(Err(error)) => view! {
-                <div class="wide list-page">{spell_crumbs(None)}<h1 tabindex="-1">"Spell list"</h1>{load_failed(error)}</div>
+                <div class="wide list-page">{spell_crumbs(None)}<h1 tabindex="-1">"Spell list"</h1>{super::util::unreadable(error.to_string())}</div>
             }
             .into_fresh(),
             Some(Ok(None)) => view! {
-                <div class="wide list-page">{spell_crumbs(None)}<h1 tabindex="-1">"Spell list"</h1>{missing_lists()}</div>
+                <div class="wide list-page">{spell_crumbs(None)}<h1 tabindex="-1">"Spell list"</h1>{super::util::old_library(NO_LISTS)}</div>
             }
             .into_fresh(),
             Some(Ok(Some(lists))) => {

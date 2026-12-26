@@ -609,33 +609,44 @@ for (const { kind, address, row: rowOf, late, open = [] } of pageKinds) {
 }
 
 test("Back to another part of the same book page finds the row that was left far down a long list (#1033)", async ({ page }) => {
-  await page.setViewportSize({ width: 390, height: 844 });
-  await installLibrary(page);
-  await page.goto("#/browse/book/core-rulebook?kind=item");
-  const row = page.locator("ul.book-rows > li > a").nth(300);
-  await expect(row).toBeAttached();
-  await row.evaluate((el) => el.scrollIntoView({ block: "center" }));
-  // The rows above have their page numbers, so they are in memory on Back.
-  await expect(page.locator("ul.book-rows > li").nth(300)).toContainText(/p\. \d/);
-  await frames(page, 20);
-  // The press comes before the scroll event of its frame, and the link stands in a bar that sticks: only
-  // the offset at the press tells the place.
-  const left = await row.evaluate((el) => {
-    scrollBy(0, -7);
-    const top = el.getBoundingClientRect().top;
-    document.querySelector<HTMLAnchorElement>('#book-parts a[href$="kind=class"]')!.click();
-    return top;
-  });
-  await expect(page).toHaveURL(/kind=class$/);
-  await expect(page.locator("ul.book-rows > li").first()).toBeInViewport();
-  await page.goBack();
-  await expect(page).toHaveURL(/kind=item$/);
-  await expectInPlace(page, row, left);
+  // A wide book keeps its links beside the list. On a phone the sticky Section button opens them.
+  for (const width of [390, 1280]) {
+    const row = await farDownItems(page, width);
+    await page.evaluate(() => { history.scrollRestoration = "manual"; });
+    const parts = page.getByRole("navigation", { name: "Parts of this book" });
+    const section = parts.getByRole("button", { name: /^Section / });
+    const classes = { name: /^Classes / };
+    const phone = width === 390;
+    const control = phone ? section : parts.getByRole("link", classes);
+    await expect(control).toBeInViewport();
+    await control.focus();
+    await expect(row).toBeInViewport();
+
+    // Enter activates the sticky control before the scroll event of this frame. Back must
+    // use the offset at the press, including the last seven pixels.
+    const top = await inView(row);
+    await control.evaluate((el) => el.addEventListener("keydown", () => scrollBy(0, -7), { once: true }));
+    await page.keyboard.press("Enter");
+    if (phone) {
+      const sheet = page.getByRole("dialog", { name: "Parts of this book" });
+      await expect(sheet.getByRole("link", { name: /^Items / })).toHaveAttribute("aria-current", "true");
+      await sheet.getByRole("link", classes).press("Enter");
+      await expect(sheet).toHaveCount(0);
+      await expect(section).toHaveAccessibleName(/^Section Classes /);
+      await expect(section).toBeFocused();
+    }
+    await expect(page).toHaveURL(/kind=class$/);
+    await expect(page.locator("ul.book-rows > li").first()).toBeInViewport();
+    await page.goBack();
+    await expect(page).toHaveURL(/kind=item$/);
+    if (phone) await expect(section).toHaveAccessibleName(/^Section Items /);
+    await expectInPlace(page, row, top + 7);
+  }
 });
 
 /** Scrolls to a row far down the items of a long book and returns it, when its page numbers are there. */
-async function farDownItems(page: Page) {
-  await page.setViewportSize({ width: 390, height: 844 });
+async function farDownItems(page: Page, width = 390) {
+  await page.setViewportSize({ width, height: 844 });
   await installLibrary(page);
   await page.goto("#/browse/book/core-rulebook?kind=item");
   const rows = page.locator("ul.book-rows > li");
