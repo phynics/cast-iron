@@ -914,8 +914,12 @@ many more fit. The `Show` menu offers `Fits yours` and `All archetypes` in the s
 order. The existing `Keep` and `Combine with` menus still narrow that list.
 
 The Special column strikes the old name at each level it is lost and links the new feature at
-the level it is gained. When both happen at the same level the names stand together. A wholly
-replaced feature keeps its heading struck through, with the new text and its source below it.
+the level it is gained. When both happen at the same level the names stand together. A name can
+cross spans of emphasis or include a spell link. The original styling and links stay, and footnote
+markers stay outside the strikeout. An uncertain name stays as printed, with any gains for that
+level listed separately.
+
+A wholly replaced feature keeps its heading struck through, with the new text and its source below it.
 The new index rows take the old row's place. A partial change keeps the printed text and names
 the trade. Any retained rules, including subsections, come before the new feature. `Show as
 printed` above the class card and in the cart switches the table, features and index together.

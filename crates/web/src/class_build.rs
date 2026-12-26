@@ -6,6 +6,11 @@ use crate::page_index::{Note, Row as IndexRow};
 use crate::route::Stop;
 use cast_iron_schema::headings::{FeatureHead, feature_heads, plain_text};
 use cast_iron_schema::{Block, EntryId, RuleEntry, TradeOp};
+use std::ops::Range;
+
+/// One placeholder per resolved citation in the matching text. Its superscript and
+/// link stay in the renderer, outside the strikeout.
+pub const CITATION: char = '\u{fffc}';
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Addition {
@@ -252,11 +257,15 @@ impl Class {
     pub fn special(&self, picks: &[usize], level: u8, text: &str) -> Vec<Item> {
         let mut items = Vec::new();
         let mut used = Vec::new();
-        for name in text.split(", ") {
+        let mut start = 0;
+        for printed in text.split(", ") {
+            let name = printed.trim_end_matches(CITATION);
             let mut item = Item {
-                name: name.into(),
+                printed: Some(start..start + printed.len()),
+                name_end: start + name.len(),
                 ..Default::default()
             };
+            start += printed.len() + ", ".len();
             let mut matching = self.features.iter().filter(|f| matches_name(name, &f.name));
             if let Some(feature) = matching.next()
                 && matching.next().is_none()
@@ -295,7 +304,10 @@ impl Class {
             for (i, add) in self.additions[p].iter().enumerate() {
                 if add.head.level == Some(level) && !used.contains(&(p, i)) && self.belongs(p, add)
                 {
-                    if items.len() == 1 && matches!(items[0].name.as_str(), "" | "-" | "—") {
+                    if items.len() == 1
+                        && items[0].printed.is_some()
+                        && matches!(text, "" | "-" | "—")
+                    {
                         items.clear();
                     }
                     items.push(Item {
@@ -311,7 +323,10 @@ impl Class {
 
 #[derive(Default, PartialEq, Debug)]
 pub struct Item {
-    pub name: String,
+    /// Byte range in the matching text. None for a gain with no corresponding cost.
+    pub printed: Option<Range<usize>>,
+    /// Excludes trailing footnote markers, which keep their links after the name.
+    pub name_end: usize,
     pub replaced: bool,
     pub changed: bool,
     pub new: Vec<(usize, usize)>,
@@ -401,6 +416,13 @@ mod tests {
             additions: vec![vec![]],
         };
         assert!(class.special(&[0], 3, "Trap sense +1")[0].replaced);
+        let cell = format!("Élan, Trap sense +1{CITATION}, Evasion");
+        let items = class.special(&[0], 3, &cell);
+        let span = items[1].printed.clone().unwrap();
+        assert!(items[1].replaced);
+        assert_eq!(&cell[span.start..items[1].name_end], "Trap sense +1");
+        assert_eq!(&cell[items[1].name_end..span.end], CITATION.to_string());
+        assert_eq!(&cell[items[2].printed.clone().unwrap()], "Evasion");
         assert!(!class.special(&[0], 3, "Improved trap sense +1")[0].replaced);
         assert!(!class.places(&[0])[0].replaced, "no replacement text");
         class.features.push(feature("other"));
@@ -456,18 +478,25 @@ mod tests {
             }]],
         };
         let items = class.special(&[0], 2, "Evasion");
-        assert_eq!(items[0].name, "Evasion");
+        assert_eq!(items[0].printed, Some(0..7));
         assert!(!items[0].replaced);
         assert_eq!(items[1].new, [(0, 0)]);
-        let empty = class.special(&[0], 2, "-");
-        assert_eq!(empty.len(), 1);
-        assert_eq!(empty[0].new, [(0, 0)]);
+        for name in ["", "-", "—"] {
+            let empty = class.special(&[0], 2, name);
+            assert_eq!(empty.len(), 1);
+            assert_eq!(empty[0].new, [(0, 0)]);
+        }
         let cost = class.special(&[0], 3, "Trap sense +1");
         assert!(cost[0].replaced && cost[0].new.is_empty());
         class.additions[0][0].head.level = Some(3);
         let together = class.special(&[0], 3, "Trap sense +1");
         assert_eq!(together.len(), 1);
         assert_eq!(together[0].new, [(0, 0)]);
+        class.features.push(feature("ambiguous"));
+        let unmatched = class.special(&[0], 3, "Trap sense +1");
+        assert!(!unmatched[0].replaced);
+        assert_eq!(unmatched[1].new, [(0, 0)]);
+        class.features.pop();
         class.rows[0].trades[0].feature.class = Some(EntryId::parse("ref/class/other").unwrap());
         let other = class.special(&[0], 3, "Trap sense +1");
         assert_eq!(other.len(), 1);

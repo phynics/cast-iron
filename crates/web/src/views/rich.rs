@@ -17,6 +17,7 @@ use cast_iron_schema::{
 };
 use leptos::prelude::*;
 use std::collections::{BTreeMap, BTreeSet};
+use std::ops::Range;
 use std::sync::atomic::{AtomicU32, Ordering};
 
 // ---- pure helpers -----------------------------------------------------------------------
@@ -1089,6 +1090,115 @@ pub fn muted_line(class: &'static str, parts: &[String]) -> AnyView {
     view! { <p class=class>{items}</p> }.into_any()
 }
 
+/// Resolving a citation changes the note's back links. Do it once, in document
+/// order, even when the cart will draw the same marker many times.
+struct Marker {
+    id: String,
+    href: String,
+    name: String,
+    shown: Vec<Inline>,
+}
+
+impl Marker {
+    fn view(&self) -> AnyView {
+        view! {
+            <sup class="fn-ref" id=self.id.clone()>
+                <a href=self.href.clone() aria-label=self.name.clone()>{inlines(&self.shown)}</a>
+            </sup>
+        }
+        .into_any()
+    }
+}
+
+/// A projection for matching, paired with the original inlines for display. The
+/// positions are byte offsets so even a separator across two nodes is unambiguous.
+pub(super) struct SpecialCell {
+    pub text: String,
+    spans: Vec<(Range<usize>, Inline, Option<Marker>)>,
+}
+
+impl Renderer {
+    fn special_cell(&mut self, items: &[Inline]) -> SpecialCell {
+        let mut text = String::new();
+        let mut spans = Vec::new();
+        for (i, item) in items.iter().enumerate() {
+            let start = text.len();
+            let marker = self.marker(i.checked_sub(1).map(|j| &items[j]), item);
+            if marker.is_some() {
+                text.push(crate::class_build::CITATION);
+            } else {
+                matching_text(item, &mut text);
+            }
+            spans.push((start..text.len(), item.clone(), marker));
+        }
+        SpecialCell { text, spans }
+    }
+}
+
+// Links and scripts are indivisible. A comma in a link label cannot divide
+// the link into two features. Preserve byte positions for the slices below.
+fn matching_text(item: &Inline, text: &mut String) {
+    match item {
+        Inline::Em { c } | Inline::Strong { c } => {
+            for child in c {
+                matching_text(child, text);
+            }
+        }
+        Inline::Text { v } => text.push_str(v),
+        Inline::Break => text.push(' '),
+        Inline::Link { c, .. } | Inline::Sup { c } | Inline::Sub { c } => {
+            text.push_str(&plain_text(c).replace(',', "\x1f"));
+        }
+    }
+}
+
+/// Keep every complete node. Only text and emphasis spanning a boundary
+/// need to be sliced, as in the Inquisitor's italic "detect alignment,".
+fn portion(item: &Inline, range: Range<usize>) -> Inline {
+    match item {
+        Inline::Text { v } => Inline::text(&v[range]),
+        Inline::Em { c } | Inline::Strong { c } => {
+            let mut start = 0;
+            let mut children = Vec::new();
+            for child in c {
+                let end = start + plain_text(std::slice::from_ref(child)).len();
+                if start < range.end && end > range.start {
+                    children.push(portion(
+                        child,
+                        range.start.saturating_sub(start)..range.end.min(end) - start,
+                    ));
+                }
+                start = end;
+            }
+            if matches!(item, Inline::Em { .. }) {
+                Inline::Em { c: children }
+            } else {
+                Inline::Strong { c: children }
+            }
+        }
+        _ => item.clone(),
+    }
+}
+
+impl SpecialCell {
+    pub fn render(&self, range: Range<usize>) -> Vec<AnyView> {
+        let mut out = Vec::new();
+        if range.is_empty() && !self.text.is_empty() {
+            return out;
+        }
+        for (span, item, marker) in &self.spans {
+            if range.start <= span.start && range.end >= span.end {
+                out.push(marker.as_ref().map_or_else(|| inline(item), Marker::view));
+            } else if span.start < range.end && span.end > range.start {
+                let part =
+                    range.start.saturating_sub(span.start)..range.end.min(span.end) - span.start;
+                out.push(inline(&portion(item, part)));
+            }
+        }
+        out
+    }
+}
+
 impl Renderer {
     /// Paragraph inlines. On an entry page, a footnote marker that cites a note of this entry
     /// becomes a link to it, and gets an id so the note can link back.
@@ -1105,7 +1215,7 @@ impl Renderer {
         for (index, item) in items.iter().enumerate() {
             let previous = index.checked_sub(1).and_then(|before| items.get(before));
             match self.marker(previous, item) {
-                Some(view) => out.push(view),
+                Some(marker) => out.push(marker.view()),
                 None if label_changes => out.extend(inlines_with_changed(
                     std::slice::from_ref(item),
                     &self.changed,
@@ -1116,7 +1226,7 @@ impl Renderer {
         out
     }
 
-    fn marker(&mut self, previous: Option<&Inline>, item: &Inline) -> Option<AnyView> {
+    fn marker(&mut self, previous: Option<&Inline>, item: &Inline) -> Option<Marker> {
         let Inline::Sup { c } = item else {
             return None;
         };
@@ -1129,11 +1239,12 @@ impl Renderer {
             [Inline::Link { c: inner, .. }] => inner.as_slice(),
             _ => c.as_slice(),
         };
-        let href = state.href(&info.key);
-        let content = vec![
-            view! { <a href=href aria-label=info.name.clone()>{inlines(shown)}</a> }.into_any(),
-        ];
-        Some(view! { <sup class="fn-ref" id=id>{content}</sup> }.into_any())
+        Some(Marker {
+            id,
+            href: state.href(&info.key),
+            name: info.name.clone(),
+            shown: shown.to_vec(),
+        })
     }
 
     /// The notes of the entry as one `<aside>`, after the rules text. The note keeps the DOM id
@@ -1535,10 +1646,9 @@ impl Renderer {
                         } else {
                             let content = if special == Some(i)
                                 && let Some(page) = self.class_page
-                                && let [Inline::Text { v }] = cell.content.as_slice()
                                 && let Some(level) = crate::class_build::level(row)
                             {
-                                vec![page.special(level, v.clone())]
+                                vec![page.special(level, self.special_cell(&cell.content))]
                             } else {
                                 self.cell_content(&cell.content, breakable)
                             };
@@ -2072,6 +2182,71 @@ mod tests {
             anchor: Some(anchor.to_string()),
             c: vec![text(label)],
         }]
+    }
+
+    #[test]
+    fn special_matches_across_formatting_and_preserves_the_original_links() {
+        let link = Inline::Link {
+            target: EntryId::parse("ref/spell/discern-lies").unwrap(),
+            anchor: None,
+            c: vec![text("discern lies")],
+        };
+        let italic = Inline::Em {
+            c: vec![
+                text("initiative, "),
+                Inline::Strong {
+                    c: vec![link.clone()],
+                },
+                text(","),
+            ],
+        };
+        let cell =
+            Renderer::new(&[]).special_cell(&[text("Cunning "), italic.clone(), text(" track")]);
+        assert_eq!(cell.text, "Cunning initiative, discern lies, track");
+        assert_eq!(
+            portion(&italic, 0..10),
+            Inline::Em {
+                c: vec![text("initiative")]
+            }
+        );
+        assert_eq!(
+            portion(&italic, 12..24),
+            Inline::Em {
+                c: vec![Inline::Strong { c: vec![link] }]
+            }
+        );
+        assert_eq!(portion(&italic, 24..25), Inline::Em { c: vec![text(",")] });
+        assert_eq!(cell.spans[1].1, italic);
+    }
+
+    #[test]
+    fn special_records_each_citation_once_and_keeps_the_original_exponent() {
+        let mut renderer = Renderer::new(&[]);
+        renderer.notes = Some(note_state(vec![note("footnote-1", "1", 2)]));
+        let cell = renderer.special_cell(&[
+            text("Track"),
+            Inline::Sup { c: vec![text("1")] },
+            text(", 10"),
+            Inline::Sup { c: vec![text("1")] },
+            text(", Bane"),
+            Inline::Sup {
+                c: linked_marker("1", "footnote-1"),
+            },
+        ]);
+        let mark = crate::class_build::CITATION;
+        assert_eq!(cell.text, format!("Track{mark}, 101, Bane{mark}"));
+        assert!(cell.spans[3].2.is_none());
+        let first = cell.spans[1].2.as_ref().unwrap();
+        let last = cell.spans[5].2.as_ref().unwrap();
+        assert_eq!(first.id, "fnref-footnote-1-1");
+        assert_eq!(last.id, "fnref-footnote-1-2");
+        assert_eq!(last.shown, [text("1")]);
+        assert_eq!(first.href, last.href);
+        assert_eq!(last.name, "Note 1");
+        assert_eq!(
+            renderer.notes.unwrap().cited_by[0],
+            [first.id.clone(), last.id.clone()]
+        );
     }
 
     #[test]

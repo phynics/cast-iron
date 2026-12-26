@@ -685,3 +685,54 @@ test("Rule links in class features retain keyboard and hover previews", async ({
   await link.hover();
   await expect(title).toHaveText("Concealment");
 });
+
+test("Mixed Special cells keep spell links and emphasis with picks and as printed", async ({ page }) => {
+  await installLibrary(page);
+  const cart = page.locator(".cart");
+  const printed = cart.getByRole("button", { name: "Show as printed" });
+  await openClass(page, "ref/class/summoner", 390);
+  const first = special(page, 1);
+  const summon = first.locator('em > a.xref[href="#/entry/ref/spell/summon-monster-1"]');
+  const original = "Cantrips, eidolon, life link, summon monster I";
+  await expect(first).toHaveText(original);
+  await expect(summon).toHaveText("summon monster I");
+  await action(page, "Synthesist").click();
+  await expect(first.locator("s")).toHaveText(["eidolon", "life link"]);
+  await expect(first.getByRole("link")).toHaveText(["Fused Eidolon", "Fused Link", "summon monster I"]);
+  await expect(summon).toHaveText("summon monster I");
+  await page.locator("#cart-bar").click();
+  await printed.click();
+  await expect(first).toHaveText(original);
+  await expect(first.locator("s")).toHaveCount(0);
+  await expect(summon).toHaveText("summon monster I");
+  await page.locator(".cart-mode").getByRole("button", { name: "Show your summoner" }).click();
+  await first.getByRole("link", { name: "Fused Link" }).click();
+  await expect(page.locator('.feature-head [id$="--fused-link"]')).toBeInViewport();
+  expect(await overflow(page)).toBeLessThanOrEqual(0);
+
+  await openClass(page, "ref/class/inquisitor", 1280);
+  const second = special(page, 2);
+  const fifth = special(page, 5);
+  const spell = 'em > a.xref[href="#/entry/ref/spell/discern-lies"]';
+  const asPrinted = async () => {
+    await expect(second).toHaveText("Cunning initiative, detect alignment, track");
+    await expect(second.locator("em")).toHaveText("detect alignment,");
+    await expect(fifth).toHaveText("Bane, discern lies");
+    await expect(fifth.locator(spell)).toHaveText("discern lies");
+    await expect(page.locator(".progression-table s")).toHaveCount(0);
+  };
+  await asPrinted();
+  await action(page, "Infiltrator").click();
+  // The comma is inside the emphasis, the following space outside it.
+  await expect(second.locator("em")).toHaveText("detect alignment,");
+  await expect(second.locator("s")).toHaveText("track");
+  await expect(second.getByRole("link")).toHaveText("Forbidden Lore");
+  await expect(fifth.locator("s").locator(spell)).toHaveText("discern lies");
+  await expect(fifth.getByRole("link")).toHaveText(["discern lies", "Necessary Lies"]);
+  await printed.click();
+  await asPrinted();
+  await cart.getByRole("button", { name: "Show your inquisitor" }).click();
+  await expect(fifth.locator("s").locator(spell)).toHaveText("discern lies");
+  await cart.getByRole("button", { name: "Remove all" }).click();
+  await asPrinted();
+});

@@ -511,28 +511,45 @@ impl ClassPage {
         Some((data.features[at].text.len(), view, gains))
     }
 
-    pub fn special(self, level: u8, text: String) -> AnyView {
+    pub(super) fn special(self, level: u8, cell: rich::SpecialCell) -> AnyView {
         live(move || {
             let data = self.data();
             let picks = self.shown.get();
+            let text = &cell.text;
             if picks.is_empty() {
-                return text.clone().into_any();
+                return cell.render(0..text.len()).into_fresh();
             }
             let mut out = Vec::new();
-            for item in data.special(&picks, level, &text) {
-                if !out.is_empty() {
-                    out.push(", ".into_any());
+            let mut cursor = 0;
+            for item in data.special(&picks, level, text) {
+                if !item.replaced && !item.changed && item.new.is_empty() {
+                    continue;
                 }
-                let beside = !item.name.is_empty();
-                if item.replaced {
-                    out.push(
-                        view! { <s>{item.name}</s><span class="sr-only">" (replaced)"</span> }
-                            .into_any(),
-                    );
-                } else if beside {
-                    out.push(item.name.into_any());
-                    if item.changed {
+                let beside = item.printed.is_some();
+                if let Some(span) = item.printed {
+                    let end = item.name_end;
+                    out.extend(cell.render(cursor..span.start));
+                    let name = cell.render(span.start..end);
+                    if item.replaced {
+                        out.push(
+                            view! { <s>{name}</s><span class="sr-only">" (replaced)"</span> }
+                                .into_any(),
+                        );
+                    } else {
+                        out.extend(name);
+                    }
+                    out.extend(cell.render(end..span.end));
+                    cursor = span.end;
+                    if item.changed && !item.replaced {
                         out.push(view! { <span class="muted">" (changed)"</span> }.into_any());
+                    }
+                } else {
+                    if !matches!(text.as_str(), "" | "-" | "—") {
+                        out.extend(cell.render(cursor..text.len()));
+                    }
+                    cursor = text.len();
+                    if !out.is_empty() {
+                        out.push(", ".into_any());
                     }
                 }
                 for (p, i) in item.new {
@@ -544,6 +561,7 @@ impl ClassPage {
                     out.push(view! { <a href=move || {self.address(Some(key.clone()))}>{add.head.name.clone()}</a> }.into_any());
                 }
             }
+            out.extend(cell.render(cursor..text.len()));
             out.into_fresh()
         })
     }

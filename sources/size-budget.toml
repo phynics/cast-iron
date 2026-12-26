@@ -165,7 +165,7 @@ largest_file_bytes = 30970000
 # together with the creature index (#1218), brought the build from 5,084,956 to 5,092,310 bytes.
 # Feat chains (#1183): the two-pane browser, follower search and the outline of mandatory steps
 # added 35,070 bytes to the 5,092,310 of main. Measured 5,127,380 bytes.
-# The class cart (#1105) adds the trade matcher for the table, in-place feature and index
-# updates, and controls for picks, swaps and shared links. Estimated 5,172,851 bytes (+45,471).
-# Keep about 4 KB of room.
-wasm_bytes = 5177000
+# The class cart (#1105) adds picks, swaps and shared links, updates the features and index,
+# and marks up the table while keeping styled names, spell links and citations. With feat
+# chains the build measures 5,185,535 bytes (+58,155). Leave 4,065 bytes of room.
+wasm_bytes = 5189600
