@@ -18,6 +18,14 @@
 # `cargo xtask check` validates this file.
 
 [[release]]
+version = "1.6.0"
+corpus = "v1.0.0"
+app = [
+  "Choose a creature from a summon spell and see its stats with a template or Augment Summoning.",
+]
+library = []
+
+[[release]]
 version = "1.5.0"
 date = "2026-12-26"
 corpus = "v1.0.0"
