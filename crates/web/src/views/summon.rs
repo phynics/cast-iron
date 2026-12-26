@@ -40,7 +40,7 @@ struct Casting {
     slot: RwSignal<usize>,
     slots: StoredValue<Vec<usize>>,
     applied: RwSignal<bool>,
-    current: StoredValue<Option<Selected>>,
+    current: StoredValue<Option<Shared<Selected>>>,
     return_to: RwSignal<Option<(usize, i32)>>,
 }
 
@@ -67,7 +67,7 @@ struct Return {
     slot: usize,
     slots: Vec<usize>,
     applied: bool,
-    current: Option<Selected>,
+    current: Option<Shared<Selected>>,
 }
 
 thread_local! {
@@ -612,7 +612,7 @@ fn item_view(cast: Casting, key: usize, item: &Item, choices: &Facets) -> AnyVie
     let show = on(move |opener| {
         let mut selected = selected.clone();
         selected.offset = list_body().map_or(0, |el| el.scroll_top());
-        cast.current.set_value(Some(selected));
+        cast.current.set_value(Some(Shared::new(selected)));
         cast.slot.set(cast.slots.with_value(|slots| slots[key]));
         cast.applied.set(true);
         cast.open_creature(opener, false);
@@ -629,16 +629,16 @@ fn row_id(key: usize) -> String {
 
 impl Casting {
     fn open_creature(self, opener: tool::Opener, picker: bool) {
-        let sheet = Sheet::new(move || {
-            self.current
-                .with_value(|current| creature::view(self, current.as_ref().unwrap()))
-        })
-        .asks()
-        .closed(move |_| {
-            if let Some(selected) = self.current.try_update_value(Option::take).flatten() {
-                self.return_to.set(Some((selected.key, selected.offset)));
-            }
-        });
+        let Some(selected) = self.current.get_value() else {
+            return;
+        };
+        let sheet = Sheet::new(move || creature::view(self, &selected))
+            .asks()
+            .closed(move |_| {
+                if let Some(selected) = self.current.try_update_value(Option::take).flatten() {
+                    self.return_to.set(Some((selected.key, selected.offset)));
+                }
+            });
         if picker {
             self.sheets.push(sheet, opener);
             self.open_picker(None);
@@ -648,18 +648,18 @@ impl Casting {
     }
 
     fn open_picker(self, opener: tool::Opener) {
+        let Some(selected) = self.current.get_value() else {
+            return;
+        };
         self.sheets.open(
             Sheet::new(move || {
-                self.current.with_value(|current| {
-                    let selected = current.as_ref().unwrap();
-                    creature::picker(
-                        self,
-                        &selected.row,
-                        &selected.stats,
-                        self.slot.get_untracked(),
-                        self.applied,
-                    )
-                })
+                creature::picker(
+                    self,
+                    &selected.row,
+                    &selected.stats,
+                    self.slot.get_untracked(),
+                    self.applied,
+                )
             })
             .asks(),
             opener,
