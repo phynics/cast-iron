@@ -287,7 +287,7 @@ pub(crate) fn check_statistic_sections(corpus: &Corpus, rows: &[SectionRow], rep
 mod tests {
     use super::*;
     use crate::check_printed_trades::parse_exceptions;
-    use crate::testkit::{corpus_in_format, heading, link, paragraph, rule};
+    use crate::testkit::{corpus, heading, link, paragraph, rule};
     use cast_iron_schema::{
         ArchetypeFields, Block, EntryId, FeatureFact, FeatureRef, Inline, Relation, RelationKind,
         TradeOp, TypedFields, class_statistics,
@@ -352,7 +352,7 @@ mod tests {
     /// The warnings of the section check for an archetype with one section.
     fn warnings(anchor: &str, title: &str, features: &[&str], trades: Vec<Trade>) -> Vec<String> {
         let body = vec![heading(Some(anchor), title), text("Any.")];
-        let corpus = corpus_in_format(4, vec![rogue(), archetype(body, features, trades)]);
+        let corpus = corpus(vec![rogue(), archetype(body, features, trades)]);
         let mut report = Report::default();
         check_statistic_sections(&corpus, &[], &mut report);
         assert!(report.problems.is_empty(), "{:?}", report.problems);
@@ -397,7 +397,7 @@ mod tests {
         ] {
             let body = vec![text(&format!("This ability alters {printed}."))];
             let entry = archetype(body, &[], vec![trade(printed, Some(anchor), None)]);
-            let report = crate::check(&corpus_in_format(4, vec![rogue(), entry]));
+            let report = crate::check(&corpus(vec![rogue(), entry]));
             assert!(
                 report.problems.is_empty(),
                 "{printed}: {:?}",
@@ -412,7 +412,7 @@ mod tests {
         // Another name is still no anchor, and the message lists the statistics.
         let body = vec![text("This ability alters skills.")];
         let entry = archetype(body, &[], vec![trade("Skills", Some("skills"), None)]);
-        let report = crate::check(&corpus_in_format(4, vec![rogue(), entry]));
+        let report = crate::check(&corpus(vec![rogue(), entry]));
         assert_eq!(report.problems.len(), 1, "{:?}", report.problems);
         assert!(
             report.problems[0].contains(
@@ -427,7 +427,7 @@ mod tests {
     fn a_class_heading_may_not_take_a_reserved_anchor() {
         let found = |entry| {
             let mut report = Report::default();
-            check_reserved_anchors(&corpus_in_format(4, vec![entry]), &mut report);
+            check_reserved_anchors(&corpus(vec![entry]), &mut report);
             report.problems
         };
         let problems = found(class(&[("class-skills", "Class Skills")]));
@@ -456,7 +456,7 @@ mod tests {
                 "class skills",
             )])],
         );
-        let report = crate::check(&corpus_in_format(4, vec![rogue(), entry]));
+        let report = crate::check(&corpus(vec![rogue(), entry]));
         assert_eq!(report.problems.len(), 1, "{:?}", report.problems);
         assert!(
             report.problems[0].contains("points at a heading that does not exist"),
@@ -554,7 +554,7 @@ mod tests {
             heading(Some("class-skills"), "Class Skills"),
             text("Bluff."),
         ];
-        let corpus = corpus_in_format(4, vec![familiar, archetype(body, &[], vec![])]);
+        let corpus = corpus(vec![familiar, archetype(body, &[], vec![])]);
         let mut report = Report::default();
         check_statistic_sections(&corpus, &[], &mut report);
         assert!(report.warnings.is_empty(), "{:?}", report.warnings);
@@ -571,7 +571,7 @@ issue = "phynics/cast-iron#940"
     /// The problems and warnings for an archetype with an Alignment section and these rows.
     fn with_rows(rows: &str, trades: Vec<Trade>) -> (Vec<String>, Vec<String>) {
         let body = vec![heading(Some("alignment"), "Alignment"), text("Any.")];
-        let corpus = corpus_in_format(4, vec![rogue(), archetype(body, &[], trades)]);
+        let corpus = corpus(vec![rogue(), archetype(body, &[], trades)]);
         let mut report = Report::default();
         let rows = parse_exceptions(rows).unwrap().sections;
         check_statistic_sections(&corpus, &rows, &mut report);

@@ -1,8 +1,8 @@
 ---
 title: "Provable trade resolution and the corpus format 2 migration"
 date: 2026-11-17
-status: current
-superseded_by: []
+status: partly-superseded
+superseded_by: ["2026-12-26-retire-corpus-formats-1-to-3"]
 issues: [251, 451]
 prs: []
 area: corpus

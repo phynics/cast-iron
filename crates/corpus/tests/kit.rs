@@ -128,8 +128,6 @@ fn the_examples_check_as_one_corpus_with_no_drift() {
             groups
         },
         books: BookIndex { books: vec![] },
-        books_text: String::new(),
-        layout: cast_iron_corpus::BookLayout::Split,
         book_texts: Default::default(),
         legal: LegalNotices {
             licenses: vec![LicenseText {

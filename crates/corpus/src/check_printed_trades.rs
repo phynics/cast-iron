@@ -393,7 +393,7 @@ fn check_sentences(corpus: &Corpus, rows: &[Row], report: &mut Report) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::testkit::{corpus_in_format, heading, paragraph, rule};
+    use crate::testkit::{corpus, heading, paragraph, rule};
     use cast_iron_schema::{ArchetypeFields, FeatureFact, Inline, Trade, TradeOp, TypedFields};
 
     fn text(text: &str) -> Block {
@@ -537,7 +537,7 @@ mod tests {
             ],
         );
         assert!(found(entry.clone()).is_empty());
-        let corpus = corpus_in_format(4, vec![entry.clone()]);
+        let corpus = corpus(vec![entry.clone()]);
         let stored = corpus.entries.values().next().unwrap();
         assert!(!crate::drift::find_drift(stored).is_empty());
     }
@@ -649,7 +649,7 @@ mod tests {
         assert!(found(entry).is_empty());
     }
 
-    fn corpus() -> Corpus {
+    fn example_corpus() -> Corpus {
         let entry = archetype(
             body(
                 "This alters her other class features, as detailed in each relevant class feature.",
@@ -657,7 +657,7 @@ mod tests {
             &["skilled", "natural-leaper"],
             vec![track()],
         );
-        corpus_in_format(4, vec![entry])
+        corpus(vec![entry])
     }
 
     const ROW: &str = r#"
@@ -672,7 +672,7 @@ issue = "phynics/cast-iron#540"
     fn messages(exceptions: &str) -> Vec<String> {
         let rows = parse_exceptions(exceptions).unwrap().sentences;
         let mut report = Report::default();
-        check_sentences(&corpus(), &rows, &mut report);
+        check_sentences(&example_corpus(), &rows, &mut report);
         let mut all = report.problems;
         all.extend(report.warnings);
         all

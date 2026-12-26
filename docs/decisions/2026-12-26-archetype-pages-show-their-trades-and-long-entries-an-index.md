@@ -2,7 +2,7 @@
 title: "Archetype pages show their trades, and long entries have an index"
 date: 2026-12-26
 status: partly-superseded
-superseded_by: [2026-12-26-creature-page-index]
+superseded_by: ["2026-12-26-creature-page-index"]
 issues: [1185]
 prs: []
 area: ui

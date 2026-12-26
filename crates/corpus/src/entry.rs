@@ -154,7 +154,7 @@ pub fn write_entry_with_access(entry: &RuleEntry, access: &[Access], config: &Co
     write_sources(&mut out, &entry.sources);
     write_expanded_in(&mut out, &entry.expanded_in);
     out.push_str("\n[fields]\n");
-    write_fields(&mut out, &entry.fields, config.format);
+    write_fields(&mut out, &entry.fields);
     out.push_str("+++\n");
 
     let body = write_blocks(&entry.body);
@@ -258,7 +258,7 @@ fn write_string_array(out: &mut String, key: &str, values: &[String]) {
     out.push('\n');
 }
 
-fn write_fields(out: &mut String, fields: &TypedFields, format: u32) {
+fn write_fields(out: &mut String, fields: &TypedFields) {
     match fields {
         TypedFields::Spell(fields) => {
             out.push_str("kind = \"spell\"\n");
@@ -373,7 +373,7 @@ fn write_fields(out: &mut String, fields: &TypedFields, format: u32) {
         TypedFields::Archetype(fields) => {
             out.push_str("kind = \"archetype\"\n");
             crate::features::write_features(out, &fields.features);
-            write_trades(out, &fields.trades, &fields.legacy_features, format);
+            write_trades(out, &fields.trades);
         }
         TypedFields::ClassOption(fields) => {
             out.push_str("kind = \"class_option\"\n");
@@ -382,7 +382,7 @@ fn write_fields(out: &mut String, fields: &TypedFields, format: u32) {
             out.push('\n');
             write_optional_string(out, "ability_type", &fields.ability_type);
             crate::features::write_features(out, &fields.features);
-            write_trades(out, &fields.trades, &fields.legacy_features, format);
+            write_trades(out, &fields.trades);
         }
         TypedFields::Race(fields) => {
             out.push_str("kind = \"race\"\n");
@@ -541,7 +541,7 @@ pub fn read_entry_with_lines(
         .map(EntryId::parse)
         .transpose()
         .map_err(|e| Error::new(path, key_line(&front, "parent"), e.to_string()))?;
-    let fields = parse_fields(path, &front, &raw.fields, config.format)?;
+    let fields = parse_fields(path, &front, &raw.fields)?;
     let relations = merge_relations(&fields, raw.relations);
     let access = read_access(path, raw.access, key_line(&front, "access"))?;
     let sources: Vec<Citation> = raw
@@ -616,7 +616,7 @@ fn normalized(path: &Path) -> PathBuf {
     PathBuf::from(path.to_string_lossy().replace('\\', "/"))
 }
 
-fn parse_fields(path: &Path, front: &str, table: &toml::Table, format: u32) -> Result<TypedFields> {
+fn parse_fields(path: &Path, front: &str, table: &toml::Table) -> Result<TypedFields> {
     let fields_line = front
         .lines()
         .position(|line| line.trim() == "[fields]")
@@ -704,35 +704,24 @@ fn parse_fields(path: &Path, front: &str, table: &toml::Table, format: u32) -> R
         }
     };
     let trade_keys: &[&str] = if matches!(kind, "archetype" | "class_option") {
-        crate::trades::field_keys(format)
+        &["trades"]
     } else {
         &[]
     };
-    let feature_keys: &[&str] =
-        if crate::features::kind_has_features(kind) && format >= crate::features::FEATURES_FORMAT {
-            &["features"]
-        } else {
-            &[]
-        };
+    let feature_keys: &[&str] = if crate::features::kind_has_features(kind) {
+        &["features"]
+    } else {
+        &[]
+    };
     for key in table.keys() {
         if !allowed.contains(&key.as_str())
             && !trade_keys.contains(&key.as_str())
             && !feature_keys.contains(&key.as_str())
         {
-            let hint = if key == "features" && crate::features::kind_has_features(kind) {
-                format!(
-                    "; `features` needs corpus format {}, and the corpus is format {format}",
-                    crate::features::FEATURES_FORMAT
-                )
-            } else if key == "ability_type" {
-                "; `ability_type` is a key of `class_option` only".to_string()
-            } else if matches!(kind, "archetype" | "class_option")
-                && crate::trades::field_keys(if format == 1 { 2 } else { 1 })
-                    .contains(&key.as_str())
-            {
-                format!("; the corpus is format {format}, which does not write `{key}`")
+            let hint = if key == "ability_type" {
+                "; `ability_type` is a key of `class_option` only"
             } else {
-                String::new()
+                ""
             };
             return Err(Error::new(
                 path,
@@ -845,21 +834,19 @@ fn parse_fields(path: &Path, front: &str, table: &toml::Table, format: u32) -> R
         }
         "race" => TypedFields::Race(Box::new(crate::race_fields::read_race(path, table, &line)?)),
         "archetype" => {
-            let (trades, legacy_features) = read_trades(path, table, format, &line)?;
+            let trades = read_trades(path, table, line("trades"))?;
             TypedFields::Archetype(cast_iron_schema::ArchetypeFields {
                 features: crate::features::read_features(path, table, line("features"))?,
                 trades,
-                legacy_features,
             })
         }
         "class_option" => {
-            let (trades, legacy_features) = read_trades(path, table, format, &line)?;
+            let trades = read_trades(path, table, line("trades"))?;
             TypedFields::ClassOption(cast_iron_schema::ClassOptionFields {
                 features: crate::features::read_features(path, table, line("features"))?,
                 group: string("group")?,
                 ability_type: ability_type(path, table, line("ability_type"))?,
                 trades,
-                legacy_features,
             })
         }
         "list_row" => TypedFields::ListRow(crate::rule_lists::read_list_row(path, table, &line)?),
@@ -1469,13 +1456,6 @@ mod tests {
         entry
     }
 
-    fn format(format: u32) -> Config {
-        Config {
-            format,
-            ..Config::default()
-        }
-    }
-
     fn class_option_entry(ability_type: Option<&str>) -> RuleEntry {
         let mut entry = entry();
         entry.id = EntryId::parse("ref/class-option/agony").unwrap();
@@ -1564,7 +1544,7 @@ mod tests {
     }
 
     #[test]
-    fn format_2_trades_round_trip_with_every_narrowing_key() {
+    fn trades_round_trip_with_every_narrowing_key() {
         let entry = archetype_entry(cast_iron_schema::ArchetypeFields {
             trades: vec![
                 trade(TradeOp::Replaces, "Trap sense (Ex)", Some("trap-sense")),
@@ -1594,141 +1574,13 @@ mod tests {
             ],
             ..Default::default()
         });
-        let text = round_trip_with(&entry, &format(2));
+        let text = round_trip_with(&entry, &Config::default());
         assert!(
             text.contains(
                 "trades = [\n  { replaces = \"Trap sense (Ex)\", feature = \"trap-sense\" },\n  { alters = \"Bonus feats\", feature = \"bonus-feats\", class = \"ref/class/fighter\", levels = [4, 8] },\n  { replaces = \"Acidic ray\", feature = \"bloodline-powers\", power = \"Warp Touch\" },\n  { replaces = \"Unmatched\" },\n]\n"
             ),
             "{text}"
         );
-    }
-
-    #[test]
-    fn a_format_1_list_that_lines_up_lowers_to_resolved_trades() {
-        let text = write_entry(
-            &archetype_entry(cast_iron_schema::ArchetypeFields {
-                trades: vec![
-                    trade(TradeOp::Replaces, "Trap sense", Some("trap-sense")),
-                    trade(TradeOp::Replaces, "Bravery", Some("bravery")),
-                    trade(TradeOp::Alters, "Uncanny dodge", Some("uncanny-dodge")),
-                ],
-                ..Default::default()
-            }),
-            &format(1),
-        );
-        assert!(
-            text.contains(
-                "replaces = [\"Trap sense\", \"Bravery\"]\nalters = [\"Uncanny dodge\"]\nreplaces_features = [\"trap-sense\", \"bravery\"]\nalters_features = [\"uncanny-dodge\"]\n"
-            ),
-            "{text}"
-        );
-        let read = read_entry(Path::new("entries/archetype/scout.md"), &text, &format(1)).unwrap();
-        let TypedFields::Archetype(fields) = &read.fields else {
-            panic!("an archetype");
-        };
-        assert_eq!(fields.trades.len(), 3);
-        assert_eq!(
-            fields.trades[1].feature.as_ref().map(|f| f.anchor.as_str()),
-            Some("bravery")
-        );
-        assert!(fields.legacy_features.is_empty());
-        assert_eq!(write_entry(&read, &format(1)), text);
-    }
-
-    /// Reads `fields` as a format 1 archetype, checks that `fmt` writes it back unchanged, and
-    /// returns the fields.
-    fn format_1_archetype(fields: &str) -> cast_iron_schema::ArchetypeFields {
-        let text = format!(
-            "+++\nid = \"ref/archetype/scout\"\nkind = \"archetype\"\ntitle = \"Scout\"\nsource_ids = [\"core-rulebook\"]\n\n[fields]\nkind = \"archetype\"\n{fields}+++\n"
-        );
-        let config = format(1);
-        let path = Path::new("entries/archetype/scout.md");
-        let read = read_entry(path, &text, &config).unwrap();
-        assert_eq!(
-            write_entry(&read, &config),
-            text,
-            "not written back as read"
-        );
-        let TypedFields::Archetype(fields) = read.fields else {
-            panic!("an archetype");
-        };
-        fields
-    }
-
-    fn anchors_of(trades: &[Trade]) -> Vec<Option<&str>> {
-        trades
-            .iter()
-            .map(|trade| {
-                trade
-                    .feature
-                    .as_ref()
-                    .map(|feature| feature.anchor.as_str())
-            })
-            .collect()
-    }
-
-    #[test]
-    fn a_format_1_name_resolves_when_it_is_the_slug_of_an_anchor_and_the_rest_stay_unresolved() {
-        let fields = format_1_archetype(
-            "replaces = [\"Trap sense\", \"Bravery\", \"2nd-level feat\"]\nalters = [\"Uncanny dodge\"]\nreplaces_features = [\"trap-sense\", \"bravery\"]\nalters_features = [\"uncanny-dodge\"]\n",
-        );
-        assert_eq!(
-            anchors_of(&fields.trades),
-            [
-                Some("trap-sense"),
-                Some("bravery"),
-                None,
-                Some("uncanny-dodge")
-            ]
-        );
-        // The resolved anchors are the lists as read, so nothing is kept on the side.
-        assert!(fields.legacy_features.is_empty());
-    }
-
-    #[test]
-    fn swapped_equal_length_lists_resolve_by_name_never_by_position() {
-        let fields = format_1_archetype(
-            "replaces = [\"Bravery\", \"Trap sense\"]\nreplaces_features = [\"trap-sense\", \"bravery\"]\n",
-        );
-        assert_eq!(
-            anchors_of(&fields.trades),
-            [Some("bravery"), Some("trap-sense")]
-        );
-        // The list's order is not the trades' order, so it is kept for the write-back.
-        assert_eq!(fields.legacy_features.replaces, ["trap-sense", "bravery"]);
-    }
-
-    #[test]
-    fn an_equal_length_list_whose_names_do_not_match_resolves_nothing() {
-        let fields = format_1_archetype(
-            "replaces = [\"Bravery\", \"Trap sense\"]\nreplaces_features = [\"weapon-training\", \"armor-training\"]\n",
-        );
-        assert_eq!(anchors_of(&fields.trades), [None, None]);
-        assert_eq!(
-            fields.legacy_features.replaces,
-            ["weapon-training", "armor-training"]
-        );
-    }
-
-    #[test]
-    fn a_composite_printed_name_is_not_resolved_to_its_first_anchor() {
-        // Drake Warden: two anchors for two names, but the first name is partly another
-        // feature (`2nd favored enemy`), which a single reference cannot state.
-        let fields = format_1_archetype(
-            "replaces = [\"Hunter's bond, 2nd favored enemy\", \"swift tracker\"]\nreplaces_features = [\"hunter-s-bond\", \"swift-tracker\"]\n",
-        );
-        assert_eq!(anchors_of(&fields.trades), [None, Some("swift-tracker")]);
-        assert_eq!(
-            fields.legacy_features.replaces,
-            ["hunter-s-bond", "swift-tracker"]
-        );
-    }
-
-    #[test]
-    fn an_anchor_list_without_printed_names_is_kept_for_the_write_back() {
-        let fields = format_1_archetype("alters_features = [\"missing-anchor\"]\n");
-        assert!(fields.trades.is_empty());
-        assert_eq!(fields.legacy_features.alters, ["missing-anchor"]);
     }
 
     #[test]
@@ -1755,7 +1607,7 @@ mod tests {
             trades: vec![shattering, chop],
             ..Default::default()
         });
-        let text = round_trip_with(&entry, &format(4));
+        let text = round_trip_with(&entry, &Config::default());
         assert!(
             text.contains(
                 "kind = \"archetype\"\nfeatures = [\n  { anchor = \"shattering-strike\", level = 2 },\n  { anchor = \"overhand-chop\", level = 3 },\n  { anchor = \"second\" },\n]\ntrades = [\n  { replaces = \"Bravery\", by = [\"shattering-strike\"] },\n  { alters = \"Armor training\", feature = \"armor-training\", by = [\"overhand-chop\", \"second\"] },\n]\n"
@@ -1777,14 +1629,14 @@ mod tests {
             features: features.clone(),
             ..Default::default()
         });
-        round_trip_with(&option, &format(4));
+        round_trip_with(&option, &Config::default());
         let mut class = archetype_entry(Default::default());
         class.kind = EntryKind::Class;
         class.fields = TypedFields::Class(cast_iron_schema::ClassFields {
             features,
             ..Default::default()
         });
-        let text = round_trip_with(&class, &format(4));
+        let text = round_trip_with(&class, &Config::default());
         assert!(
             text.contains("features = [\n  { anchor = \"a\" },\n]\n"),
             "{text}"
@@ -1792,7 +1644,7 @@ mod tests {
     }
 
     #[test]
-    fn an_older_format_refuses_features_and_by() {
+    fn feature_and_trade_keys_are_checked() {
         let body = |fields: &str| {
             format!(
                 "+++\nid = \"ref/archetype/scout\"\nkind = \"archetype\"\ntitle = \"Scout\"\nsource_ids = [\"core-rulebook\"]\n\n[fields]\nkind = \"archetype\"\n{fields}+++\n"
@@ -1800,33 +1652,20 @@ mod tests {
         };
         let path = Path::new("entries/archetype/scout.md");
         let features = "features = [{ anchor = \"a\", level = 1 }]\n";
-        let error = read_entry(path, &body(features), &format(3)).unwrap_err();
-        assert!(
-            error.message.contains("unexpected field `features`")
-                && error.message.contains("needs corpus format 4"),
-            "{error}"
-        );
-        assert!(read_entry(path, &body(features), &format(4)).is_ok());
+        assert!(read_entry(path, &body(features), &Config::default()).is_ok());
         let by = "trades = [{ replaces = \"A\", by = [\"a\"] }]\n";
-        let error = read_entry(path, &body(by), &format(3)).unwrap_err();
-        assert!(
-            error
-                .message
-                .contains("`by` in a trade needs corpus format 4"),
-            "{error}"
-        );
-        assert!(read_entry(path, &body(by), &format(4)).is_ok());
+        assert!(read_entry(path, &body(by), &Config::default()).is_ok());
         let error = read_entry(
             path,
             &body("trades = [{ replaces = \"A\", by = [\" \"] }]\n"),
-            &format(4),
+            &Config::default(),
         )
         .unwrap_err();
         assert!(error.message.contains("non-blank strings"), "{error}");
         let error = read_entry(
             path,
             &body("features = [{ anchor = \"a\", level = 1, extra = 1 }]\n"),
-            &format(4),
+            &Config::default(),
         )
         .unwrap_err();
         assert!(error.message.contains("unexpected key `extra`"), "{error}");
@@ -1839,7 +1678,7 @@ mod tests {
             let error = read_entry(
                 path,
                 &body(&format!("trades = [{{ replaces = \"A\", by = {by} }}]\n")),
-                &format(4),
+                &Config::default(),
             )
             .unwrap_err();
             assert!(error.message.contains(fragment), "{by}: {error}");
@@ -1847,29 +1686,25 @@ mod tests {
     }
 
     #[test]
-    fn each_format_refuses_the_keys_of_the_other() {
+    fn separate_trade_lists_are_rejected() {
         let body = |fields: &str| {
             format!(
                 "+++\nid = \"ref/archetype/scout\"\nkind = \"archetype\"\ntitle = \"Scout\"\nsource_ids = [\"core-rulebook\"]\n\n[fields]\nkind = \"archetype\"\n{fields}+++\n"
             )
         };
         let path = Path::new("entries/archetype/scout.md");
-        let error = read_entry(path, &body("trades = []\n"), &format(1)).unwrap_err();
-        assert!(
-            error.message.contains("unexpected field `trades`")
-                && error.message.contains("format 1"),
-            "{error}"
-        );
-        let error = read_entry(path, &body("replaces = [\"Bravery\"]\n"), &format(2)).unwrap_err();
-        assert!(
-            error.message.contains("unexpected field `replaces`")
-                && error.message.contains("format 2"),
-            "{error}"
-        );
+        for key in ["replaces", "alters", "replaces_features", "alters_features"] {
+            let error =
+                read_entry(path, &body(&format!("{key} = []\n")), &Config::default()).unwrap_err();
+            assert!(
+                error.message.contains(&format!("unexpected field `{key}`")),
+                "{error}"
+            );
+        }
     }
 
     #[test]
-    fn a_malformed_format_2_trade_names_the_problem() {
+    fn a_malformed_trade_names_the_problem() {
         let body = |trades: &str| {
             format!(
                 "+++\nid = \"ref/archetype/scout\"\nkind = \"archetype\"\ntitle = \"Scout\"\nsource_ids = [\"core-rulebook\"]\n\n[fields]\nkind = \"archetype\"\ntrades = [\n  {trades},\n]\n+++\n"
@@ -1900,7 +1735,7 @@ mod tests {
                 "unexpected key `note`",
             ),
         ] {
-            let error = read_entry(path, &body(row), &format(2)).unwrap_err();
+            let error = read_entry(path, &body(row), &Config::default()).unwrap_err();
             assert!(error.message.contains(fragment), "{row}: {error}");
         }
     }
@@ -2040,7 +1875,7 @@ mod tests {
     #[test]
     fn the_default_comes_from_the_corpus_config() {
         let config = Config {
-            format: 2,
+            format: crate::CORPUS_FORMAT,
             license_refs: vec!["other".into()],
         };
         let mut entry = entry();

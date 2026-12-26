@@ -5,12 +5,12 @@
 //! numbers, double blank lines, a missing final newline, `*` for emphasis); `fmt`
 //! rewrites them. It also adds the explicit anchor to a heading that a link reaches.
 
-use crate::books::{BOOKS_DIR, BookLayout};
+use crate::books::BOOKS_DIR;
 use crate::config::write_config;
 use crate::entry::{entry_path, write_entry_with_access};
 use crate::error::Error;
 use crate::files::{
-    write_aliases, write_books, write_curated_book, write_exclusions, write_history, write_legal,
+    write_aliases, write_curated_book, write_exclusions, write_history, write_legal,
     write_option_groups, write_publication_list,
 };
 use crate::load::Corpus;
@@ -128,16 +128,11 @@ pub fn format_corpus(dir: &Path, write: bool) -> std::result::Result<FmtReport, 
             write_exclusions(&corpus.exclusions),
         ),
     ];
-    match corpus.layout {
-        BookLayout::Single => stored_files.push(("books.toml".into(), write_books(&corpus.books))),
-        BookLayout::Split => {
-            for tree in &corpus.books.books {
-                stored_files.push((
-                    format!("{BOOKS_DIR}/{}.toml", tree.source),
-                    write_curated_book(tree),
-                ));
-            }
-        }
+    for tree in &corpus.books.books {
+        stored_files.push((
+            format!("{BOOKS_DIR}/{}.toml", tree.source),
+            write_curated_book(tree),
+        ));
     }
     if let Some(history) = &corpus.history {
         stored_files.push(("history.toml".into(), write_history(history)));

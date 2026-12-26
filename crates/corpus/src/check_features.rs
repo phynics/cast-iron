@@ -716,7 +716,7 @@ pub(crate) fn unbound_sentences(entry: &RuleEntry) -> Vec<TradeSentence> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::testkit::{corpus_in_format, heading, paragraph, rule};
+    use crate::testkit::{corpus, heading, paragraph, rule};
     use cast_iron_schema::{
         ArchetypeFields, ClassFields, EntryKind, FeatureFact, Inline, Trade, TradeOp, TypedFields,
     };
@@ -754,7 +754,7 @@ mod tests {
     }
 
     fn problems(entry: cast_iron_schema::RuleEntry) -> Vec<String> {
-        let corpus = corpus_in_format(4, vec![entry]);
+        let corpus = corpus(vec![entry]);
         let mut report = Report::default();
         check_features(&corpus, &mut report);
         report.problems

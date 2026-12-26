@@ -2,13 +2,9 @@
 //! already holds (a `feature` is an anchor of a base class, a `class` is a base class that holds
 //! it) and the drift check (the trades agree with the printed trade sentences). The reader holds the
 //! shape rules: a trade has exactly one op key with a text, and `levels`, `power` and `class`
-//! need a `feature`. The compiler rejects, in format 2, an anchor that several base classes hold
+//! need a `feature`. The compiler rejects, an anchor that several base classes hold
 //! when the trade writes no `class`.
 //!
-//! A rule that format 1 cannot break is an error in both formats. A rule that the pinned
-//! format-1 corpus may break is an error in format 2 and a warning in format 1, because the
-//! corpus repository builds its checker from this repository's `main` and must stay green until
-//! its migration (#452) lands.
 
 use crate::check::{Report, base_class_ids, line_of};
 use crate::load::Corpus;
@@ -45,7 +41,6 @@ pub(crate) fn check_trades(
     keys: &BTreeMap<&str, Vec<(String, String)>>,
     report: &mut Report,
 ) {
-    let format_1 = corpus.config.format == 1;
     let mut trades_total = 0usize;
     let mut unresolved_total = 0usize;
     let mut unresolved_entries = 0usize;
@@ -91,10 +86,7 @@ pub(crate) fn check_trades(
             let label = trade.op.slug();
             let Some(feature) = &trade.feature else {
                 entry_unresolved += 1;
-                // A confident match for an unresolved trade means the migration was not run, or
-                // a person left a provable trade unresolved.
-                // A match that another trade of the key already holds is the migration's
-                // `duplicate-feature`: it stays unresolved on purpose, so it is not a hint.
+                // Suggest only a provable match that would not duplicate another trade.
                 if let Verdict::Resolved(found, rule) = resolve(&trade.printed, &headings, &words)
                     && !trades.iter().any(|other| {
                         other.op == trade.op
@@ -105,15 +97,13 @@ pub(crate) fn check_trades(
                     })
                 {
                     provable += 1;
-                    if !format_1 {
-                        report.warnings.push(format!(
-                            "{}: [fields] the {label} trade `{}` is unresolved, but its printed name resolves to `{}` by rule `{}`; run `cast-iron-corpus migrate-trades` or write the feature",
+                    report.warnings.push(format!(
+                            "{}: [fields] the {label} trade `{}` is unresolved, but its printed name resolves to `{}` by rule `{}`; write the feature",
                             at(trade),
                             trade.printed,
                             found.anchor,
                             rule.slug()
                         ));
-                    }
                 }
                 continue;
             };
@@ -147,11 +137,7 @@ pub(crate) fn check_trades(
                             .as_ref()
                             .map_or(String::new(), |power| format!(" and power `{power}`"))
                     );
-                    if format_1 {
-                        report.warnings.push(message);
-                    } else {
-                        report.problems.push(message);
-                    }
+                    report.problems.push(message);
                 }
             }
         }
@@ -162,13 +148,7 @@ pub(crate) fn check_trades(
     }
     if unresolved_total > 0 {
         let hint = if provable > 0 {
-            if format_1 {
-                format!(
-                    "; {provable} of them have a provable match that `cast-iron-corpus migrate-trades` writes in format 2"
-                )
-            } else {
-                format!("; {provable} of them have a provable match")
-            }
+            format!("; {provable} of them have a provable match")
         } else {
             String::new()
         };
@@ -182,7 +162,7 @@ pub(crate) fn check_trades(
 mod tests {
     use super::*;
     use crate::check::check;
-    use crate::testkit::{corpus_in_format, heading, paragraph, rule};
+    use crate::testkit::{corpus, heading, paragraph, rule};
     use cast_iron_schema::{
         ArchetypeFields, EntryId, EntryKind, Inline, Relation, RelationKind, RuleEntry, TradeOp,
     };
@@ -277,8 +257,8 @@ mod tests {
         }
     }
 
-    fn run(format: u32, entries: Vec<RuleEntry>) -> Report {
-        check(&corpus_in_format(format, entries))
+    fn run(entries: Vec<RuleEntry>) -> Report {
+        check(&corpus(entries))
     }
 
     fn problems(report: &Report) -> String {
@@ -293,17 +273,14 @@ mod tests {
 
     #[test]
     fn levels_in_range_ascending_and_unique_pass() {
-        let report = run(
-            2,
-            vec![
-                fighter(),
-                archetype(
-                    vec![narrowed("Bonus feats", "bonus-feats", &[2, 4, 20], None)],
-                    "Bonus feats",
-                    "",
-                ),
-            ],
-        );
+        let report = run(vec![
+            fighter(),
+            archetype(
+                vec![narrowed("Bonus feats", "bonus-feats", &[2, 4, 20], None)],
+                "Bonus feats",
+                "",
+            ),
+        ]);
         assert!(report.problems.is_empty(), "{}", problems(&report));
     }
 
@@ -315,17 +292,14 @@ mod tests {
             (vec![4, 2], "not ascending and unique"),
             (vec![4, 4], "not ascending and unique"),
         ] {
-            let report = run(
-                2,
-                vec![
-                    fighter(),
-                    archetype(
-                        vec![narrowed("Bonus feats", "bonus-feats", &levels, None)],
-                        "Bonus feats",
-                        "",
-                    ),
-                ],
-            );
+            let report = run(vec![
+                fighter(),
+                archetype(
+                    vec![narrowed("Bonus feats", "bonus-feats", &levels, None)],
+                    "Bonus feats",
+                    "",
+                ),
+            ]);
             let text = problems(&report);
             assert!(text.contains(why), "{levels:?}: {text}");
         }
@@ -335,71 +309,62 @@ mod tests {
 
     #[test]
     fn trades_on_one_anchor_with_disjoint_levels_or_other_powers_pass() {
-        let report = run(
-            2,
-            vec![
-                fighter(),
-                archetype(
-                    vec![
-                        narrowed("Bonus feats at 2nd level", "bonus-feats", &[2], None),
-                        narrowed("Bonus feats at 4th level", "bonus-feats", &[4], None),
-                        narrowed("Weapon training 1", "weapon-training", &[], Some("1")),
-                        narrowed("Weapon training 2", "weapon-training", &[], Some("2")),
-                    ],
-                    "Bonus feats at 2nd level, Bonus feats at 4th level, Weapon training 1, Weapon training 2",
-                    "",
-                ),
-            ],
-        );
+        let report = run(vec![
+            fighter(),
+            archetype(
+                vec![
+                    narrowed("Bonus feats at 2nd level", "bonus-feats", &[2], None),
+                    narrowed("Bonus feats at 4th level", "bonus-feats", &[4], None),
+                    narrowed("Weapon training 1", "weapon-training", &[], Some("1")),
+                    narrowed("Weapon training 2", "weapon-training", &[], Some("2")),
+                ],
+                "Bonus feats at 2nd level, Bonus feats at 4th level, Weapon training 1, Weapon training 2",
+                "",
+            ),
+        ]);
         assert!(report.problems.is_empty(), "{}", problems(&report));
     }
 
     #[test]
-    fn two_trades_on_one_anchor_with_overlapping_levels_and_one_power_fail_in_format_2() {
-        let report = run(
-            2,
-            vec![
-                fighter(),
-                archetype(
-                    vec![
-                        narrowed(
-                            "Bonus feats at 2nd and 4th levels",
-                            "bonus-feats",
-                            &[2, 4],
-                            None,
-                        ),
-                        narrowed(
-                            "bonus  feats at 2nd and 4th levels",
-                            "bonus-feats",
-                            &[4],
-                            None,
-                        ),
-                    ],
-                    "Bonus feats at 2nd and 4th levels, bonus  feats at 2nd and 4th levels",
-                    "",
-                ),
-            ],
-        );
+    fn two_trades_on_one_anchor_with_overlapping_levels_and_one_power_fail() {
+        let report = run(vec![
+            fighter(),
+            archetype(
+                vec![
+                    narrowed(
+                        "Bonus feats at 2nd and 4th levels",
+                        "bonus-feats",
+                        &[2, 4],
+                        None,
+                    ),
+                    narrowed(
+                        "bonus  feats at 2nd and 4th levels",
+                        "bonus-feats",
+                        &[4],
+                        None,
+                    ),
+                ],
+                "Bonus feats at 2nd and 4th levels, bonus  feats at 2nd and 4th levels",
+                "",
+            ),
+        ]);
         assert!(
             problems(&report).contains("both name feature `bonus-feats` at the same levels"),
             "{}",
             problems(&report)
         );
         // No levels means every level, so a whole-feature trade overlaps a leveled one.
-        let report = run(
-            2,
-            vec![
-                fighter(),
-                archetype(
-                    vec![
-                        narrowed("Bonus feats", "bonus-feats", &[], None),
-                        narrowed("Bonus feats", "bonus-feats", &[4], None),
-                    ],
-                    "Bonus feats, Bonus feats",
-                    "",
-                ),
-            ],
-        );
+        let report = run(vec![
+            fighter(),
+            archetype(
+                vec![
+                    narrowed("Bonus feats", "bonus-feats", &[], None),
+                    narrowed("Bonus feats", "bonus-feats", &[4], None),
+                ],
+                "Bonus feats, Bonus feats",
+                "",
+            ),
+        ]);
         assert!(
             problems(&report).contains("both name feature `bonus-feats`"),
             "{}",
@@ -410,20 +375,17 @@ mod tests {
     #[test]
     fn an_ability_tag_does_not_make_printed_words_differ() {
         // "Bravery" and "Bravery (Ex)" are the same words: still an overlap error.
-        let report = run(
-            2,
-            vec![
-                fighter(),
-                archetype(
-                    vec![
-                        feature_trade(TradeOp::Replaces, "Bravery", "bravery"),
-                        feature_trade(TradeOp::Replaces, "Bravery (Ex)", "bravery"),
-                    ],
-                    "Bravery, Bravery (Ex)",
-                    "",
-                ),
-            ],
-        );
+        let report = run(vec![
+            fighter(),
+            archetype(
+                vec![
+                    feature_trade(TradeOp::Replaces, "Bravery", "bravery"),
+                    feature_trade(TradeOp::Replaces, "Bravery (Ex)", "bravery"),
+                ],
+                "Bravery, Bravery (Ex)",
+                "",
+            ),
+        ]);
         assert!(
             problems(&report).contains("both name feature `bravery`"),
             "{}",
@@ -435,46 +397,40 @@ mod tests {
     fn printed_conditional_variants_may_name_one_feature_at_the_same_levels() {
         // Owner ruling 56 of 2026-11-26 (#540): Fungal Pilgrim prints two conditional
         // replacements of wild shape. Different printed words are no duplicate.
-        let report = run(
-            2,
-            vec![
-                fighter(),
-                archetype(
-                    vec![
-                        narrowed(
-                            "Wild shape if the pilgrim selected the animal companion as her nature bond",
-                            "bonus-feats",
-                            &[],
-                            None,
-                        ),
-                        narrowed(
-                            "Wild shape if the pilgrim selected a domain as her nature bond",
-                            "bonus-feats",
-                            &[],
-                            None,
-                        ),
-                    ],
-                    "Wild shape if the pilgrim selected the animal companion as her nature bond, Wild shape if the pilgrim selected a domain as her nature bond",
-                    "",
-                ),
-            ],
-        );
+        let report = run(vec![
+            fighter(),
+            archetype(
+                vec![
+                    narrowed(
+                        "Wild shape if the pilgrim selected the animal companion as her nature bond",
+                        "bonus-feats",
+                        &[],
+                        None,
+                    ),
+                    narrowed(
+                        "Wild shape if the pilgrim selected a domain as her nature bond",
+                        "bonus-feats",
+                        &[],
+                        None,
+                    ),
+                ],
+                "Wild shape if the pilgrim selected the animal companion as her nature bond, Wild shape if the pilgrim selected a domain as her nature bond",
+                "",
+            ),
+        ]);
         assert!(report.problems.is_empty(), "{}", problems(&report));
         // The same printed words, apart from case and spacing, stay an error.
-        let report = run(
-            2,
-            vec![
-                fighter(),
-                archetype(
-                    vec![
-                        narrowed("Wild shape (if a domain)", "bonus-feats", &[], None),
-                        narrowed("wild  SHAPE (if a\tdomain)", "bonus-feats", &[], None),
-                    ],
-                    "Wild shape (if a domain), wild  SHAPE (if a\tdomain)",
-                    "",
-                ),
-            ],
-        );
+        let report = run(vec![
+            fighter(),
+            archetype(
+                vec![
+                    narrowed("Wild shape (if a domain)", "bonus-feats", &[], None),
+                    narrowed("wild  SHAPE (if a\tdomain)", "bonus-feats", &[], None),
+                ],
+                "Wild shape (if a domain), wild  SHAPE (if a\tdomain)",
+                "",
+            ),
+        ]);
         assert!(
             problems(&report).contains("both name feature `bonus-feats`"),
             "{}",
@@ -484,73 +440,41 @@ mod tests {
 
     #[test]
     fn an_archetype_may_alter_a_feature_and_replace_one_instance_of_it() {
-        let report = run(
-            2,
-            vec![
-                fighter(),
-                archetype(
-                    vec![
-                        narrowed("Bonus feat gained at 6th level", "bonus-feats", &[6], None),
-                        Trade {
-                            by: Vec::new(),
-                            op: TradeOp::Alters,
-                            printed: "Bonus feats".into(),
-                            feature: Some(FeatureRef {
-                                anchor: "bonus-feats".into(),
-                                ..Default::default()
-                            }),
-                        },
-                    ],
-                    "Bonus feat gained at 6th level",
-                    "Bonus feats",
-                ),
-            ],
-        );
+        let report = run(vec![
+            fighter(),
+            archetype(
+                vec![
+                    narrowed("Bonus feat gained at 6th level", "bonus-feats", &[6], None),
+                    Trade {
+                        by: Vec::new(),
+                        op: TradeOp::Alters,
+                        printed: "Bonus feats".into(),
+                        feature: Some(FeatureRef {
+                            anchor: "bonus-feats".into(),
+                            ..Default::default()
+                        }),
+                    },
+                ],
+                "Bonus feat gained at 6th level",
+                "Bonus feats",
+            ),
+        ]);
         assert!(report.problems.is_empty(), "{}", problems(&report));
     }
-
-    #[test]
-    fn the_overlap_rule_is_a_warning_in_format_1() {
-        let report = run(
-            1,
-            vec![
-                fighter(),
-                archetype(
-                    vec![
-                        feature_trade(TradeOp::Replaces, "Bravery", "bravery"),
-                        feature_trade(TradeOp::Replaces, "Bravery", "bravery"),
-                    ],
-                    "Bravery, Bravery",
-                    "",
-                ),
-            ],
-        );
-        assert!(report.problems.is_empty(), "{}", problems(&report));
-        assert!(
-            warnings(&report).contains("both name feature `bravery`"),
-            "{}",
-            warnings(&report)
-        );
-    }
-
-    // Rule: unresolved trades are counted, and a provable match warns.
 
     #[test]
     fn unresolved_trades_are_counted_in_one_warning() {
-        let report = run(
-            2,
-            vec![
-                fighter(),
-                archetype(
-                    vec![
-                        Trade::unresolved(TradeOp::Replaces, "Improved evasion"),
-                        feature_trade(TradeOp::Replaces, "Bravery", "bravery"),
-                    ],
-                    "Improved evasion, Bravery",
-                    "",
-                ),
-            ],
-        );
+        let report = run(vec![
+            fighter(),
+            archetype(
+                vec![
+                    Trade::unresolved(TradeOp::Replaces, "Improved evasion"),
+                    feature_trade(TradeOp::Replaces, "Bravery", "bravery"),
+                ],
+                "Improved evasion, Bravery",
+                "",
+            ),
+        ]);
         assert!(report.problems.is_empty(), "{}", problems(&report));
         assert!(
             warnings(&report).contains("1 of 2 trades in 1 entries are unresolved"),
@@ -566,21 +490,18 @@ mod tests {
     }
 
     #[test]
-    fn an_unresolved_trade_with_a_provable_match_warns_in_format_2() {
-        let report = run(
-            2,
-            vec![
-                fighter(),
-                archetype(
-                    vec![Trade::unresolved(
-                        TradeOp::Replaces,
-                        "Bonus feat gained at 6th level",
-                    )],
+    fn an_unresolved_trade_with_a_provable_match_warns() {
+        let report = run(vec![
+            fighter(),
+            archetype(
+                vec![Trade::unresolved(
+                    TradeOp::Replaces,
                     "Bonus feat gained at 6th level",
-                    "",
-                ),
-            ],
-        );
+                )],
+                "Bonus feat gained at 6th level",
+                "",
+            ),
+        ]);
         assert!(report.problems.is_empty(), "{}", problems(&report));
         let text = warnings(&report);
         assert!(
@@ -593,20 +514,17 @@ mod tests {
 
     #[test]
     fn an_unresolved_duplicate_of_a_resolved_trade_is_not_a_hint() {
-        let report = run(
-            2,
-            vec![
-                fighter(),
-                archetype(
-                    vec![
-                        feature_trade(TradeOp::Replaces, "Bravery", "bravery"),
-                        Trade::unresolved(TradeOp::Replaces, "Bravery (Ex)"),
-                    ],
-                    "Bravery, Bravery (Ex)",
-                    "",
-                ),
-            ],
-        );
+        let report = run(vec![
+            fighter(),
+            archetype(
+                vec![
+                    feature_trade(TradeOp::Replaces, "Bravery", "bravery"),
+                    Trade::unresolved(TradeOp::Replaces, "Bravery (Ex)"),
+                ],
+                "Bravery, Bravery (Ex)",
+                "",
+            ),
+        ]);
         assert!(report.problems.is_empty(), "{}", problems(&report));
         let text = warnings(&report);
         assert!(
@@ -620,46 +538,15 @@ mod tests {
     }
 
     #[test]
-    fn a_format_1_corpus_gets_one_summary_and_no_per_trade_warning() {
-        let report = run(
-            1,
-            vec![
-                fighter(),
-                archetype(
-                    vec![Trade::unresolved(
-                        TradeOp::Replaces,
-                        "Bonus feat gained at 6th level",
-                    )],
-                    "Bonus feat gained at 6th level",
-                    "",
-                ),
-            ],
-        );
-        assert!(report.problems.is_empty(), "{}", problems(&report));
-        let text = warnings(&report);
-        assert!(
-            text.contains("1 of 1 trades in 1 entries are unresolved")
-                && text.contains(
-                    "1 of them have a provable match that `cast-iron-corpus migrate-trades` writes"
-                ),
-            "{text}"
-        );
-        assert!(!text.contains("but its printed name resolves"), "{text}");
-    }
-
-    #[test]
     fn a_corpus_whose_trades_all_resolve_has_no_unresolved_warning() {
-        let report = run(
-            2,
-            vec![
-                fighter(),
-                archetype(
-                    vec![feature_trade(TradeOp::Replaces, "Bravery", "bravery")],
-                    "Bravery",
-                    "",
-                ),
-            ],
-        );
+        let report = run(vec![
+            fighter(),
+            archetype(
+                vec![feature_trade(TradeOp::Replaces, "Bravery", "bravery")],
+                "Bravery",
+                "",
+            ),
+        ]);
         assert!(report.problems.is_empty(), "{}", problems(&report));
         assert!(
             !warnings(&report).contains("unresolved"),
@@ -672,32 +559,26 @@ mod tests {
 
     #[test]
     fn trades_that_agree_with_the_trade_sentences_pass_and_a_difference_fails() {
-        let ok = run(
-            2,
-            vec![
-                fighter(),
-                archetype(
-                    vec![
-                        feature_trade(TradeOp::Replaces, "Bravery", "bravery"),
-                        Trade::unresolved(TradeOp::Alters, "Bonus feats"),
-                    ],
-                    "Bravery",
-                    "Bonus feats",
-                ),
-            ],
-        );
+        let ok = run(vec![
+            fighter(),
+            archetype(
+                vec![
+                    feature_trade(TradeOp::Replaces, "Bravery", "bravery"),
+                    Trade::unresolved(TradeOp::Alters, "Bonus feats"),
+                ],
+                "Bravery",
+                "Bonus feats",
+            ),
+        ]);
         assert!(ok.problems.is_empty(), "{}", problems(&ok));
-        let drift = run(
-            2,
-            vec![
-                fighter(),
-                archetype(
-                    vec![feature_trade(TradeOp::Replaces, "Bravery", "bravery")],
-                    "Bonus feats",
-                    "",
-                ),
-            ],
-        );
+        let drift = run(vec![
+            fighter(),
+            archetype(
+                vec![feature_trade(TradeOp::Replaces, "Bravery", "bravery")],
+                "Bonus feats",
+                "",
+            ),
+        ]);
         assert!(
             problems(&drift).contains("disagrees with the trade sentences of the normal part"),
             "{}",
@@ -709,10 +590,7 @@ mod tests {
     fn a_trade_with_one_op_key_and_a_text_reads_and_two_op_keys_or_no_text_fail() {
         use crate::config::Config;
         use crate::entry::read_entry;
-        let config = Config {
-            format: 2,
-            ..Config::default()
-        };
+        let config = Config::default();
         let read = |row: &str| {
             let text = format!(
                 "+++\nid = \"ref/arc-fighter/example\"\nkind = \"archetype\"\ntitle = \"Example\"\nsource_ids = [\"core-rulebook\"]\n\n[fields]\nkind = \"archetype\"\ntrades = [\n  {row},\n]\n+++\n"
@@ -738,10 +616,7 @@ mod tests {
     fn levels_and_power_need_a_feature() {
         use crate::config::Config;
         use crate::entry::read_entry;
-        let config = Config {
-            format: 2,
-            ..Config::default()
-        };
+        let config = Config::default();
         let read = |row: &str| {
             let text = format!(
                 "+++\nid = \"ref/arc-fighter/example\"\nkind = \"archetype\"\ntitle = \"Example\"\nsource_ids = [\"core-rulebook\"]\n\n[fields]\nkind = \"archetype\"\ntrades = [\n  {row},\n]\n+++\n"

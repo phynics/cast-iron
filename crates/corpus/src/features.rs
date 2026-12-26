@@ -17,16 +17,11 @@ use crate::tomlutil;
 use cast_iron_schema::FeatureFact;
 use std::path::Path;
 
-/// The first corpus format that may write `features` and the `by` key of a trade.
-pub const FEATURES_FORMAT: u32 = 4;
-
 /// The kinds of typed fields that may carry `features`.
 pub fn kind_has_features(kind: &str) -> bool {
     matches!(kind, "archetype" | "class_option" | "class")
 }
 
-/// Reads `features` from a `[fields]` table. A corpus below [`FEATURES_FORMAT`] has none; the
-/// key itself is refused by the allowed-key check of `entry`.
 pub fn read_features(path: &Path, table: &toml::Table, line: usize) -> Result<Vec<FeatureFact>> {
     let Some(value) = table.get("features") else {
         return Ok(Vec::new());

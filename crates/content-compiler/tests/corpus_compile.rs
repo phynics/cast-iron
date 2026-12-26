@@ -104,17 +104,8 @@ fn write_corpus(dir: &Path) {
     write_corpus_with(dir, None);
 }
 
-/// The synthetic corpus declared as corpus format `format`.
-fn write_corpus_in(dir: &Path, format: u32) {
-    write_corpus_full(dir, None, format);
-}
-
 /// `expansion` adds a second book, `monster-handbook`, that no entry prints. `Some(true)` makes
 /// the grapple rule name it in `expanded_in`; `Some(false)` leaves the rule as it was.
-fn write_corpus_with(dir: &Path, expansion: Option<bool>) {
-    write_corpus_full(dir, expansion, cast_iron_corpus::CORPUS_FORMAT);
-}
-
 fn write_chapter(dir: &Path, reachable: bool) {
     let mut tree = printed_chapter().books.remove(0);
     if !reachable {
@@ -127,11 +118,8 @@ fn write_chapter(dir: &Path, reachable: bool) {
     .unwrap();
 }
 
-fn write_corpus_full(dir: &Path, expansion: Option<bool>, format: u32) {
-    let config = Config {
-        format,
-        ..Config::default()
-    };
+fn write_corpus_with(dir: &Path, expansion: Option<bool>) {
+    let config = Config::default();
     let mut grapple = rule(
         "ref/rule/grapple",
         "Grapple rules.",
@@ -607,7 +595,6 @@ fn archetype_entry(
     classes: &[&str],
     printed: &str,
     trades: Vec<cast_iron_schema::Trade>,
-    legacy: cast_iron_schema::LegacyFeatureLists,
 ) -> RuleEntry {
     typed_entry(
         id,
@@ -617,7 +604,6 @@ fn archetype_entry(
         TypedFields::Archetype(cast_iron_schema::ArchetypeFields {
             features: Default::default(),
             trades,
-            legacy_features: legacy,
         }),
         classes
             .iter()
@@ -643,11 +629,8 @@ fn replaces(printed: &str, anchor: Option<&str>, class: Option<&str>) -> cast_ir
     }
 }
 
-fn write_entries(corpus: &Path, format: u32, entries: &[RuleEntry]) {
-    let config = Config {
-        format,
-        ..Config::default()
-    };
+fn write_entries(corpus: &Path, entries: &[RuleEntry]) {
+    let config = Config::default();
     for entry in entries {
         let path = corpus.join(entry_path(&entry.id));
         fs::create_dir_all(path.parent().unwrap()).unwrap();
@@ -710,10 +693,9 @@ fn attached_entry_indexes_are_derived_from_the_corpus() {
             Some("trap-sense"),
             Some("ref/class/fighter"),
         )],
-        Default::default(),
     );
     let fighter = class_entry("ref/class/fighter", &[("trap-sense", "Trap Sense (Ex)")]);
-    write_entries(&corpus, 4, &[class_option, archetype, fighter]);
+    write_entries(&corpus, &[class_option, archetype, fighter]);
     fs::write(
         corpus.join("option-groups.toml"),
         "[groups.discoveries]\nlabel = \"Discoveries\"\nsingular = \"Discovery\"\nclasses = [\"ref/class/fighter\"]\n",
@@ -776,7 +758,7 @@ fn attached_entry_indexes_are_derived_from_the_corpus() {
 #[test]
 fn the_level_of_an_option_group_reaches_the_library() {
     let corpus = temp("option-level");
-    write_corpus_in(&corpus, 4);
+    write_corpus(&corpus);
     let mut witch = class_entry("ref/class/witch", &[("major-hex", "Major Hex")]);
     witch.body.push(Block::Paragraph {
         style: ParagraphStyle::Normal,
@@ -805,7 +787,7 @@ fn the_level_of_an_option_group_reaches_the_library() {
         }),
         vec![],
     );
-    write_entries(&corpus, 4, &[witch, agony]);
+    write_entries(&corpus, &[witch, agony]);
     fs::write(
         corpus.join("option-groups.toml"),
         "[groups.witch-major-hex]\nlabel = \"Witch major hexes\"\nsingular = \"Witch major hex\"\nclasses = [\"ref/class/witch\"]\nfeature = \"major-hex\"\nlevel = 10\n",
@@ -839,7 +821,7 @@ fn the_level_of_an_option_group_reaches_the_library() {
 #[test]
 fn feature_facts_reach_the_library_and_the_trade_names_its_feature() {
     let corpus = temp("features");
-    write_corpus_in(&corpus, 4);
+    write_corpus(&corpus);
     let fighter = class_entry("ref/class/fighter", &[("bravery", "Bravery (Ex)")]);
     let archetype = typed_entry(
         "ref/arc-fighter/two-handed",
@@ -875,7 +857,7 @@ fn feature_facts_reach_the_library_and_the_trade_names_its_feature() {
             label: None,
         }],
     );
-    write_entries(&corpus, 4, &[fighter, archetype]);
+    write_entries(&corpus, &[fighter, archetype]);
     let (trades, shards) = compile_trades(&corpus, "features").unwrap();
     assert_eq!(
         trades["entries"],
@@ -900,7 +882,6 @@ fn a_trade_may_name_a_class_statistic() {
     write_corpus(&corpus);
     write_entries(
         &corpus,
-        4,
         &[
             class_entry("ref/class/rogue", &[("trap-sense", "Trap Sense (Ex)")]),
             archetype_entry(
@@ -908,7 +889,6 @@ fn a_trade_may_name_a_class_statistic() {
                 &["ref/class/rogue"],
                 "Class skills",
                 vec![replaces("Class skills", Some("class-skills"), None)],
-                Default::default(),
             ),
         ],
     );
@@ -934,17 +914,12 @@ fn an_archetype_may_trade_against_a_base_that_is_not_a_class() {
             &["ref/sidekick/familiar"],
             "Improved Evasion",
             vec![replaces("Improved Evasion", Some(anchor), None)],
-            Default::default(),
         )
     };
 
     let corpus = temp("familiar");
     write_corpus(&corpus);
-    write_entries(
-        &corpus,
-        4,
-        &[familiar.clone(), archetype("improved-evasion")],
-    );
+    write_entries(&corpus, &[familiar.clone(), archetype("improved-evasion")]);
     let (trades, _) = compile_trades(&corpus, "familiar").unwrap();
     assert_eq!(
         trades["entries"][0]["trades"][0]["feature"],
@@ -954,7 +929,7 @@ fn an_archetype_may_trade_against_a_base_that_is_not_a_class() {
     // An anchor that the base lacks still fails.
     let corpus = temp("familiar-missing");
     write_corpus(&corpus);
-    write_entries(&corpus, 4, &[familiar, archetype("evasion")]);
+    write_entries(&corpus, &[familiar, archetype("evasion")]);
     let error = compile_trades(&corpus, "familiar-missing").unwrap_err();
     assert!(
         error.contains("not a heading anchor") && error.contains("ref/sidekick/familiar"),
@@ -978,7 +953,6 @@ fn a_class_is_filled_only_where_the_anchor_is_ambiguous_and_a_missing_one_fails(
     write_corpus(&corpus);
     write_entries(
         &corpus,
-        4,
         &[
             bard.clone(),
             skald.clone(),
@@ -991,7 +965,6 @@ fn a_class_is_filled_only_where_the_anchor_is_ambiguous_and_a_missing_one_fails(
                     Some("bardic-performance"),
                     None,
                 )],
-                Default::default(),
             ),
         ],
     );
@@ -1005,7 +978,6 @@ fn a_class_is_filled_only_where_the_anchor_is_ambiguous_and_a_missing_one_fails(
     write_corpus(&corpus);
     write_entries(
         &corpus,
-        4,
         &[
             bard,
             skald,
@@ -1018,7 +990,6 @@ fn a_class_is_filled_only_where_the_anchor_is_ambiguous_and_a_missing_one_fails(
                     Some("bardic-performance"),
                     Some("ref/class/skald"),
                 )],
-                Default::default(),
             ),
         ],
     );
@@ -1027,83 +998,6 @@ fn a_class_is_filled_only_where_the_anchor_is_ambiguous_and_a_missing_one_fails(
         trades["entries"][0]["trades"][0]["feature"],
         serde_json::json!({"anchor": "bardic-performance", "class": "ref/class/skald"})
     );
-}
-
-#[test]
-fn a_format_1_corpus_keeps_every_printed_name_and_resolves_only_what_lines_up() {
-    let bard = class_entry(
-        "ref/class/bard",
-        &[
-            ("bardic-performance", "Bardic Performance"),
-            ("bravery", "Bravery"),
-        ],
-    );
-    let skald = class_entry(
-        "ref/class/skald",
-        &[("bardic-performance", "Bardic Performance")],
-    );
-    let corpus = temp("format-1");
-    write_corpus_in(&corpus, 1);
-    write_entries(
-        &corpus,
-        1,
-        &[
-            bard,
-            skald,
-            // Lines up, one class holds each anchor: both resolve.
-            archetype_entry(
-                "ref/arc-bard/aligned",
-                &["ref/class/bard"],
-                "Bravery",
-                vec![replaces("Bravery", Some("bravery"), None)],
-                Default::default(),
-            ),
-            // Lines up, but two classes hold the anchor and format 1 cannot name one: unresolved.
-            archetype_entry(
-                "ref/arc-bard/shared",
-                &["ref/class/bard", "ref/class/skald"],
-                "Bardic Performance",
-                vec![replaces(
-                    "Bardic Performance",
-                    Some("bardic-performance"),
-                    None,
-                )],
-                Default::default(),
-            ),
-            // A composite name is partly another feature, so it is not resolved to the anchor
-            // that starts it; the name that is exactly an anchor resolves.
-            archetype_entry(
-                "ref/arc-bard/composite",
-                &["ref/class/bard"],
-                "Bardic Performance and a feat, Bravery",
-                vec![
-                    replaces("Bardic Performance and a feat", None, None),
-                    replaces("Bravery", None, None),
-                ],
-                cast_iron_schema::LegacyFeatureLists {
-                    replaces: vec!["bardic-performance".into(), "bravery".into()],
-                    alters: vec![],
-                },
-            ),
-        ],
-    );
-    let (trades, shards) = compile_trades(&corpus, "format-1").unwrap();
-    assert_eq!(
-        trades["entries"],
-        serde_json::json!([
-            {"id": "ref/arc-bard/aligned", "trades": [
-                {"op": "replaces", "printed": "Bravery", "feature": {"anchor": "bravery"}}
-            ]},
-            {"id": "ref/arc-bard/composite", "trades": [
-                {"op": "replaces", "printed": "Bardic Performance and a feat"},
-                {"op": "replaces", "printed": "Bravery", "feature": {"anchor": "bravery"}}
-            ]},
-            {"id": "ref/arc-bard/shared", "trades": [
-                {"op": "replaces", "printed": "Bardic Performance"}
-            ]},
-        ])
-    );
-    assert!(!shards.contains("\"trades\""), "{shards}");
 }
 
 #[test]
@@ -1619,7 +1513,7 @@ fn a_creature_with_several_stat_sets_stores_them_and_a_single_set_stores_none() 
         TypedFields::None,
         vec![],
     );
-    write_entries(&corpus, 4, &[many, single, template]);
+    write_entries(&corpus, &[many, single, template]);
     let files = compile_tree(&corpus, "stat-sets");
     let entries: Vec<RuleEntry> = files
         .iter()

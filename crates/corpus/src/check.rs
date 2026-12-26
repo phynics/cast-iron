@@ -1,13 +1,11 @@
 //! Cross-file checks over a loaded corpus.
 
 use crate::books::{
-    BOOKS_DIR, BookLayout, PAGE_ORDER_TITLE, UNPAGED_TITLE, is_clean_page, is_reserved_chapter,
+    BOOKS_DIR, PAGE_ORDER_TITLE, UNPAGED_TITLE, is_clean_page, is_reserved_chapter,
 };
 use crate::check_statistics::{check_reserved_anchors, trade_keys};
-use crate::config::SPLIT_BOOKS_FORMAT;
 use crate::drift::{
-    Disagreement, find_drift_with_parent, identical_to, printed_replaces_alters,
-    unfielded_feat_labels, unmarked_heading_cut,
+    Disagreement, find_drift_with_parent, identical_to, unfielded_feat_labels, unmarked_heading_cut,
 };
 use crate::entry::entry_path;
 use crate::equipment_rows;
@@ -1794,17 +1792,15 @@ pub fn check(corpus: &Corpus) -> Report {
                 tree.source
             ));
         }
-        if corpus.layout == BookLayout::Split {
-            for chapter in &tree.chapters {
-                if is_reserved_chapter(&chapter.title) {
-                    report.problems.push(format!(
+        for chapter in &tree.chapters {
+            if is_reserved_chapter(&chapter.title) {
+                report.problems.push(format!(
                         "{}:{}: a curated book may not hold a `{}` chapter; the compiler builds `{PAGE_ORDER_TITLE}`, `{UNPAGED_TITLE}` and `{}` from the [[sources]] pages. Delete the chapter",
                         file.label,
                         line_of(file.text, &format!("title = \"{}\"", chapter.title)),
                         chapter.title,
                         cast_iron_schema::books::CATCH_ALL_TITLE
                     ));
-                }
             }
         }
         let mut placed = BTreeSet::new();
@@ -2917,33 +2913,20 @@ fn anchor_hint(anchors: &BTreeSet<&str>) -> String {
 /// anchor of a class statistic ([`crate::check_statistics`]), and a `class`
 /// on it must be one of the base classes and hold the anchor. A printed name that confidently
 /// resolves to another anchor than the trade's is a warning, because a printed name that no
-/// heading matches is left unresolved instead of guessed. A corpus-format-1 list that did not line
-/// up with its printed list keeps its anchors; they are checked and compared as they were before
-/// trades. The compiler (`content-compiler`) separately settles which class an anchor belongs to
+/// heading matches is left unresolved instead of guessed. The compiler settles which class an anchor belongs to
 /// when several base classes hold it.
 fn check_replaces_features(
     corpus: &Corpus,
     keys: &BTreeMap<&str, Vec<(String, String)>>,
     report: &mut Report,
 ) {
-    let format_1 = corpus.config.format == 1;
     for stored in corpus.entries.values() {
         let entry = &stored.entry;
-        let (trades, legacy) = match &entry.fields {
-            TypedFields::Archetype(fields) => (&fields.trades, &fields.legacy_features),
-            TypedFields::ClassOption(fields) => (&fields.trades, &fields.legacy_features),
-            _ => continue,
-        };
-        if trades.is_empty() && legacy.is_empty() {
+        let trades = entry.fields.trades();
+        if trades.is_empty() {
             continue;
         }
         let path = stored.path.display();
-        if format_1 && crate::trades::needs_format_2(trades) {
-            report.problems.push(format!(
-                "{path}:{}: [fields] this entry has a trade with `class`, `levels` or `power`, a feature that is not the slug of its printed name, or trades that interleave replaces and alters, which corpus format 1 cannot write; migrate the corpus to format 2",
-                line_of(&stored.text, "[fields]")
-            ));
-        }
         let classes = base_class_ids(corpus, entry);
         let anchors_in = |class: &str| -> BTreeSet<&str> {
             keys.get(class)
@@ -2963,7 +2946,7 @@ fn check_replaces_features(
                 .collect::<Vec<_>>()
                 .join(", ")
         };
-        let has_features = trades.iter().any(|trade| trade.feature.is_some()) || !legacy.is_empty();
+        let has_features = trades.iter().any(|trade| trade.feature.is_some());
         if has_features && classes.is_empty() {
             report.problems.push(format!(
                 "{path}:{}: [fields] a trade names a feature, but this entry has no base class entry",
@@ -3015,40 +2998,6 @@ fn check_replaces_features(
                 report.warnings.push(format!(
                     "{at}: [fields] the {label} trade `{}` has feature `{}`, but the printed name resolves to `{resolved}`",
                     trade.printed, feature.anchor
-                ));
-            }
-        }
-        // Anchors that a format-1 list kept because it did not line up with the printed list.
-        let (printed_replaces, printed_alters) = printed_replaces_alters(entry);
-        for (field, label, kept, printed) in [
-            (
-                "replaces_features",
-                "Replaces",
-                &legacy.replaces,
-                printed_replaces,
-            ),
-            ("alters_features", "Alters", &legacy.alters, printed_alters),
-        ] {
-            if kept.is_empty() {
-                continue;
-            }
-            let at = format!("{path}:{}", line_of(&stored.text, &format!("{field} = ")));
-            for key in kept {
-                if !anchors.contains(key.as_str()) {
-                    report.problems.push(format!(
-                        "{at}: [fields] {field} key `{key}` is not a heading anchor in {class_list}. Use one of: {}",
-                        anchor_hint(&anchors)
-                    ));
-                }
-            }
-            let resolved: Vec<String> = printed
-                .iter()
-                .map(|name| feature_key(name))
-                .filter(|key| anchors.contains(key.as_str()))
-                .collect();
-            if kept != &resolved {
-                report.warnings.push(format!(
-                    "{at}: [fields] {field} = {kept:?} disagrees with the `**{label}:**` line; the confident matches in print order are {resolved:?}"
                 ));
             }
         }
@@ -3204,31 +3153,15 @@ struct BookFile<'a> {
 
 impl<'a> BookFile<'a> {
     fn of(corpus: &'a Corpus, source: &str) -> Self {
-        match corpus.layout {
-            BookLayout::Single => BookFile {
-                label: "books.toml".to_string(),
-                text: &corpus.books_text,
-            },
-            BookLayout::Split => BookFile {
-                label: format!("{BOOKS_DIR}/{source}.toml"),
-                text: corpus.book_texts.get(source).map_or("", String::as_str),
-            },
+        BookFile {
+            label: format!("{BOOKS_DIR}/{source}.toml"),
+            text: corpus.book_texts.get(source).map_or("", String::as_str),
         }
     }
 }
 
-/// The rules that only the split layout has: the page grammar the derivation relies on, and the
-/// state of the format number. In the single layout a stray page is only a warning, because the
-/// stored lists do not read pages.
+/// The compiler derives book order from the leading page of each citation.
 fn check_book_layout(corpus: &Corpus, report: &mut Report) {
-    let split = corpus.layout == BookLayout::Split;
-    if split && corpus.config.format < SPLIT_BOOKS_FORMAT {
-        report.warnings.push(format!(
-            "corpus.toml:1: the corpus is format {} but holds the split `{BOOKS_DIR}/` layout; run `{}` to finish its migration",
-            corpus.config.format,
-            crate::config::MIGRATE_COMMAND
-        ));
-    }
     for stored in corpus.entries.values() {
         for row in &stored.entry.sources {
             let Some(page) = row.page.as_deref() else {
@@ -3238,26 +3171,17 @@ fn check_book_layout(corpus: &Corpus, report: &mut Report) {
                 continue;
             }
             let message = format!(
-                "{}:{}: `[[sources]]` page {page:?} for `{}` is not a page (`12`, `12-14`, `12, 14` or `inside cover`){}",
+                "{}:{}: `[[sources]]` page {page:?} for `{}` is not a page (`12`, `12-14`, `12, 14` or `inside cover`); the book order reads the leading number, so a stray citation puts the entry on a wrong page",
                 stored.path.display(),
                 line_of(&stored.text, &format!("page = \"{page}\"")),
                 row.publication,
-                if split {
-                    "; the book order reads the leading number, so a stray citation puts the entry on a wrong page"
-                } else {
-                    ""
-                }
             );
-            if split {
-                report.problems.push(message);
-            } else {
-                report.warnings.push(message);
-            }
+            report.problems.push(message);
         }
     }
 }
 
-/// The 1-based line of the `[[books]]` block of `source` in `books.toml`, or 1.
+/// The 1-based line of a curated book's source, or 1.
 fn book_line(text: &str, source: &str) -> usize {
     line_of(text, &format!("source = \"{source}\""))
 }
@@ -3361,7 +3285,7 @@ fn check_book_node(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::testkit::{corpus, corpus_in_format, heading, link, paragraph, rule};
+    use crate::testkit::{corpus, heading, link, paragraph, rule};
     use cast_iron_schema::{
         BookIndex, BookNode, Citation, CreatureFields, EntryId, FeatFields, FeatureRef, Inline,
         SeriesKind, StatRow, Trade, TradeOp, WeaponKind,
@@ -6032,15 +5956,6 @@ mod tests {
         );
     }
 
-    fn printed(field: &str, text: &str) -> Block {
-        paragraph(vec![
-            Inline::Strong {
-                c: vec![Inline::text(format!("{field}:"))],
-            },
-            Inline::text(format!(" {text}")),
-        ])
-    }
-
     /// One printed trade sentence for each item of a comma list, which the drift check reads.
     fn sentences(verb: &str, items: &str) -> Vec<cast_iron_schema::Block> {
         items
@@ -6077,21 +5992,14 @@ mod tests {
         }
     }
 
-    fn fighter_archetype_with(
-        trades: Vec<Trade>,
-        legacy: cast_iron_schema::LegacyFeatureLists,
-        printed_line: &str,
-    ) -> RuleEntry {
-        // The row feeds the format-1 anchor check; the sentences feed the drift check.
-        let mut body = vec![printed("Replaces", printed_line)];
-        body.extend(sentences("replaces", printed_line));
+    fn fighter_archetype(trades: Vec<Trade>, printed_line: &str) -> RuleEntry {
+        let body = sentences("replaces", printed_line);
         let mut entry = typed(
             rule("ref/arc-fighter/example", body),
             EntryKind::Archetype,
             TypedFields::Archetype(cast_iron_schema::ArchetypeFields {
                 features: Default::default(),
                 trades,
-                legacy_features: legacy,
             }),
         );
         entry.relations = vec![Relation {
@@ -6099,12 +6007,6 @@ mod tests {
             target: EntryId::parse("ref/class/fighter").unwrap(),
             label: None,
         }];
-        entry
-    }
-
-    fn fighter_archetype(trades: Vec<Trade>, printed_line: &str) -> RuleEntry {
-        let mut entry = fighter_archetype_with(trades, Default::default(), printed_line);
-        entry.body = sentences("replaces", printed_line);
         entry
     }
 
@@ -6242,139 +6144,6 @@ mod tests {
             ),
             "{:?}",
             report.warnings
-        );
-    }
-
-    #[test]
-    fn a_format_1_list_that_did_not_line_up_is_checked_as_a_list() {
-        let legacy = cast_iron_schema::LegacyFeatureLists {
-            replaces: vec!["bravery".into()],
-            alters: vec![],
-        };
-        let entry = || {
-            fighter_archetype_with(
-                vec![
-                    trade(TradeOp::Replaces, "Bravery", None),
-                    trade(TradeOp::Replaces, "Trap sense", None),
-                ],
-                legacy.clone(),
-                "Bravery, Trap sense.",
-            )
-        };
-        let report = check(&corpus_in_format(1, vec![fighter_class(), entry()]));
-        assert!(report.problems.is_empty(), "{:?}", report.problems);
-        // The second warning is the count of unresolved trades (#451).
-        assert_eq!(report.warnings.len(), 2, "{:?}", report.warnings);
-        assert!(
-            report.warnings[0].contains(
-                "[fields] replaces_features = [\"bravery\"] disagrees with the `**Replaces:**` line; the confident matches in print order are [\"bravery\", \"trap-sense\"]"
-            ),
-            "{:?}",
-            report.warnings
-        );
-        assert!(
-            report.warnings[1].contains("2 of 2 trades in 1 entries are unresolved"),
-            "{:?}",
-            report.warnings
-        );
-        let mut bad = legacy.clone();
-        bad.replaces = vec!["weapon-mastery".into()];
-        let report = check(&corpus_in_format(
-            1,
-            vec![
-                fighter_class(),
-                fighter_archetype_with(
-                    vec![trade(TradeOp::Replaces, "Bravery", None)],
-                    bad,
-                    "Bravery.",
-                ),
-            ],
-        ));
-        assert!(
-            report.problems.iter().any(|problem| problem.contains(
-                "[fields] replaces_features key `weapon-mastery` is not a heading anchor in `ref/class/fighter`"
-            )),
-            "{:?}",
-            report.problems
-        );
-    }
-
-    #[test]
-    fn a_format_1_anchor_list_with_no_printed_trades_is_still_checked() {
-        let legacy = cast_iron_schema::LegacyFeatureLists {
-            replaces: vec!["missing-anchor".into()],
-            alters: vec![],
-        };
-        let entry = fighter_archetype_with(vec![], legacy, "Bravery.");
-        let report = check(&corpus_in_format(1, vec![fighter_class(), entry]));
-        assert!(
-            report.problems.iter().any(|problem| problem.contains(
-                "[fields] replaces_features key `missing-anchor` is not a heading anchor in `ref/class/fighter`"
-            )),
-            "{:?}",
-            report.problems
-        );
-        // With no base class at all, the retained anchors are an error too.
-        let mut orphan = fighter_archetype_with(
-            vec![],
-            cast_iron_schema::LegacyFeatureLists {
-                replaces: vec!["bravery".into()],
-                alters: vec![],
-            },
-            "Bravery.",
-        );
-        orphan.relations.clear();
-        let report = check(&corpus_in_format(1, vec![fighter_class(), orphan]));
-        assert!(
-            report
-                .problems
-                .iter()
-                .any(|problem| problem.contains("this entry has no base class entry")),
-            "{:?}",
-            report.problems
-        );
-    }
-
-    #[test]
-    fn corpus_format_1_refuses_a_feature_that_is_not_the_slug_of_its_name() {
-        let report = check(&corpus_in_format(
-            1,
-            vec![
-                fighter_class(),
-                fighter_archetype(
-                    vec![trade(TradeOp::Replaces, "Bravery", Some("trap-sense"))],
-                    "Bravery.",
-                ),
-            ],
-        ));
-        assert!(
-            report
-                .problems
-                .iter()
-                .any(|problem| problem.contains("which corpus format 1 cannot write")),
-            "{:?}",
-            report.problems
-        );
-    }
-
-    #[test]
-    fn corpus_format_1_refuses_a_trade_it_cannot_write() {
-        let mut narrowed = trade(TradeOp::Replaces, "Bravery", Some("bravery"));
-        narrowed.feature.as_mut().unwrap().levels = vec![2];
-        let report = check(&corpus_in_format(
-            1,
-            vec![
-                fighter_class(),
-                fighter_archetype(vec![narrowed], "Bravery."),
-            ],
-        ));
-        assert!(
-            report
-                .problems
-                .iter()
-                .any(|problem| problem.contains("which corpus format 1 cannot write")),
-            "{:?}",
-            report.problems
         );
     }
 
@@ -6641,15 +6410,12 @@ mod tests {
                 ("grand-hex", Some(18), &["ref/hex/death-curse"]),
             ],
         );
-        let mut c = corpus_in_format(
-            crate::FEATURES_FORMAT,
-            vec![
-                class,
-                class_option("ref/hex/ward", "witch-hex"),
-                class_option("ref/hex/agony", "witch-major-hex"),
-                class_option("ref/hex/death-curse", "witch-grand-hex"),
-            ],
-        );
+        let mut c = corpus(vec![
+            class,
+            class_option("ref/hex/ward", "witch-hex"),
+            class_option("ref/hex/agony", "witch-major-hex"),
+            class_option("ref/hex/death-curse", "witch-grand-hex"),
+        ]);
         for (slug, feature, level) in [
             ("witch-hex", None, None),
             ("witch-major-hex", Some("major-hex"), Some(10)),
@@ -6824,8 +6590,6 @@ mod tests {
     }
 
     fn split(mut corpus: Corpus, trees: Vec<BookTree>) -> Corpus {
-        corpus.layout = BookLayout::Split;
-        corpus.config.format = SPLIT_BOOKS_FORMAT;
         corpus.book_texts = trees
             .iter()
             .map(|tree| (tree.source.clone(), crate::files::write_curated_book(tree)))
@@ -6878,15 +6642,6 @@ mod tests {
             "{}",
             problems[0]
         );
-        // The single layout still stores these chapters.
-        let mut single = corpus.clone();
-        single.layout = BookLayout::Single;
-        let report = check(&single);
-        assert!(
-            report.problems.iter().all(|p| !p.contains("may not hold")),
-            "{:?}",
-            report.problems
-        );
     }
 
     #[test]
@@ -6913,22 +6668,6 @@ mod tests {
             problems[0].contains("entries/rule/a.md:"),
             "{}",
             problems[0]
-        );
-    }
-
-    #[test]
-    fn a_split_corpus_below_format_3_only_warns() {
-        let mut corpus = split(corpus(vec![rule("ref/rule/a", vec![])]), vec![]);
-        corpus.config.format = 2;
-        let report = check(&corpus);
-        assert!(report.problems.is_empty(), "{:?}", report.problems);
-        assert!(
-            report
-                .warnings
-                .iter()
-                .any(|w| w.contains("holds the split")),
-            "{:?}",
-            report.warnings
         );
     }
 }

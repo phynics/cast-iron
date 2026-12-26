@@ -2,7 +2,7 @@
 title: "Corpus format 4: feature facts beside printed prose"
 date: 2026-11-24
 status: partly-superseded
-superseded_by: ["2026-12-22-import-rows-are-errors"]
+superseded_by: ["2026-12-22-import-rows-are-errors", "2026-12-26-retire-corpus-formats-1-to-3"]
 issues: [540]
 prs: [677]
 area: corpus

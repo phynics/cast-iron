@@ -80,16 +80,11 @@ fn base_anchors(corpus: &Corpus) -> BaseAnchors<'_> {
 /// heading anchors. A trade whose anchor only one candidate holds keeps no `class`, written or
 /// not. When several candidates hold the anchor, the trade must name one of them. An anchor that
 /// no candidate holds, or a class that is not a candidate or lacks the anchor, is an error.
-///
-/// A corpus-format-1 trade cannot name a class, so with `strict` false an anchor that several
-/// candidates hold leaves the trade unresolved (`feature` is `None`, the printed name stays)
-/// instead of failing: a filter never treats an unresolved trade as compatible.
 fn lower_entry(
     id: &EntryId,
     trades: &mut [Trade],
     candidates: &[&str],
     anchors: &BaseAnchors<'_>,
-    strict: bool,
 ) -> Vec<String> {
     let mut errors = Vec::new();
     let candidate_list = || {
@@ -149,7 +144,7 @@ fn lower_entry(
                 candidate_list()
             )),
             1 => {}
-            _ if strict => errors.push(format!(
+            _ => errors.push(format!(
                 "{id}: the {} trade `{}` has feature `{}`, which {} hold; add `class` to say which",
                 trade.op.slug(),
                 trade.printed,
@@ -160,7 +155,6 @@ fn lower_entry(
                     .collect::<Vec<_>>()
                     .join(" and ")
             )),
-            _ => trade.feature = None,
         }
     }
     errors
@@ -168,12 +162,8 @@ fn lower_entry(
 
 /// `trades.json`: the trades of every archetype and class option, one row per entry that has
 /// any, sorted by id. Lowers the trades first (see [`lower_entry`]), then moves them out of the
-/// entries: the entry shards hold no trades, and the format-1 anchor lists are dropped.
-///
-/// Fails with every entry that the authored data cannot settle. A corpus of format 1 never fails
-/// for an ambiguous class, because it has no way to name one.
+/// entries. Ambiguous trades must name the class.
 pub fn trades(corpus: &Corpus, entries: &mut [RuleEntry]) -> Result<TradeIndex, Vec<String>> {
-    let strict = corpus.config.format >= 2;
     let anchors = base_anchors(corpus);
     let mut rows: BTreeMap<EntryId, Vec<Trade>> = BTreeMap::new();
     let mut errors = Vec::new();
@@ -189,13 +179,8 @@ pub fn trades(corpus: &Corpus, entries: &mut [RuleEntry]) -> Result<TradeIndex, 
             .unwrap_or_default();
         let id = entry.id.clone();
         if let Some(list) = entry.fields.trades_mut() {
-            errors.extend(lower_entry(&id, list, &candidates, &anchors, strict));
+            errors.extend(lower_entry(&id, list, &candidates, &anchors));
             rows.insert(id, std::mem::take(list));
-        }
-        match &mut entry.fields {
-            TypedFields::Archetype(fields) => fields.legacy_features = Default::default(),
-            TypedFields::ClassOption(fields) => fields.legacy_features = Default::default(),
-            _ => {}
         }
     }
     if !errors.is_empty() {
@@ -252,7 +237,7 @@ mod tests {
             featured("bravery", None),
             featured("bravery", Some("ref/class/fighter")),
         ];
-        let errors = lower_entry(&id(), &mut trades, &["ref/class/fighter"], &table, true);
+        let errors = lower_entry(&id(), &mut trades, &["ref/class/fighter"], &table);
         assert!(errors.is_empty(), "{errors:?}");
         assert!(trades.iter().all(|trade| class_of(trade).is_none()));
     }
@@ -268,7 +253,7 @@ mod tests {
             featured("bardic-performance", Some("ref/class/skald")),
             featured("rage-song", None),
         ];
-        let errors = lower_entry(&id(), &mut trades, &candidates, &table, true);
+        let errors = lower_entry(&id(), &mut trades, &candidates, &table);
         assert!(errors.is_empty(), "{errors:?}");
         assert_eq!(class_of(&trades[0]), Some("ref/class/skald"));
         assert_eq!(class_of(&trades[1]), None);
@@ -286,7 +271,6 @@ mod tests {
             &mut trades,
             &["ref/class/bard", "ref/class/skald"],
             &table,
-            true,
         );
         assert_eq!(errors.len(), 1, "{errors:?}");
         assert!(
@@ -294,25 +278,6 @@ mod tests {
                 .contains("`ref/class/bard` and `ref/class/skald` hold; add `class` to say which"),
             "{errors:?}"
         );
-    }
-
-    #[test]
-    fn an_ambiguous_format_1_anchor_degrades_to_an_unresolved_trade() {
-        let table = anchors(&[
-            ("ref/class/bard", &["bardic-performance"]),
-            ("ref/class/skald", &["bardic-performance"]),
-        ]);
-        let mut trades = vec![featured("bardic-performance", None)];
-        let errors = lower_entry(
-            &id(),
-            &mut trades,
-            &["ref/class/bard", "ref/class/skald"],
-            &table,
-            false,
-        );
-        assert!(errors.is_empty(), "{errors:?}");
-        assert_eq!(trades[0].printed, "bardic-performance");
-        assert!(trades[0].feature.is_none());
     }
 
     #[test]
@@ -327,7 +292,7 @@ mod tests {
             featured("bardic-performance", Some("ref/class/skald")),
             featured("bardic-performance", Some("ref/class/rogue")),
         ];
-        let errors = lower_entry(&id(), &mut trades, &candidates, &table, true);
+        let errors = lower_entry(&id(), &mut trades, &candidates, &table);
         assert_eq!(errors.len(), 3, "{errors:?}");
         assert!(errors[0].contains("not a heading anchor of `ref/class/bard`, `ref/class/skald`"));
         assert!(errors[1].contains("names class `ref/class/skald`"));
@@ -337,7 +302,7 @@ mod tests {
     #[test]
     fn an_unresolved_trade_passes_through_untouched() {
         let mut trades = vec![Trade::unresolved(TradeOp::Alters, "2nd-level bonus feat")];
-        let errors = lower_entry(&id(), &mut trades, &[], &BTreeMap::new(), true);
+        let errors = lower_entry(&id(), &mut trades, &[], &BTreeMap::new());
         assert!(errors.is_empty());
         assert_eq!(trades[0].printed, "2nd-level bonus feat");
     }

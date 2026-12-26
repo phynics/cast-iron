@@ -36,7 +36,7 @@
 
 use crate::check::{feature_key, strip_ability_tag};
 use cast_iron_schema::FeatureRef;
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 
 /// One heading of a base class entry that a trade may name, or a class statistic under one of its
 /// printed names ([`crate::check_statistics::trade_keys`]).
@@ -60,8 +60,6 @@ pub enum Rule {
 }
 
 impl Rule {
-    pub const ALL: [Rule; 4] = [Rule::Exact, Rule::Tokens, Rule::Levels, Rule::Qualifier];
-
     pub fn slug(self) -> &'static str {
         match self {
             Rule::Exact => "exact",
@@ -75,8 +73,6 @@ impl Rule {
 /// Why a printed name stays unresolved.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Why {
-    /// The entry has no base class entry to hold a feature.
-    NoBaseClass,
     /// No heading of a base class has the name's words.
     NoHeading,
     /// Several headings have the name's words (their `class#anchor`).
@@ -88,36 +84,8 @@ pub enum Why {
     UnusableQualifier,
     /// An ordinal outside levels 1 to 20.
     LevelOutOfRange,
-    /// An earlier trade of the same key names the same feature at the same levels and power: two
-    /// trades cannot both be the proven reading, so the later one stays unresolved.
-    SameFeatureTwice(String),
     /// Ordinals without the word `level`: an instance (`2nd favored enemy`), not a class level.
     OrdinalIsNotALevel,
-}
-
-impl Why {
-    /// The stable reason column of the review queue.
-    pub fn slug(&self) -> &'static str {
-        match self {
-            Why::NoBaseClass => "no-base-class",
-            Why::NoHeading => "no-heading",
-            Why::AmbiguousHeading(_) => "ambiguous-heading",
-            Why::AmbiguousClass(_) => "ambiguous-class",
-            Why::UnusableQualifier => "unusable-qualifier",
-            Why::LevelOutOfRange => "level-out-of-range",
-            Why::OrdinalIsNotALevel => "ordinal-is-not-a-level",
-            Why::SameFeatureTwice(_) => "duplicate-feature",
-        }
-    }
-
-    /// The candidates the reason names, for the review queue.
-    pub fn candidates(&self) -> &[String] {
-        match self {
-            Why::AmbiguousHeading(list) | Why::AmbiguousClass(list) => list,
-            Why::SameFeatureTwice(anchor) => std::slice::from_ref(anchor),
-            _ => &[],
-        }
-    }
 }
 
 /// The result of resolving one printed name.
@@ -444,19 +412,6 @@ pub fn overlaps(a: &FeatureRef, b: &FeatureRef) -> bool {
     a.levels.is_empty()
         || b.levels.is_empty()
         || a.levels.iter().any(|level| b.levels.contains(level))
-}
-
-/// The anchors of every base class, grouped by anchor: which classes hold each one. Used to
-/// check that a feature a trade already names is held by one base class.
-pub fn holders(headings: &[BaseHeading]) -> BTreeMap<&str, BTreeSet<&str>> {
-    let mut by_anchor: BTreeMap<&str, BTreeSet<&str>> = BTreeMap::new();
-    for heading in headings {
-        by_anchor
-            .entry(heading.key.as_str())
-            .or_default()
-            .insert(heading.class.as_str());
-    }
-    by_anchor
 }
 
 #[cfg(test)]

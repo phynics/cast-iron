@@ -42,15 +42,6 @@ const BASIS_PAGE_ORDER: &str = "Entries are ordered by the page each Pf Data rec
 const BASIS_BOTH: &str = "Entries with a page are ordered by that page; entries without one follow in an Unpaged section. No printed chapter boundaries are known for this publication; this is a page-ordered list, not a chapter structure.";
 const BASIS_UNPAGED: &str = "No page number appears in this publication's Pf Data source lines, so the contents is one Unpaged list. Page order is evidence for entry order, not for chapter boundaries.";
 
-/// How a corpus stores its books.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum BookLayout {
-    /// One `books.toml` that holds every book, as formats 1 and 2 write it.
-    Single,
-    /// One `books/<publication>.toml` per curated book; the compiler derives the others.
-    Split,
-}
-
 /// True for a chapter title that belongs to the compiler: a curated file may not use it.
 pub fn is_reserved_chapter(title: &str) -> bool {
     title == PAGE_ORDER_TITLE || title == UNPAGED_TITLE || title == CATCH_ALL_TITLE

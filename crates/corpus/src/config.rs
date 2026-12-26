@@ -9,37 +9,11 @@ use std::path::Path;
 /// number. A change to what the files mean (a renamed key, a new default, a
 /// different escape) increases it, ships a migration, and is applied to a
 /// corpus as one mechanical change. See `docs/corpus-format.md`.
-///
-/// Format 2 (#450) writes the trades of an archetype or class option as one flat `trades`
-/// list; format 1 wrote four separate lists. The reader accepts both while the corpus
-/// migrates (#451, #452); [`READABLE_FORMATS`] lists them.
-///
-/// Format 3 (#425) splits `books.toml`: only the hand-curated books are stored, one file each
-/// under `books/`, and the compiler derives every other book from the `[[sources]]` pages.
-///
-/// Format 4 (#540) adds the optional `features` list of an archetype, class option or base class
-/// and the `by` key of a trade: the facts that the printed prose of a feature states (its level,
-/// and the trade it makes). It changes no existing key, so the step from format 3 rewrites only
-/// the format marker.
 pub const CORPUS_FORMAT: u32 = 4;
 
-/// The format that writes trades as one flat `trades` list (#450): what `migrate-trades` targets.
-/// It is not [`CORPUS_FORMAT`], so the trades step leaves the layout step to run after it.
-pub const TRADES_FORMAT: u32 = 2;
-
-/// The first format that may write `features` and the `by` key of a trade (#540).
-pub const FEATURES_FORMAT: u32 = crate::features::FEATURES_FORMAT;
-
-/// The first format whose book layout is the split one (`books/<publication>.toml`). A corpus
-/// below it stores one `books.toml`. The layout itself is read from the disk (see
-/// `Corpus::load`): a corpus below this format may already hold the split layout while its other
-/// migrations are pending, and a corpus at this format or above must hold it.
-pub const SPLIT_BOOKS_FORMAT: u32 = 3;
-
-/// The corpus formats this tool reads, oldest first. A reader of format 1 lowers the legacy
-/// `replaces`, `alters`, `replaces_features` and `alters_features` lists to trades; `fmt`
-/// writes each file back in the format its `corpus.toml` declares.
-pub const READABLE_FORMATS: [u32; 4] = [1, 2, 3, CORPUS_FORMAT];
+/// The last release with converters for all earlier formats.
+pub const OLD_FORMAT_ADVICE: &str =
+    "use Cast Iron v1.4.0 and run `cargo xtask corpus-migrate <dir>` to convert formats 1 to 3";
 
 /// The command that converts a corpus from an older format.
 pub const MIGRATE_COMMAND: &str = "cast-iron-corpus migrate";
@@ -88,8 +62,7 @@ pub fn write_config(config: &Config) -> String {
     )
 }
 
-/// Reads `corpus.toml`. A format outside [`READABLE_FORMATS`] is refused with
-/// the command that fixes it.
+/// Read the current format only.
 pub fn read_config(path: &Path, text: &str) -> Result<Config> {
     let line_of = |needle: &str| {
         text.lines()
@@ -105,21 +78,18 @@ pub fn read_config(path: &Path, text: &str) -> Result<Config> {
         });
         Error::new(path, line, format!("corpus.toml: {error}"))
     })?;
-    if !READABLE_FORMATS.contains(&raw.format) {
-        let advice = if raw.format < CORPUS_FORMAT {
-            format!("run `{MIGRATE_COMMAND}` to convert the corpus")
-        } else {
-            format!(
-                "this tool is older than the corpus; update it, or run `{MIGRATE_COMMAND}` from the newer tool to convert back"
-            )
+    if raw.format != CORPUS_FORMAT {
+        let advice = match raw.format {
+            1..=3 => OLD_FORMAT_ADVICE,
+            0 => "use a positive format number",
+            _ => "this tool is older than the corpus; update it",
         };
         return Err(Error::new(
             path,
             line_of("format"),
             format!(
-                "the corpus is format {}, and this tool reads formats {}; {advice}",
-                raw.format,
-                READABLE_FORMATS.map(|format| format.to_string()).join(", ")
+                "the corpus is format {}, and this tool reads format {CORPUS_FORMAT}; {advice}",
+                raw.format
             ),
         ));
     }
@@ -148,12 +118,17 @@ mod tests {
     }
 
     #[test]
-    fn an_unknown_format_is_refused_and_names_the_migration_command() {
-        for (format, fragment) in [(0, "to convert the corpus"), (5, "older than the corpus")] {
+    fn unsupported_formats_name_the_next_step() {
+        for (format, fragment) in [
+            (0, "positive"),
+            (1, "v1.4.0"),
+            (2, "v1.4.0"),
+            (3, "v1.4.0"),
+            (5, "older than the corpus"),
+        ] {
             let text = format!("format = {format}\n\n[defaults]\nlicense_refs = []\n");
             let error = read_config(Path::new("corpus.toml"), &text).unwrap_err();
             assert_eq!(error.line, 1);
-            assert!(error.message.contains(MIGRATE_COMMAND), "{error}");
             assert!(error.message.contains(fragment), "{error}");
         }
     }
@@ -164,11 +139,11 @@ mod tests {
         assert!(
             read_config(
                 path,
-                "format = 1\n[defaults]\nlicense_refs = []\nextra = 1\n"
+                "format = 4\n[defaults]\nlicense_refs = []\nextra = 1\n"
             )
             .is_err()
         );
-        assert!(read_config(path, "format = 1\n").is_err());
+        assert!(read_config(path, "format = 4\n").is_err());
         assert!(read_config(path, "[defaults]\nlicense_refs = []\n").is_err());
     }
 }

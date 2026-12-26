@@ -7,7 +7,7 @@ Cast Iron is an offline-first PWA reference for the Pathfinder First Edition rul
 - Development tracking: [GitHub Issues](https://github.com/phynics/cast-iron/issues). Search before creating an issue. Link each implementation PR to its issue. See `CONTRIBUTING.md`.
 - Integration and publication: `main` integrates work; `release` publishes Pages. Follow `docs/releasing.md` for version numbers, the changelog, explicit promotion, verification, urgent fixes, and recovery. Never auto-promote main or reset release history.
 - What is live: `docs/status.md`, one screen; only the PR that records a release edits it. What `main` holds: the files (`Cargo.toml`, `sources/corpus.toml`, the version constants), never a copy in a document. The log of releases and acceptance results is one file each in `docs/status/`; a corpus pin records its checks in its PR. Distinguish local verification, CI, and deployment.
-- Book-order evidence: `docs/research/book-order-evidence.md`. Read it before changing a curated book (`books/<publication-id>.toml`, or `books.toml` before corpus format 3) in the corpus; website menus and dataset order do not establish printed order.
+- Book-order evidence: `docs/research/book-order-evidence.md`. Read it before changing a curated book (`books/<publication-id>.toml`) in the corpus; website menus and dataset order do not establish printed order.
 
 ## Commands
 
@@ -31,9 +31,7 @@ On Nix hosts, run each command inside the dev shell: `devenv shell -- <command>`
 | Prove that no printed statistic is lost, drawn twice or drawn under another label | `cargo xtask stat-blocks [dir]` (default `generated/content`; `cargo xtask content` runs it; run it after a change to `crates/schema/src/stat_layout.rs`) |
 | Validate a corpus | `cargo xtask corpus-check <dir>` |
 | Put a corpus into canonical form | `cargo xtask corpus-fmt <dir>` (`--check` to only list differences) |
-| Split a corpus's `books.toml` into the curated `books/` files (format 3 layout, idempotent) | `cargo xtask corpus-migrate-layout <dir>` |
-| Declare corpus format 4 (feature facts, #540): rewrites only `corpus.toml`, idempotent | `cargo xtask corpus-migrate-features <dir>` (`cargo xtask corpus-migrate` runs it after the older steps) |
-| Lower a corpus's trades to format 2 | `cargo xtask corpus-migrate-trades <dir>` (idempotent; writes the review queue `generated/trade-review.tsv`; the pinned corpus has had format 2 trades since v0.1.33 and is format 3 since v0.1.36; the command converts an older corpus. `corpus-check` then rejects trades written from rows alone, because drift reads printed trade sentences only) |
+| Apply registered corpus migrations | `cargo xtask corpus-migrate <dir>` (use v1.4.0 to convert formats 1 to 3) |
 | Check before you finish | `cargo xtask check` (also fails when the verify skill's feature map and the specs in `tests/e2e/tests/` disagree: a spec or test the map does not reach, a name or `--grep` pattern that matches nothing; and when `docs/research/aon-path-coverage.{md,tsv}` is stale against the pinned corpus, which prints `cargo xtask aon-coverage` as the fix; the step is skipped, with a note, when `.cache/sources/cast-iron-data` is absent) |
 | Browser acceptance test (at most one spec; see "Test scope") | `npm --prefix tests/e2e ci`, then `npm --prefix tests/e2e test -- --project=chromium tests/<name>.spec.ts` |
 | Full browser suite (CI only, on `main`; see "Test scope") | `gh workflow run ci.yml --ref main` |
