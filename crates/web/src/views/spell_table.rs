@@ -100,7 +100,10 @@ fn Control(numbers: Numbers, known: bool) -> impl IntoView {
     effect(move || {
         shown.track();
         beside();
-        request_animation_frame(move || together.run(0));
+        // The page can be gone by then.
+        request_animation_frame(move || {
+            let _ = together.try_run(0);
+        });
     });
 
     let lines: Vec<AnyView> = numbers

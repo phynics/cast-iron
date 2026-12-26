@@ -19,6 +19,10 @@ struct Spoken(RwSignal<String>);
 /// the sheet opens.
 pub(super) fn spoken_here() -> Option<AnyView> {
     let Spoken(spoken) = use_context()?;
+    // The line of a tool that the reader has left is still found from the page that follows it.
+    if spoken.is_disposed() {
+        return None;
+    }
     let here = RwSignal::new(String::new());
     let mut opens = true;
     crate::views::util::effect(move || {

@@ -330,7 +330,10 @@ impl Panel {
                     panel.recent.set(Some(Recent::restored(&planned)));
                     let books = book_presets::books_of(panel.library.sources());
                     let now = book_presets::matching(&books, |id| panel.library.book_active(id));
-                    let by = panel.changed_by.get_untracked();
+                    // The reader can have left the page.
+                    let Some(by) = panel.changed_by.try_get_untracked() else {
+                        return;
+                    };
                     let mut targets: Vec<String> = by.or(now.map(preset_id)).into_iter().collect();
                     targets.extend([PRESETS_HEADING.to_string(), PAGE_HEADING.to_string()]);
                     ticket.focus_after_render(targets);
@@ -709,15 +712,20 @@ pub fn ActiveBooks() -> impl IntoView {
     };
     // Entering a page moves focus to its heading, after the shell has moved it to `main`. A share
     // link opens with its question, which takes the focus instead, and Back returns to the row.
+    // The effect first runs after the page is drawn, when the reader can have focused a control.
+    let mut built = Some(FocusTicket::take());
     crate::views::util::effect(move || {
         named.track();
+        let built = built.take();
         let is_question = matches!(current.get_untracked(), Route::BooksSet(_));
         if !is_question && !(route::is_current_arrival() && route::restores_offset()) {
-            let ticket = FocusTicket::take();
+            let ticket = built.unwrap_or_else(FocusTicket::take);
             focus_in_second_frame(PAGE_HEADING, true, move || {
+                // The page can be gone by now, and its signals with it.
+                let beside = wide.try_get_untracked().zip(named.try_get_untracked());
                 !ticket.reader_moved_focus()
                     && !route::restores_offset()
-                    && !(wide.get_untracked() && named.get_untracked().is_some())
+                    && beside.is_some_and(|(wide, named)| !(wide && named.is_some()))
             });
         }
     });
