@@ -29,6 +29,18 @@ pub struct Named {
 }
 
 impl Named {
+    /// A paragraph that only needs an address: no index lists it.
+    pub fn place(at: usize, key: String) -> Self {
+        Self {
+            at,
+            key,
+            name: String::new(),
+            tag: None,
+            level: None,
+            in_table: false,
+        }
+    }
+
     pub fn row(&self) -> Row {
         let mut row = Row::part(
             Some(Stop::Anchor(self.key.clone())),

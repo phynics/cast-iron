@@ -15,6 +15,7 @@ use cast_iron_schema::headings::feature_heads;
 use cast_iron_schema::item_slots::{ITEM_SLOTS, OTHER_SLOT};
 use cast_iron_schema::race::{RACE_FACTS_FILE, RaceFactsIndex};
 use cast_iron_schema::rule_lists::{RULE_LISTS_FILE, RuleLists};
+use cast_iron_schema::stat_terms::{STAT_TERMS_FILE, StatTexts};
 use cast_iron_schema::validate::{ValidationError, validate_derived, validate_library};
 use cast_iron_schema::{
     BACKLINKS_DIR, BACKLINKS_FILE, BOOKS_FILE, Block, BookIndex, Catalog, ContentManifest,
@@ -104,6 +105,10 @@ pub struct Library {
     pub race_facts: Option<RaceFactsIndex>,
     /// `rule-lists.json`, when an entry is a row of a list.
     pub rule_lists: Option<RuleLists>,
+    /// `stat-terms.json`, when a creature has a line with a term that has a text.
+    pub stat_texts: Option<StatTexts>,
+    /// `stat-terms.tsv` of the reports.
+    pub stat_report: String,
     /// Who the marked entries are meant for; `None` when no entry has `access`.
     pub access: Option<AccessIndex>,
     /// For `lists.json`: the mythic versions of spells, by the position of the spell.
@@ -188,6 +193,8 @@ pub fn package(
         race_facts,
         race_report,
         rule_lists,
+        stat_texts,
+        stat_report,
         access,
         mythic_lines,
         books,
@@ -305,6 +312,7 @@ pub fn package(
         refusals_tsv(&refused_rows).as_bytes(),
     )?;
     write_file(&reports.join("race-facts.tsv"), race_report.as_bytes())?;
+    write_file(&reports.join("stat-terms.tsv"), stat_report.as_bytes())?;
     if !errors.is_empty() {
         let mut lines = vec![format!("validation failed with {} error(s):", errors.len())];
         for e in errors.iter().take(50) {
@@ -377,6 +385,11 @@ pub fn package(
         let bytes = json_bytes(&lists)?;
         derived_bytes.insert(RULE_LISTS_FILE.to_string(), bytes.len() as u64);
         files.insert(RULE_LISTS_FILE.into(), bytes);
+    }
+    if let Some(texts) = stat_texts {
+        let bytes = json_bytes(&texts)?;
+        derived_bytes.insert(STAT_TERMS_FILE.to_string(), bytes.len() as u64);
+        files.insert(STAT_TERMS_FILE.into(), bytes);
     }
     if let Some(index) = access {
         let bytes = json_bytes(&index)?;
@@ -1041,6 +1054,7 @@ mod tests {
             sources: vec![],
             expanded_in: vec![],
             stat_sets: vec![],
+            stat_terms: vec![],
             section: vec![],
             parent: None,
             body: vec![Block::Paragraph {

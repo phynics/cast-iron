@@ -19,6 +19,7 @@
 //! <content_version>/replaces.json  ReplacesIndex (schema 4 and 5; schema 6 replaces it)
 //! <content_version>/trades.json    TradeIndex (schema 6)
 //! <content_version>/aliases.json   AliasIndex (optional, after the canonical cutover)
+//! <content_version>/stat-terms.json StatTexts (optional)
 //! <content_version>/backlinks.json BacklinkIndex descriptor (optional)
 //! <content_version>/backlinks/<NN>.json   Vec<BacklinkTarget> shards (optional)
 //! ```
@@ -57,6 +58,7 @@ mod release_notes;
 pub mod rule_lists;
 pub mod stat_layout;
 pub mod stat_sets;
+pub mod stat_terms;
 #[cfg(feature = "printed-fields")]
 pub use equipment::{
     ArmorClass, ArmorFields, PhysicalDamage, TypesJoin, WeaponFields, WeaponProficiency,
@@ -71,6 +73,7 @@ pub use release_notes::{
     APP_NOTES_FILE, CRATE_LICENSES_FILE, NotesSince, ReleaseNotes, notes_since, version_numbers,
 };
 pub use stat_sets::StatSet;
+pub use stat_terms::StatLine;
 mod tagged;
 pub mod topics;
 pub mod validate;
@@ -377,6 +380,10 @@ pub struct RuleEntry {
     /// omits the key, and an older reader ignores it, so `SCHEMA_VERSION` stays.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub stat_sets: Vec<StatSet>,
+    /// The terms of a creature's stat lines that have a short text, matched by the compiler and
+    /// never written to the corpus (#1155). Optional and additive, as [`Self::stat_sets`].
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub stat_terms: Vec<StatLine>,
     /// Breadcrumb path in the rules hierarchy, such as `["Combat", "Actions in Combat"]`.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub section: Vec<String>,

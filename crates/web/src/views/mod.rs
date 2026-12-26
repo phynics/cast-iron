@@ -66,6 +66,7 @@ pub mod sources;
 pub mod spell_table;
 pub mod spellcasting;
 pub mod spells;
+pub mod stat_note;
 pub mod stat_sets;
 pub(crate) mod tool;
 pub mod util;
