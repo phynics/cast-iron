@@ -82,6 +82,7 @@ mod spell_row;
 mod spell_table;
 mod spellcasting;
 mod store;
+mod summon;
 mod theme;
 mod updates;
 mod views;

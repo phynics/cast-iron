@@ -12938,3 +12938,186 @@ button.cast-cell:enabled {
 .install-ios-note > .install-guidance {
   margin: var(--space-1) 0 0;
 }
+
+/* One casting. The chooser and creature use the available width, while
+   the Template sheet keeps the standard single column of tool rows. */
+.tool-sheets:has(.tool-sheet:not([hidden]) .summon-creature) {
+  max-inline-size: 68rem;
+}
+
+.tool-sheets:has(.tool-sheet:not([hidden]) .summon-list) {
+  max-inline-size: 48rem;
+}
+
+.summon-list,
+.summon-creature,
+.summon-source,
+.summon-stats {
+  overflow-wrap: anywhere;
+}
+
+.summon-source,
+.summon-stats,
+.summon-group {
+  margin-block: var(--space-4);
+}
+
+.summon-source h3,
+.summon-group h3,
+.summon-check h3 {
+  margin: 0;
+  font-size: var(--step-0);
+}
+
+.summon-source .tool-row[aria-pressed="true"] {
+  color: var(--accent);
+  font-weight: 700;
+}
+
+.summon-source .tool-row:disabled {
+  color: var(--ink-muted);
+  cursor: default;
+}
+
+.summon-source small,
+.summon-limits,
+.summon-kept {
+  color: var(--ink-muted);
+  font-size: var(--step--1);
+}
+
+.summon-limits summary {
+  padding-block: var(--space-2);
+  cursor: pointer;
+}
+
+.summon-find,
+.summon-kept,
+.summon-actions,
+.summon-fields {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.summon-fields,
+.summon-kept {
+  flex-wrap: wrap;
+}
+
+.summon-kept > span:not(:empty) {
+  flex: 1 1 12rem;
+  padding-block: var(--space-2);
+}
+
+.summon-fields label {
+  flex: 1 1 7rem;
+  min-inline-size: 0;
+  color: var(--ink-muted);
+  font-size: var(--step--1);
+}
+
+.summon-list .summon-fields label:first-child {
+  flex-basis: 15rem;
+}
+
+.summon-find input,
+.summon-fields select {
+  display: block;
+  inline-size: 100%;
+  min-inline-size: 0;
+  min-block-size: 2.75rem;
+  color: var(--ink);
+  font-size: var(--step-0);
+  background: var(--surface);
+  border: 1px solid var(--control-edge);
+  border-radius: var(--radius);
+  padding-inline: var(--space-2);
+}
+
+.summon-find input {
+  flex: 1;
+}
+
+.summon-find {
+  margin-block-end: var(--space-2);
+}
+
+.summon-group .letter-head {
+  position: static;
+  display: flex;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  padding-block: var(--space-2);
+  background: none;
+}
+
+.summon-from,
+.summon-check ul {
+  padding-inline-start: var(--space-4);
+  margin-block: var(--space-2);
+  font-size: var(--step--1);
+}
+
+.summon-stats dl {
+  margin-block: var(--space-2);
+  padding: var(--space-3);
+  border-radius: var(--radius);
+  background: var(--surface);
+  font-size: var(--step--1);
+  font-variant-numeric: tabular-nums;
+}
+
+.summon-stats dl > div {
+  display: grid;
+  grid-template-columns: minmax(5rem, 29%) 1fr;
+  gap: var(--space-2);
+  border-block-end: 1px solid var(--line);
+  padding-block: var(--space-1);
+}
+
+.summon-stats dl > div:last-child {
+  border: 0;
+}
+
+.summon-stats dt {
+  font-weight: 600;
+}
+
+.summon-stats dd {
+  margin: 0;
+  white-space: pre-line;
+}
+
+.summon-changed dd,
+.summon-stats td:last-child {
+  color: var(--accent);
+  font-weight: 700;
+}
+
+.summon-stats table {
+  inline-size: 100%;
+  table-layout: fixed;
+  text-align: start;
+  font-size: var(--step--1);
+}
+
+.summon-stats :is(th, td) {
+  padding: var(--space-1);
+  vertical-align: top;
+  text-align: start;
+  border-block-end: 1px solid var(--line);
+}
+
+@media (min-width: 48rem) {
+  .summon-columns {
+    display: grid;
+    grid-template-columns: minmax(16rem, 34%) minmax(0, 1fr);
+    gap: var(--space-5);
+    align-items: start;
+  }
+
+  .summon-stats {
+    margin-block-start: 0;
+  }
+}
