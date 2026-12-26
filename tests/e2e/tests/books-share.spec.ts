@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { test, installedTest, expect, loadCorpus, ROOT } from "./fixtures";
-import { count, expectPreinstalled, installLibrary, openBookGroups, openQuickSearch, quickSearch, waitReady } from "./helpers";
+import { count, expectPreinstalled, installLibrary, managedOn, openManagedGroup, openQuickSearch, quickSearch, waitReady } from "./helpers";
 
 /**
  * Share the active book set as a code (#408). The page reads and writes a code through Rust; this
@@ -37,8 +37,8 @@ const more = corpus.catalog.sources
 const countLine = (active: number, name?: string) =>
   `${count(active)} of ${count(allBooks.length)} books active` + (name ? ` · ${name}` : "");
 
-/** The count line of Manage books: it names no preset. */
-const activeLine = (active: number) => `${count(active)} of ${count(allBooks.length)} books active`;
+/** The count beside the title of Manage books. */
+const activeLine = (active: number) => `${count(active)} of ${count(allBooks.length)} active`;
 
 // ---- the format, again, in TypeScript -------------------------------------------------------
 
@@ -126,17 +126,23 @@ const codeFor = (ids: string[], version = 1) =>
 // ---- the page --------------------------------------------------------------------------------
 
 const countText = (page: any) => page.locator(".books-count");
-const disclosure = (page: any) => page.locator(".share-set");
+/** The two rows of the section: the code of the books, and the field for a code. */
+const giveRow = (page: any) => page.locator(".share-give");
+const takeRow = (page: any) => page.locator(".share-take");
 
-async function openShare(page: any) {
-  await visit(page, "#/books/manage");
-  await waitReady(page);
-  const details = disclosure(page);
+async function open(details: any) {
   await expect(details).toBeVisible();
   if (!(await details.evaluate((element: HTMLDetailsElement) => element.open))) {
     await details.locator("summary").click();
   }
-  await expect(details.getByTestId("share-code")).toBeVisible();
+}
+
+async function openShare(page: any) {
+  await visit(page, "#/books/manage");
+  await waitReady(page);
+  await open(giveRow(page));
+  await open(takeRow(page));
+  await expect(page.getByTestId("share-code")).toBeVisible();
 }
 
 const shownCode = async (page: any) => (await page.getByTestId("share-code").innerText()).trim();
@@ -155,15 +161,7 @@ async function visit(page: any, hash: string) {
 async function checkedBooks(page: any): Promise<string[]> {
   await visit(page, "#/books/manage");
   await waitReady(page);
-  await openBookGroups(page);
-  const ids: string[] = await page
-    .locator(".book-directory-item")
-    .evaluateAll((items: Element[]) =>
-      items
-        .filter((item) => (item.querySelector("input") as HTMLInputElement).checked)
-        .map((item) => item.getAttribute("data-book-id") as string),
-    );
-  return ids.sort();
+  return managedOn(page);
 }
 
 async function enterCode(page: any, text: string) {
@@ -171,12 +169,9 @@ async function enterCode(page: any, text: string) {
   await page.getByRole("button", { name: "Review", exact: true }).click();
 }
 
-/** Opens the section, if closed, and reviews a code. */
+/** Opens the field, if closed, and reviews a code. */
 async function enterCodeOpen(page: any, text: string) {
-  const details = disclosure(page);
-  if (!(await details.evaluate((element: HTMLDetailsElement) => element.open))) {
-    await details.locator("summary").click();
-  }
+  await open(takeRow(page));
   await enterCode(page, text);
 }
 
@@ -189,7 +184,7 @@ async function applyPreset(page: any, name: string) {
 
 const shareUndo = (page: any) => page.locator(".share-status").getByRole("button", { name: "Undo", exact: true });
 const presetUndo = (page: any) =>
-  page.locator('section[aria-labelledby="presets-heading"]').getByRole("button", { name: "Undo", exact: true });
+  page.locator('section[aria-labelledby="groups-heading"]').getByRole("button", { name: "Undo", exact: true });
 const usePreset = (page: any, name: string) => page.getByRole("button", { name, exact: true });
 const applied = (page: any, name: string) => page.getByRole("status").filter({ hasText: `Applied ${name}.` });
 
@@ -315,8 +310,7 @@ installedTest("Manage books shows the code of the active set, and Copy puts it o
   await applyPreset(page, "Paizo Rulebooks & More");
   // One more change, so the set is a custom one.
   const extra = rulebooks[rulebooks.length - 1];
-  await visit(page, "#/books/manage");
-  await openBookGroups(page);
+  await openManagedGroup(page, extra);
   const row = page.locator(`.book-directory-item[data-book-id="${extra}"]`).getByRole("checkbox");
   await row.uncheck();
   await expect(row).not.toBeChecked();
@@ -331,22 +325,10 @@ installedTest("Manage books shows the code of the active set, and Copy puts it o
   expect(readCode(code).described).toBe(librarySlots);
   await openShare(page);
 
-  // The open section shows the one disclosure chevron of the app, turned down: once the 0.12 s
-  // turn is over, the same quarter turn that every other open disclosure ends on.
-  const chevron = disclosure(page).locator("summary > .disclosure-chevron");
-  await expect(chevron).toHaveCount(1);
-  await expect
-    .poll(() => chevron.evaluate((element: Element) => getComputedStyle(element).transform))
-    .toBe("matrix(0, 1, -1, 0, 0, 0)");
-  await disclosure(page).locator("summary").click();
-  await expect
-    .poll(() => chevron.evaluate((element: Element) => getComputedStyle(element).transform))
-    .toBe("none");
-  await openShare(page);
-
   // Every control is a 44 px target; nothing scrolls sideways.
   const targets = [
-    disclosure(page).locator("summary"),
+    giveRow(page).locator("summary"),
+    takeRow(page).locator("summary"),
     page.getByRole("button", { name: "Copy code", exact: true }),
     page.getByRole("button", { name: "Copy link", exact: true }),
     page.getByLabel("Enter a code", { exact: true }),
@@ -376,8 +358,7 @@ installedTest("A code made on one profile gives a fresh profile the exact same s
   await installLibrary(page);
   await applyPreset(page, "Paizo Rulebooks & More");
   const dropped = rulebooks[0];
-  await visit(page, "#/books/manage");
-  await openBookGroups(page);
+  await openManagedGroup(page, dropped);
   await page.locator(`.book-directory-item[data-book-id="${dropped}"]`).getByRole("checkbox").uncheck();
   const expected = await checkedBooks(page);
   expect(expected).not.toContain(dropped);
@@ -397,11 +378,11 @@ installedTest("A code made on one profile gives a fresh profile the exact same s
     await waitReady(other);
     await expect(countText(other)).toHaveText(countLine(rulebooks.length, "Paizo Rulebooks"));
     // Books has no share section; Manage books has it.
-    await expect(disclosure(other)).toHaveCount(0);
+    await expect(giveRow(other)).toHaveCount(0);
     await other.goto("#/books/manage");
     await waitReady(other);
     await expect(countText(other)).toHaveText(activeLine(rulebooks.length));
-    await disclosure(other).locator("summary").click();
+    await open(takeRow(other));
     await enterCode(other, code);
     await expect(other.getByRole("heading", { name: "Use this set of books?", exact: true })).toBeVisible();
     // Nothing has changed yet.
@@ -523,8 +504,8 @@ installedTest("Books has no share section, and its first group starts under the 
   await installLibrary(page);
   await visit(page, "#/books");
   await waitReady(page);
-  await expect(disclosure(page)).toHaveCount(0);
-  await expect(page.getByText("Share these books or enter a code")).toHaveCount(0);
+  await expect(page.locator(".share-set")).toHaveCount(0);
+  await expect(page.getByText("Share these books")).toHaveCount(0);
   await expect(page.getByRole("link", { name: "Manage books", exact: true })).toBeVisible();
   // The count line, the filter row (the Find a book field and the link), the field's empty status
   // line, then the first group: nothing else between them.
@@ -584,8 +565,8 @@ installedTest("Another change on Manage books ends the share Undo, and a share e
   await enterCodeOpen(page, codeFor(paizoBooks));
   await page.getByRole("button", { name: "Use this set", exact: true }).click();
   await expect(shareUndo(page)).toBeVisible();
-  await openBookGroups(page);
   const extra = paizoBooks.find((id) => !rulebooks.includes(id))!;
+  await openManagedGroup(page, extra);
   await page.locator(`.book-directory-item[data-book-id="${extra}"]`).getByRole("checkbox").uncheck();
   await expect(countText(page)).toHaveText(activeLine(paizoBooks.length - 1));
   await expect(undo).toHaveCount(0);
@@ -664,14 +645,16 @@ installedTest("An Undo that was clicked while another change was saving does not
 });
 
 installedTest("A write that fails leaves the Undo that is on screen", async ({ page }) => {
+  // The groups and the books of one stand side by side.
+  await page.setViewportSize({ width: 1280, height: 844 });
   await installLibrary(page);
   await applyPreset(page, "Paizo Rulebooks");
   await enterCodeOpen(page, codeFor(paizoBooks));
   await page.getByRole("button", { name: "Use this set", exact: true }).click();
   await expect(countText(page)).toHaveText(activeLine(paizoBooks.length));
   await expect(shareUndo(page)).toBeVisible();
-  await openBookGroups(page);
   const extra = paizoBooks.find((id) => !rulebooks.includes(id))!;
+  await openManagedGroup(page, extra);
   const box = page.locator(`.book-directory-item[data-book-id="${extra}"]`).getByRole("checkbox");
   const failed = page.getByRole("alert").filter({ hasText: "Could not save the book selection" });
 
@@ -1197,8 +1180,8 @@ installedTest("A bad link from another route explains itself while the disclosur
     await expect(notice).not.toContainText("This code");
     await expect(page.getByTestId("share-notice")).toBeVisible();
     // The disclosure is closed, so the error is not inside it.
-    expect(await disclosure(page).evaluate((element: HTMLDetailsElement) => element.open)).toBe(false);
-    expect(await disclosure(page).getByTestId("share-notice").count()).toBe(0);
+    await expect(page.locator(".share-set details[open]")).toHaveCount(0);
+    expect(await page.locator(".share-set").getByTestId("share-notice").count()).toBe(0);
     await expect(page.getByRole("heading", { name: "Use this set of books?", exact: true })).toHaveCount(0);
     await expect(page).toHaveURL(/#\/books\/manage$/);
     await expect(countText(page)).toHaveText(activeLine(rulebooks.length));
@@ -1220,7 +1203,7 @@ installedTest("Undo stays through a rejected typo, a bad link and a cancelled re
   await expect(undo).toBeVisible();
 
   // A typo changes nothing, so Undo stays.
-  await disclosure(page).locator("summary").click();
+  await open(takeRow(page));
   await enterCode(page, everything.slice(0, -1));
   await expect(page.getByTestId("share-problem")).toBeVisible();
   await expect(undo).toBeVisible();

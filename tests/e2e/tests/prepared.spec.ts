@@ -71,7 +71,7 @@ test("Prepared Cast Iron opens from disk, searches and opens an entry", async ({
   });
   await page.goto(at("#/books/manage"));
   await page.reload();
-  await page.getByText("Share these books or enter a code").click();
+  await page.getByText("Share these books").click();
   await page.getByRole("button", { name: "Copy link" }).click();
   const code = await page.getByTestId("share-code").textContent();
   await expect(page.locator("html")).toHaveAttribute("data-copied", `${WEBSITE}#/books/manage?set=${code}`);

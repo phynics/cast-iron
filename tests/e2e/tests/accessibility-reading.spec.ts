@@ -660,8 +660,8 @@ test("Large text gives a field and a name the room that the control beside it to
   // Manage books: the presets, and a code of nine characters.
   await page.goto("#/books/manage");
   await expect(page.locator(".preset-row").first()).toBeVisible();
-  expect(await cut(".preset-name")).toEqual([]);
-  await page.locator(".share-set > summary").click();
+  expect(await cut(".preset-row > .tool-row-name")).toEqual([]);
+  await page.locator(".share-take > summary").click();
   const code = page.getByRole("textbox", { name: "Enter a code" });
   await code.fill("ABC123XYZ");
   expect(await code.evaluate((el) => el.scrollWidth - el.clientWidth), "the whole code shows").toBeLessThanOrEqual(1);
