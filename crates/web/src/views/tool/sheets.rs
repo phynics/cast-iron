@@ -57,7 +57,8 @@ pub(crate) struct Sheets {
     /// The open sheets from the lowest, each with a number of its own.
     stack: RwSignal<Vec<(u32, Sheet)>>,
     openers: StoredValue<Vec<Place>, LocalStorage>,
-    last: StoredValue<u32>,
+    /// Each open or close cancels pending focus restores. An open uses its revision as the sheet id.
+    revision: StoredValue<u32>,
     entries: DialogEntries,
     /// A page may have changed its address in place, for example after a spell level jump.
     opened_at: StoredValue<String>,
@@ -82,7 +83,7 @@ impl Sheets {
         Self {
             stack: RwSignal::new(Vec::new()),
             openers: StoredValue::new_local(Vec::new()),
-            last: StoredValue::new(0),
+            revision: StoredValue::new(0),
             entries: DialogEntries::of_tool(keep),
             opened_at: StoredValue::new(String::new()),
             home,
@@ -90,14 +91,18 @@ impl Sheets {
         }
     }
 
+    fn next_revision(self) -> u32 {
+        self.revision.update_value(|revision| *revision += 1);
+        self.revision.get_value()
+    }
+
     pub(crate) fn open(self, sheet: Sheet, opener: Opener) {
         if self.depth() == 0 {
             self.opened_at.set_value(address());
         }
-        self.last.update_value(|last| *last += 1);
+        let id = self.next_revision();
         (self.openers).update_value(|openers| openers.push(Place::of(opener)));
-        self.stack
-            .update(|stack| stack.push((self.last.get_value(), sheet)));
+        self.stack.update(|stack| stack.push((id, sheet)));
         self.entries.set(self.depth());
     }
 
@@ -127,6 +132,7 @@ impl Sheets {
         }
         // A number field reports its value when it loses the focus.
         leave_field();
+        let revision = self.next_revision();
         let depth = depth as usize;
         let opener = self
             .openers
@@ -150,6 +156,11 @@ impl Sheets {
         }
         self.after.run(());
         request_animation_frame(move || {
+            // Choosing a spell from its rules closes two sheets before the next frame.
+            // Only the last close may restore focus, and only while this tool is mounted.
+            if self.revision.try_get_value() != Some(revision) {
+                return;
+            }
             // The reader can already be typing in the sheet that just came back.
             if !focus_in_sheet() && !opener.is_some_and(|opener| opener.focus()) {
                 self.focus_title();
