@@ -10,6 +10,7 @@ mod creature_rows;
 mod family_rows;
 mod favored_options;
 pub mod feat_rows;
+mod forms;
 pub mod gzip;
 mod hazard_rows;
 pub mod legacy_sections;

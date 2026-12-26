@@ -23,6 +23,7 @@
 //!                                    the old form and still opens the row it named
 //! #/browse/book/<source>/<chapter>    one chapter page; the id is the anchor or title slug
 //! #/spells                           #/spells/<class>         #/spells/<class>/<level>
+//! #/forms/<spell>?facet=size:medium&name=wolf   #/forms/<spell>/<entry id>
 //! #/feats/chains                     feats that unlock others
 //! #/entry/<entry id>?a=<anchor>&book=<source>&s=<section>   an entry, with the book it was
 //!                                    read from; `s` is a class page's section (`features`,
@@ -136,6 +137,15 @@ impl RuleListPage {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Route {
     Home,
+    Forms {
+        spell: crate::forms::Spell,
+        facets: Vec<(String, String)>,
+        name: String,
+    },
+    Form {
+        spell: crate::forms::Spell,
+        id: EntryId,
+    },
     /// A list of rules, with the choices of its menus and the text of its name field.
     RuleList {
         list: RuleListPage,
@@ -169,6 +179,8 @@ pub enum Route {
         /// The order of the list (`?sort=`). Only a kind with ratings or prices offers another
         /// than the name (`categories::list_order_of`).
         sort: ListSort,
+        /// Search the visible stat block rows instead of creature names.
+        stat_blocks: bool,
         /// The creature list that adds to the encounter, at `#/quick/encounter/creatures`.
         adds: bool,
     },
@@ -370,6 +382,7 @@ impl Route {
             source: None,
             name: String::new(),
             sort: ListSort::Name,
+            stat_blocks: false,
             adds: false,
         }
     }
@@ -384,6 +397,7 @@ impl Route {
             source: None,
             name: String::new(),
             sort: ListSort::Name,
+            stat_blocks: false,
             adds: false,
         }
     }
@@ -397,6 +411,7 @@ impl Route {
             source: None,
             name: String::new(),
             sort: ListSort::Name,
+            stat_blocks: false,
             adds: false,
         }
     }
@@ -467,6 +482,18 @@ impl Route {
         self
     }
 
+    pub fn with_stat_blocks(mut self, on: bool) -> Self {
+        if let Route::BrowseKind {
+            kind: EntryKind::Creature,
+            stat_blocks,
+            ..
+        } = &mut self
+        {
+            *stat_blocks = on;
+        }
+        self
+    }
+
     /// The list of a kind with the choices that a query says.
     fn parse_kind(kind: EntryKind, query: Option<&str>) -> Self {
         let sort = ListSort::parse(&parse_text(query, "sort"));
@@ -477,6 +504,7 @@ impl Route {
             source: parse_source(query),
             name: parse_text(query, "name"),
             sort,
+            stat_blocks: kind == EntryKind::Creature && parse_text(query, "scope") == "stat",
             adds: false,
         }
     }
@@ -600,6 +628,20 @@ impl Route {
                     _ => not_found(),
                 }
             }
+            ["forms", slug] => {
+                crate::forms::Spell::parse(slug).map_or_else(not_found, |spell| Route::Forms {
+                    spell,
+                    facets: parse_facets(query),
+                    name: parse_text(query, "name"),
+                })
+            }
+            ["forms", slug, id @ ..] => match (
+                crate::forms::Spell::parse(slug),
+                EntryId::parse(id.join("/")),
+            ) {
+                (Some(spell), Ok(id)) => Route::Form { spell, id },
+                _ => not_found(),
+            },
             ["lists", slug] => RuleListPage::ALL
                 .into_iter()
                 .find(|list| list.slug() == *slug)
@@ -748,6 +790,7 @@ impl Route {
                 source,
                 name,
                 sort,
+                stat_blocks,
                 adds,
             } => {
                 let mut pairs: Vec<String> = Vec::new();
@@ -755,6 +798,9 @@ impl Route {
                     pairs.push(format!("source={}", percent_encode(source)));
                 }
                 pairs.extend(facets.iter().map(facet_pair));
+                if *stat_blocks {
+                    pairs.push("scope=stat".into());
+                }
                 if !name.trim().is_empty() {
                     pairs.push(format!("name={}", percent_encode(name)));
                 }
@@ -862,17 +908,14 @@ impl Route {
                 }
                 href
             }
+            Route::Form { spell, id } => format!("#/forms/{}/{}", spell.slug(), id),
+            Route::Forms {
+                spell,
+                facets,
+                name,
+            } => filtered_list(format!("#/forms/{}", spell.slug()), facets, name),
             Route::RuleList { list, facets, name } => {
-                let mut pairs: Vec<String> = facets.iter().map(facet_pair).collect();
-                if !name.trim().is_empty() {
-                    pairs.push(format!("name={}", percent_encode(name)));
-                }
-                let mut href = format!("#/lists/{}", list.slug());
-                if !pairs.is_empty() {
-                    href.push('?');
-                    href.push_str(&pairs.join("&"));
-                }
-                href
+                filtered_list(format!("#/lists/{}", list.slug()), facets, name)
             }
             Route::FeatChains { open: None } => "#/feats/chains".into(),
             Route::FeatChains { open: Some(id) } => {
@@ -1178,19 +1221,28 @@ pub fn page_move(shown: &Route, next: &Route, screen: Screen) -> Move {
                     class: b, level: y, ..
                 },
             ) => a == b && x == y,
+            (R::Forms { spell: a, .. }, R::Forms { spell: b, .. }) => a == b,
             (R::RuleList { list: a, .. }, R::RuleList { list: b, .. }) => a == b,
             // Another letter or rating is a jump down the list, which starts at its top.
             (
                 R::BrowseKind {
-                    facets, name, sort, ..
+                    facets,
+                    name,
+                    sort,
+                    stat_blocks,
+                    ..
                 },
                 R::BrowseKind {
                     facets: f,
                     name: n,
                     sort: s,
+                    stat_blocks: b,
                     ..
                 },
-            ) => own_address(shown) == own_address(next) && (facets != f || name != n || sort != s),
+            ) => {
+                own_address(shown) == own_address(next)
+                    && (facets != f || name != n || sort != s || stat_blocks != b)
+            }
             (R::Books { .. } | R::BookRemoved(_), R::Books { .. }) => true,
             // On a wide screen another group opens beside the groups.
             (R::BooksManage { group: a, .. }, R::BooksManage { group: b, .. }) => {
@@ -1289,6 +1341,7 @@ fn own_address(route: &Route) -> Route {
         Route::BrowseKind {
             kind, source, adds, ..
         } => Route::browse_kind(kind).with_source(source).with_adds(adds),
+        Route::Forms { spell, .. } => spell.list(),
         Route::RuleList { list, .. } => Route::rule_list(list),
         Route::FeatChains { .. } => Route::feat_chains(),
         Route::QuickReference(_) => Route::QuickReference(QuickPlace::default()),
@@ -1537,6 +1590,18 @@ fn parse_search(query: Option<&str>) -> Route {
         linked,
         sections,
     }
+}
+
+fn filtered_list(mut href: String, facets: &[(String, String)], name: &str) -> String {
+    let mut pairs: Vec<String> = facets.iter().map(facet_pair).collect();
+    if !name.trim().is_empty() {
+        pairs.push(format!("name={}", percent_encode(name)));
+    }
+    if !pairs.is_empty() {
+        href.push('?');
+        href.push_str(&pairs.join("&"));
+    }
+    href
 }
 
 /// `facet=field:value` as it appears in a URL.
@@ -3467,6 +3532,20 @@ mod tests {
     }
 
     #[test]
+    fn form_addresses_keep_the_spell_and_choices() {
+        use crate::forms::Spell;
+        round_trip(Route::Forms {
+            spell: Spell::Polymorph,
+            facets: vec![("ability".into(), "low-light vision".into())],
+            name: "red fox".into(),
+        });
+        round_trip(Route::Form {
+            spell: Spell::Second,
+            id: EntryId::parse("ref/monster/wolf").unwrap(),
+        });
+    }
+
+    #[test]
     fn a_rule_list_has_an_address_of_its_own_with_its_choices_and_name() {
         let rituals = Route::RuleList {
             list: RuleListPage::Rituals,
@@ -3490,6 +3569,24 @@ mod tests {
             Route::parse("#/lists/nonesuch"),
             Route::NotFound(_)
         ));
+    }
+
+    #[test]
+    fn stat_scope_only_applies_to_creatures_and_survives_list_choices() {
+        for adds in [false, true] {
+            let route =
+                Route::browse_kind_facets(EntryKind::Creature, vec![("cr".into(), "8".into())])
+                    .with_adds(adds)
+                    .with_stat_blocks(true)
+                    .with_name("Trample".into())
+                    .with_sort(ListSort::RatingDown);
+            round_trip(route.clone());
+            round_trip(route.with_name(String::new()));
+        }
+        assert_eq!(
+            Route::parse("#/browse/kind/feat?scope=stat"),
+            Route::browse_kind(EntryKind::Feat)
+        );
     }
 
     #[test]
@@ -3530,6 +3627,7 @@ mod tests {
                         source: source.clone(),
                         name: String::new(),
                         sort: ListSort::Name,
+                        stat_blocks: false,
                         adds: false,
                     };
                     round_trip(route);
@@ -3581,6 +3679,7 @@ mod tests {
                 source: Some("no-such-book".into()),
                 name: String::new(),
                 sort: ListSort::Name,
+                stat_blocks: false,
                 adds: false,
             }
         );
@@ -3708,6 +3807,7 @@ mod tests {
                 source: None,
                 name: String::new(),
                 sort: ListSort::Name,
+                stat_blocks: false,
                 adds: false,
             }
         );
@@ -4049,6 +4149,7 @@ mod tests {
                 source: Some("game-mastery-guide".into()),
                 name: String::new(),
                 sort: ListSort::Name,
+                stat_blocks: false,
                 adds: false,
             }
         );
@@ -4061,6 +4162,7 @@ mod tests {
                 source: Some("bestiary".into()),
                 name: String::new(),
                 sort: ListSort::Name,
+                stat_blocks: false,
                 adds: false,
             }
         );

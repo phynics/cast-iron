@@ -12720,6 +12720,108 @@ button.cast-cell:enabled {
   margin-top: var(--space-2);
 }
 
+/* Keep the scope with the creature query as filters wrap to the next line. */
+.creature-query {
+  display: flex;
+  flex: 1 1 23rem;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.creature-query .list-filter {
+  flex: 1 1 10rem;
+  min-width: 0;
+  margin: 0;
+  max-width: none;
+}
+
+.creature-query .tool-segments {
+  flex: 0 1 auto;
+  inline-size: auto;
+  min-block-size: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.creature-query legend {
+  position: absolute;
+  inline-size: 1px;
+  block-size: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+
+.creature-query .tool-segments label {
+  flex: auto;
+  padding-inline: var(--space-2);
+}
+
+/* On a phone the query still shares its line with CR and Filter. */
+@media (max-width: 63.99rem) {
+  .creature-query {
+    display: contents;
+  }
+
+  .creature-query .list-filter {
+    flex-basis: 9rem;
+  }
+
+  .creature-query .tool-segments {
+    order: 1;
+    flex-basis: 100%;
+  }
+
+  .creature-query .tool-segments > div {
+    width: fit-content;
+  }
+}
+
+/* A stat set has its own link above the title link's stretched touch target. */
+.entry-list .stat-matches {
+  grid-column: 1 / -1;
+  grid-row: auto;
+  flex: 1 0 100%;
+  min-width: 0;
+  padding-block-end: var(--space-2);
+  color: var(--ink-muted);
+  font-size: var(--step--1);
+  overflow-wrap: anywhere;
+}
+
+.stat-matches .stat-excerpt + .stat-excerpt {
+  display: block;
+  margin-block-start: var(--space-1);
+}
+
+.stat-matches summary {
+  min-block-size: var(--touch);
+  position: relative;
+  z-index: 1;
+  padding-block: var(--space-2);
+  cursor: pointer;
+  color: var(--ink);
+}
+
+.entry-list .stat-matches > a {
+  display: block;
+  position: relative;
+  z-index: 1;
+  padding-block: var(--space-2);
+  text-decoration: none;
+}
+
+.stat-matches strong {
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+}
+
+.stat-matches .stat-excerpt {
+  color: var(--ink-muted);
+}
+
 /* One row: the name field, and the filters. */
 .list-controls {
   display: flex;
@@ -13336,4 +13438,33 @@ button.cast-cell:enabled {
   .summon-stats {
     margin-block-start: 0;
   }
+}
+
+/* The spell fixes the scope above the optional animal form filters (#1231). */
+.form-scope {
+  border-block: 1px solid var(--line);
+  padding-block: var(--space-2);
+  margin-block: var(--space-3);
+}
+
+.form-switch {
+  display: block;
+}
+
+.animal-forms .lenses {
+  margin-block: var(--space-2);
+}
+
+/* A match can be the last ability on the line. Keep all of them visible. */
+.animal-forms .entry-list {
+  columns: 1;
+}
+
+.animal-forms .entry-list .row-line {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.form-scope > a:first-child + a {
+  margin-inline-end: var(--space-3);
 }

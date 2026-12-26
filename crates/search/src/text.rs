@@ -88,7 +88,7 @@ pub(crate) fn scan(text: &str) -> Vec<Tok> {
 
 /// Calls `word` with each normalized word of `text` and its byte range. All words share one
 /// buffer, so a caller that only compares them allocates nothing per word.
-pub(crate) fn for_each_word(text: &str, mut word: impl FnMut(&str, usize, usize)) {
+pub fn for_each_word(text: &str, mut word: impl FnMut(&str, usize, usize)) {
     let mut cur = String::new();
     let (mut start, mut end) = (0, 0);
     let mut in_word = false;

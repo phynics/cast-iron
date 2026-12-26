@@ -168,7 +168,14 @@ largest_file_bytes = 30970000
 # Summon Monster and Summon Nature’s Ally (#1225, #1231) add reviewed list links,
 # creature and template sheets, per-creature casting choices, variant rebuilds and
 # stat comparisons. Measured 5,248,090 bytes, up 120,710 from the final feat chains build.
+# Creature stat block search (#1228) adds the on-demand lookup, scope and linked excerpts to both
+# creature lists. Before summons and the query replacement fix it measured 5,153,652 bytes
+# (+26,272 over 5,127,380). The combined build measures 5,274,621 bytes (+26,531 over 5,248,090).
+# No new library file.
+# Choosing animal forms (#1231) adds the spell routes, optional index reader, filtered list
+# and form stat block. The combined build measures 5,329,841 bytes, up 55,220 from 5,274,621.
 # The class cart (#1105) adds picks, swaps and shared links, updates the features and index,
-# and marks up the table while keeping styled names, spell links and citations. With summons
-# the build measures 5,305,430 bytes (+57,340). Leave 4,070 bytes of room.
-wasm_bytes = 5309500
+# and marks up the table while keeping styled names, spell links and citations.
+# The combined build measures 5,387,512 bytes, up 57,671 from 5,329,841.
+# Keep about 4 KB of room.
+wasm_bytes = 5391600

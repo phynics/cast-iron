@@ -16,10 +16,12 @@ use crate::reading::{BookReading, ReadingCache};
 use crate::revisions::EffectiveRevisions;
 use crate::rule_texts::{self, FileTexts, RuleTexts};
 use crate::single_file::{SINGLE_FILE, storage_off};
+use crate::stat_search::StatIndex;
 use crate::store::{self, ActiveLibrary};
 use crate::views::book_tier::{
     PrintingOrder, PrintingOrders, Tier, printing_recency, source_ranks,
 };
+use cast_iron_schema::forms::{AnimalForm, FORMS_FILE};
 use cast_iron_schema::race::{RACE_FACTS_FILE, RaceFactsIndex};
 use cast_iron_schema::rule_lists::{RULE_LISTS_FILE, RuleLists};
 use cast_iron_schema::stat_terms::{STAT_TERMS_FILE, StatTexts};
@@ -162,7 +164,9 @@ struct Inner {
     readings: ReadingCache,
     /// Schema-4 class-option groups.
     option_groups: LoadOnce<Option<Rc<OptionGroupIndex>>>,
+    forms: LoadOnce<Option<Rc<Vec<AnimalForm>>>>,
     rule_lists: LoadOnce<Option<Rc<RuleLists>>>,
+    stats: LoadOnce<Rc<StatIndex>>,
     stat_texts: LoadOnce<Option<Rc<StatTexts>>>,
     feat_prerequisites: LoadOnce<Option<Rc<FeatPrerequisites>>>,
     favored_class_options: LoadOnce<Option<Rc<FavoredClassOptions>>>,
@@ -383,7 +387,9 @@ impl Library {
             legacy_sections: LoadOnce::default(),
             readings: ReadingCache::default(),
             option_groups: LoadOnce::default(),
+            forms: LoadOnce::default(),
             rule_lists: LoadOnce::default(),
+            stats: LoadOnce::default(),
             stat_texts: LoadOnce::default(),
             feat_prerequisites: LoadOnce::default(),
             favored_class_options: LoadOnce::default(),
@@ -986,6 +992,33 @@ impl Library {
         Ok(self.0.rule_texts.borrow_mut().keep(path, &shard))
     }
 
+    /// Only the first stat block search reads creature shards. Keep the lines, never the
+    /// whole entries, and give the browser a turn during a large shard (also in Prepared).
+    pub(crate) async fn creature_stats(&self) -> Result<Rc<StatIndex>, LibraryError> {
+        self.0
+            .stats
+            .get(async {
+                let mut paths: Vec<_> = self
+                    .entries_of_kind(EntryKind::Creature)
+                    .map(|stub| stub.shard.as_str())
+                    .collect();
+                cast_iron_sort::sort(&mut paths);
+                paths.dedup();
+                let mut stats = StatIndex::default();
+                for path in paths {
+                    let shard = self.shard_once(path).await?;
+                    for batch in shard.chunks(32) {
+                        for entry in batch.iter().filter(|e| e.kind == EntryKind::Creature) {
+                            stats.add(entry.id.clone(), &entry.body, &entry.stat_sets);
+                        }
+                        crate::js::sleep(0).await;
+                    }
+                }
+                Ok(Rc::new(stats))
+            })
+            .await
+    }
+
     /// The search index, loaded from `search.bin` on first use. The load pauses between its steps,
     /// so a second caller can arrive while it runs: both wait for the same load. It runs in a task
     /// of its own and goes on when the screen that asked for it is gone.
@@ -1230,6 +1263,11 @@ impl Library {
             },
         )
         .await
+    }
+
+    pub async fn forms(&self) -> Result<Option<Rc<Vec<AnimalForm>>>, LibraryError> {
+        self.lazy(&self.0.forms, FORMS_FILE, |forms: Vec<AnimalForm>| forms)
+            .await
     }
 
     /// The rituals and the monster rules. `Ok(None)` for a library built before the file (#1168).
