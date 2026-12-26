@@ -789,9 +789,10 @@ impl Away {
     }
 }
 
-/// `CR 1 to 11` for a creature that prints several ratings, from the lowest to the highest.
+/// `CR 7`, or `CR 1 to 11` for a creature that prints several ratings.
 pub(crate) fn range_text(ratings: &[Cr]) -> String {
     match (ratings.iter().min(), ratings.iter().max()) {
+        (Some(low), Some(high)) if low == high => format!("CR {}", low.label()),
         (Some(low), Some(high)) => format!("CR {} to {}", low.label(), high.label()),
         _ => String::new(),
     }
@@ -1050,6 +1051,10 @@ mod tests {
     fn a_creature_with_several_ratings_says_their_range() {
         let ratings = ["11", "1", "3"].map(|cr| Cr::parse(cr).unwrap());
         assert_eq!(range_text(&ratings), "CR 1 to 11");
+        assert_eq!(
+            range_text(&ratings[..1]),
+            format!("CR {}", ratings[0].label())
+        );
         assert_eq!(range_text(&[]), "");
     }
 

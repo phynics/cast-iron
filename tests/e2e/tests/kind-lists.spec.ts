@@ -1,0 +1,301 @@
+import type { Page } from "@playwright/test";
+import { installedTest as test, expect, loadCorpus } from "./fixtures";
+import { allSpellRows, count, expectOnStrip, installLibrary, levelHead, listStrip, stripLink, visibleWithout } from "./helpers";
+
+// The lists of one kind (#1182) and the spell lists (#1041): the strip, the row of controls under
+// it, the sheets of a phone, and the levels of a class as one list.
+
+const corpus = loadCorpus();
+const thirdParty = new Set<string>(
+  corpus.catalog.sources.filter((row: any) => row.third_party).map((row: any) => row.id as string),
+);
+const activeIds = new Set(
+  corpus.catalog.entries.filter((stub: any) => visibleWithout(stub, thirdParty)).map((stub: any) => stub.id as string),
+);
+const active = (kind: string): any[] =>
+  [...corpus.entries.values()].filter((entry: any) => entry.kind === kind && activeIds.has(entry.id));
+const hasCr = (entry: any, low: number, high: number) =>
+  [entry.fields?.cr, ...(entry.stat_sets ?? []).map((set: any) => set.cr)]
+    .some((cr) => cr && cr.twenty_fourths >= low * 24 && cr.twenty_fourths <= high * 24);
+const wizard = (level: number) =>
+  active("spell").filter((entry) => entry.fields?.levels?.some((l: any) => l.class === "Wizard" && l.level === level));
+
+const PHONE = { width: 390, height: 844 };
+const WIDE = { width: 1280, height: 800 };
+const hashOf = (page: Page) => new URL(page.url()).hash;
+const main = (page: Page) => page.locator("main");
+const line = (page: Page) => main(page).locator(".list-count");
+const sheet = (page: Page) => page.locator("dialog.tool-sheets[open]");
+const overflow = (page: Page) =>
+  page.evaluate(() => Math.max(document.documentElement.scrollWidth, document.body.scrollWidth) - innerWidth);
+const top = (page: Page, selector: string) =>
+  page.locator(selector).first().evaluate((el) => el.getBoundingClientRect().top);
+const frames = (page: Page, n = 6) => page.evaluate(async (n) => {
+  for (let i = 0; i < n; i++) await new Promise((done) => requestAnimationFrame(done));
+}, n);
+
+test("On a phone a list has a strip that filters, one row of controls, and rows without the book", async ({ page }) => {
+  await page.setViewportSize(PHONE);
+  await installLibrary(page);
+  const creatures = active("creature");
+  const dragons = creatures.filter((entry) => entry.fields?.creature_type === "dragon");
+  await page.goto("#/browse/kind/creature");
+  await expectOnStrip(page, "All");
+  await expect(stripLink(page, "All")).toHaveAccessibleName(`All ${count(creatures.length)} creatures`);
+  await expect(stripLink(page, "Dragon")).toHaveAccessibleName(`Dragon ${count(dragons.length)} creatures`);
+
+  // The name field, CR and Filter share one line, and each is a full target.
+  const controls = [
+    main(page).getByRole("searchbox", { name: "Find by name" }),
+    main(page).getByRole("button", { name: "CR: All CRs", exact: true }),
+    main(page).getByRole("button", { name: "Filter", exact: true }),
+  ];
+  const middles: number[] = [];
+  for (const control of controls) {
+    await expect(control).toBeEnabled();
+    const box = (await control.boundingBox())!;
+    expect(Math.round(box.height)).toBeGreaterThanOrEqual(44);
+    expect(box.x + box.width).toBeLessThanOrEqual(PHONE.width);
+    middles.push(box.y + box.height / 2);
+  }
+  expect(Math.max(...middles) - Math.min(...middles)).toBeLessThan(3);
+  const row = main(page).locator(".kind-row").first();
+  await expect(row.locator(".row-cr")).toHaveText(/^CR /);
+  await expect(row.locator(".row-tag")).toBeVisible();
+  await expect(row.locator(".row-source")).toBeHidden();
+  expect(await overflow(page)).toBeLessThanOrEqual(0);
+
+  // One type: the rows say the size instead, and Back undoes the choice.
+  await stripLink(page, "Dragon").click();
+  await expect.poll(() => hashOf(page)).toBe("#/browse/kind/creature?facet=creature_type:dragon");
+  await expectOnStrip(page, "Dragon");
+  await expect(line(page)).toHaveText(`${count(dragons.length)} of ${count(creatures.length)} creatures · Show all`);
+  await expect(row.locator(".row-size")).toBeVisible();
+  await expect(row.locator(".row-tag")).toBeHidden();
+  await page.goBack();
+  await expectOnStrip(page, "All");
+
+  // The strip stays under the masthead while the rows scroll.
+  await page.evaluate(() => scrollTo(0, 1200));
+  const head = (await page.locator("header.app-header").boundingBox())!;
+  await expect.poll(async () => Math.abs((await listStrip(page).boundingBox())!.y - head.y - head.height)).toBeLessThanOrEqual(1);
+});
+
+test("CR is chosen from a grid: two presses are a range, and the sheet applies it as one step of Back", async ({ page }) => {
+  await page.setViewportSize(PHONE);
+  await installLibrary(page);
+  const wanted = active("creature").filter((entry) => hasCr(entry, 5, 7));
+  await page.goto("#/browse/kind/creature");
+  await main(page).getByRole("button", { name: "CR: All CRs", exact: true }).click();
+  const grid = sheet(page).getByRole("group", { name: "Challenge rating" });
+  await expect(grid.getByRole("button")).toHaveCount(35);
+  const cells = await grid.getByRole("button").evaluateAll((all) => all.map((el) => el.getBoundingClientRect()).map((box) => Math.min(box.width, box.height)));
+  expect(Math.min(...cells)).toBeGreaterThanOrEqual(43.9);
+  await grid.getByRole("button", { name: /^CR 5, / }).click();
+  await grid.getByRole("button", { name: /^CR 7, / }).click();
+  await expect(grid.locator("[aria-pressed=true]")).toHaveCount(3);
+  // The list waits for the button, which says how many rows it leaves.
+  expect(hashOf(page)).toBe("#/browse/kind/creature");
+  await sheet(page).getByRole("button", { name: `Show ${count(wanted.length)} creatures`, exact: true }).click();
+  await expect(sheet(page)).toHaveCount(0);
+  await expect.poll(() => hashOf(page)).toBe("#/browse/kind/creature?facet=cr:5&facet=cr:6&facet=cr:7");
+  await expect(main(page).getByRole("button", { name: "CR: 5 to 7", exact: true })).toBeVisible();
+  await expect(line(page)).toContainText(`${count(wanted.length)} of `);
+  await page.goBack();
+  await expect.poll(() => hashOf(page)).toBe("#/browse/kind/creature");
+  await expect(line(page)).toHaveText(`${count(active("creature").length)} creatures`);
+});
+
+test("The Filter sheet holds the other filters, the order and the books, and Escape drops the draft", async ({ page }) => {
+  await page.setViewportSize(PHONE);
+  await installLibrary(page);
+  await page.goto("#/browse/kind/creature");
+  const open = main(page).getByRole("button", { name: /^Filter/ });
+  await open.click();
+  await expect(sheet(page).getByRole("heading", { name: "Filter creatures" })).toBeVisible();
+  await sheet(page).getByRole("group", { name: "Size" }).getByRole("button", { name: "Large" }).click();
+  await page.keyboard.press("Escape");
+  await expect(sheet(page)).toHaveCount(0);
+  await expect(open).toBeFocused();
+  expect(hashOf(page)).toBe("#/browse/kind/creature");
+
+  await open.click();
+  await expect(sheet(page).getByRole("group", { name: "Size" }).getByRole("button", { name: "Large" })).toHaveAttribute("aria-pressed", "false");
+  await sheet(page).getByRole("group", { name: "Size" }).getByRole("button", { name: "Large" }).click();
+  await sheet(page).getByRole("group", { name: "Order" }).getByRole("button", { name: "Lowest CR" }).click();
+  // A long field opens over the sheet, and Done comes back to it.
+  await sheet(page).getByRole("button", { name: /^Types/ }).click();
+  await sheet(page).getByRole("checkbox", { name: /^Type Undead, / }).check();
+  await sheet(page).getByRole("checkbox", { name: /^Type Dragon, / }).check();
+  await sheet(page).getByRole("button", { name: "Done" }).click();
+  const wanted = active("creature").filter((entry) =>
+    ["undead", "dragon"].includes(entry.fields?.creature_type) && entry.fields?.size?.trim().toLowerCase() === "large");
+  await sheet(page).getByRole("button", { name: `Show ${count(wanted.length)} creatures`, exact: true }).click();
+  await expect.poll(() => hashOf(page)).toContain("sort=cr");
+  await expectOnStrip(page, "Dragon", "Undead");
+  await expect(open).toHaveAccessibleName("Filter, 3 in use");
+  await expect(line(page)).toContainText(`${count(wanted.length)} of `);
+  await expect(main(page).locator(".letter-head").first()).toHaveText(/^CR /);
+});
+
+test("On a phone the letters open from the heading of the group", async ({ page }) => {
+  await page.setViewportSize(PHONE);
+  await installLibrary(page);
+  await page.goto("#/browse/kind/feat");
+  await expect(main(page).getByRole("navigation", { name: "Jump to letter" })).toBeHidden();
+  await main(page).getByRole("button", { name: "A to Z" }).click();
+  await sheet(page).getByRole("link", { name: "Jump to P", exact: true }).click();
+  await expect.poll(() => hashOf(page)).toBe("#/browse/kind/feat?l=P");
+  const head = main(page).locator(".letter-head[tabindex]");
+  await expect(head).toHaveText(/^P /);
+  await expect(head).toBeInViewport();
+  await page.goBack();
+  await expect.poll(() => hashOf(page)).toBe("#/browse/kind/feat");
+  await expect(head).toHaveText(/^A /);
+});
+
+test("On a wide screen the strip is a column, the menus stand in the row and the alphabet is one line", async ({ page }) => {
+  await page.setViewportSize(WIDE);
+  await installLibrary(page);
+  await page.goto("#/browse/kind/feat");
+  await expect(stripLink(page, "Combat")).toBeVisible();
+  const [strip, rows] = [(await listStrip(page).boundingBox())!, (await main(page).locator(".entry-list").first().boundingBox())!];
+  expect(strip.x + strip.width).toBeLessThan(rows.x);
+  const letters = await main(page).locator(".letter-nav a").evaluateAll((all) => all.map((el) => Math.round(el.getBoundingClientRect().top)));
+  expect(letters.length).toBeGreaterThan(20);
+  expect(new Set(letters).size).toBe(1);
+  await expect(main(page).locator(".kind-row .row-source").first()).toBeVisible();
+
+  // The menu of the strip takes several types, and the address keeps them.
+  await main(page).getByRole("button", { name: "Choose several" }).click();
+  await main(page).getByRole("checkbox", { name: /^Type Combat, / }).check();
+  await main(page).getByRole("checkbox", { name: /^Type Teamwork, / }).check();
+  await expectOnStrip(page, "Combat", "Teamwork");
+  await expect.poll(() => hashOf(page)).toBe("#/browse/kind/feat?facet=feat_type:Combat&facet=feat_type:Teamwork");
+
+  // A book is a filter like the others.
+  await page.goto("#/browse/kind/feat");
+  await main(page).getByRole("button", { name: "Book: All books", exact: true }).click();
+  await main(page).getByRole("checkbox", { name: /^Book Core Rulebook, / }).check();
+  await expect.poll(() => hashOf(page)).toBe("#/browse/kind/feat?facet=book:core-rulebook");
+  await expect(line(page)).toContainText(" of ");
+});
+
+test("A spell list goes on over its levels, and the strip jumps to a level and marks the one in view", async ({ page }) => {
+  await page.setViewportSize(PHONE);
+  await installLibrary(page);
+  await page.goto("#/spells/Wizard");
+  await expect(main(page).getByRole("heading", { level: 1, name: "Wizard spells" })).toBeVisible();
+  await allSpellRows(page);
+  const heads = await main(page).locator(".level-head").allInnerTexts();
+  expect(heads.map((text) => text.replace(/\s+/g, " ").trim())).toEqual(
+    Array.from({ length: 10 }, (_, level) => `${level ? `Level ${level}` : "Cantrips"} ${count(wizard(level).length)} spells`));
+
+  await stripLink(page, "Level 3").click();
+  await expect.poll(() => hashOf(page)).toBe("#/spells/Wizard/3");
+  await expect(levelHead(page, 3)).toBeFocused();
+  await expectOnStrip(page, "Level 3");
+  const strip = (await listStrip(page).boundingBox())!;
+  await expect.poll(async () => (await top(page, "#level-3")) - strip.y - strip.height).toBeGreaterThanOrEqual(-1);
+  expect((await top(page, "#level-3")) - strip.y - strip.height).toBeLessThan(40);
+
+  // The mark follows the reader, and the address does not.
+  await page.evaluate(() => scrollBy(0, document.getElementById("level-5")!.getBoundingClientRect().top - 100));
+  await expectOnStrip(page, "Level 5");
+  expect(hashOf(page)).toBe("#/spells/Wizard/3");
+  // The same level again goes back to its heading.
+  await stripLink(page, "Level 3").click();
+  await expect(levelHead(page, 3)).toBeInViewport();
+  await page.goBack();
+  await expect.poll(() => hashOf(page)).toBe("#/spells/Wizard");
+
+  // The title opens the list of another class, and Back returns.
+  await page.evaluate(() => scrollTo(0, 0));
+  await main(page).getByRole("button", { name: "Wizard spells" }).click();
+  await sheet(page).getByRole("link", { name: /^Bard/ }).first().click();
+  await expect.poll(() => hashOf(page)).toBe("#/spells/Bard");
+  await expect(main(page).getByRole("heading", { level: 1, name: "Bard spells" })).toBeVisible();
+  await expect(sheet(page)).toHaveCount(0);
+  await page.goBack();
+  await expect(main(page).getByRole("heading", { level: 1, name: "Wizard spells" })).toBeVisible();
+});
+
+test("The address of a level opens there, and the levels that arrive above do not move the page", async ({ page }) => {
+  await page.setViewportSize(PHONE);
+  await installLibrary(page);
+  await page.goto("#/spells/Wizard/6");
+  await expect(levelHead(page, 6)).toBeInViewport();
+  const places = await page.evaluate(async () => {
+    const seen: number[] = [];
+    const until = performance.now() + 15_000;
+    while (document.querySelector(".rows-to-come") && performance.now() < until) {
+      await new Promise((done) => requestAnimationFrame(done));
+      // The place that the reader sees is the one after the frame has been laid out.
+      await new Promise((done) => setTimeout(done));
+      seen.push(document.getElementById("level-6")!.getBoundingClientRect().top);
+    }
+    return seen;
+  });
+  await allSpellRows(page);
+  expect(places.length).toBeGreaterThan(3);
+  const settled = places.slice(2);
+  expect(Math.max(...settled) - Math.min(...settled)).toBeLessThanOrEqual(2);
+
+  // Back from a spell far down returns to the row that was left.
+  const row = levelHead(page, 7).locator("xpath=following::a[contains(@class,'spell-name')][5]");
+  await row.evaluate((el) => el.scrollIntoView({ block: "center" }));
+  await frames(page);
+  const [left, href] = [await row.evaluate((el) => el.getBoundingClientRect().top), await row.getAttribute("href")];
+  await row.click();
+  await expect(page.getByTestId("entry-title")).toBeVisible();
+  await page.goBack();
+  const same = page.locator(`main .spell-row a[href="${href}"]`).last();
+  await expect.poll(async () => Math.abs((await levelHead(page, 7).locator("xpath=following::a[contains(@class,'spell-name')][5]").evaluate((el) => el.getBoundingClientRect().top)) - left)).toBeLessThanOrEqual(2);
+  await expect(same).toBeAttached();
+  await allSpellRows(page);
+  expect(Math.abs((await row.evaluate((el) => el.getBoundingClientRect().top)) - left)).toBeLessThanOrEqual(2);
+});
+
+test("The name and the filters of a spell list work over all levels, and an old address with schools opens", async ({ page }) => {
+  await page.setViewportSize(WIDE);
+  await installLibrary(page);
+  const all = Array.from({ length: 10 }, (_, level) => wizard(level)).flat();
+  const schoolOf = (entry: any) => String(entry.fields?.school ?? "").toLowerCase().split(/[[(]/)[0].trim();
+  const wanted = all.filter((entry) => ["evocation", "conjuration"].includes(schoolOf(entry)));
+  await page.goto("#/spells/Wizard/3?school=evocation&school=conjuration");
+  await expect(line(page)).toHaveText(`${count(wanted.length)} of ${count(all.length)} spells · Show all`);
+  await expect(main(page).getByRole("button", { name: "School: 2 chosen", exact: true })).toBeVisible();
+  await expect(levelHead(page, 3)).toBeInViewport();
+
+  const named = wanted.filter((entry) => entry.title.toLowerCase().includes("fire"));
+  await main(page).getByRole("searchbox", { name: "Find by name" }).fill("fire");
+  await expect(line(page)).toContainText(`${count(named.length)} of `);
+  await allSpellRows(page);
+  await expect(main(page).locator(".spell-row:not(.mythic-row)")).toHaveCount(named.length);
+  // A level without a row stays on the strip and leads nowhere.
+  const empty = Array.from({ length: 10 }, (_, level) => level).find((level) =>
+    !named.some((entry) => wizard(level).includes(entry)));
+  if (empty !== undefined) {
+    await expect(stripLink(page, empty ? `Level ${empty}` : "Cantrips")).toHaveAttribute("aria-disabled", "true");
+    await expect(levelHead(page, empty)).toHaveCount(0);
+  }
+  await main(page).getByRole("link", { name: "Show all spells" }).click();
+  await expect(line(page)).toHaveText(`${count(all.length)} spells`);
+});
+
+test("Large text and the smallest screen keep every control inside the page", async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 640 });
+  await installLibrary(page);
+  for (const address of ["#/browse/kind/creature", "#/browse/kind/feat", "#/browse/kind/trait", "#/spells/Wizard/3"]) {
+    for (const size of ["", "200%"]) {
+      await page.evaluate((size) => { document.documentElement.style.fontSize = size; }, size);
+      await page.goto(address);
+      await expect(main(page).locator(".kind-row, .spell-row").first()).toBeVisible();
+      await frames(page);
+      expect(await overflow(page), `${address} ${size}`).toBeLessThanOrEqual(0);
+      const cut = await main(page).locator(".kind-row > a, .list-head h1").evaluateAll((els) =>
+        els.filter((el) => el.scrollWidth > el.clientWidth + 1 && getComputedStyle(el).display !== "inline").map((el) => el.textContent));
+      expect(cut, `${address} ${size}`).toEqual([]);
+    }
+  }
+});

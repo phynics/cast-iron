@@ -306,15 +306,7 @@ fn kind_part(book: &Book, kind: EntryKind, state: State) -> AnyView {
     };
     let filter = categories::has_filters(kind).then(|| {
         let limited = Route::browse_kind(kind).with_source(Some(book.source.clone()));
-        let href = move || {
-            // Only a list that filters in place has a field for the text.
-            let text = if categories::filters_in_place(kind) {
-                name.get()
-            } else {
-                String::new()
-            };
-            limited.clone().with_name(text).href()
-        };
+        let href = move || limited.clone().with_name(name.get()).href();
         let title = book
             .library
             .source(&book.source)

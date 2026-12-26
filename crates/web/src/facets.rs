@@ -133,19 +133,6 @@ pub fn prune_facets(facets: &[(String, String)], kinds: &[EntryKind]) -> Vec<(St
         .collect()
 }
 
-/// The facets a kind's list page applies from its URL: those the kind offers, one value for
-/// each field. A list page narrows by one value per field, so a hand-made URL with two values
-/// for one field uses the first.
-pub fn list_facets(facets: &[(String, String)], kind: EntryKind) -> Vec<(String, String)> {
-    let mut out: Vec<(String, String)> = Vec::new();
-    for (field, value) in prune_facets(facets, &[kind]) {
-        if !out.iter().any(|(earlier, _)| *earlier == field) {
-            out.push((field, value));
-        }
-    }
-    out
-}
-
 /// Orders facet values for display: levels numerically, CR by value, the rest alphabetically.
 pub fn sort_facet_values(field: &str, values: &mut [String]) {
     cast_iron_sort::sort_by_cached_key(values, |v| facet_sort_key(field, v));
@@ -168,6 +155,11 @@ fn facet_sort_key(field: &str, value: &str) -> (u32, String) {
             String::new(),
         ),
         "slot" => (u32::from(value == OTHER_SLOT), value.to_lowercase()),
+        "save" | "cast" => {
+            let rank = crate::spell_row::FILTER_ORDER.iter();
+            let rank = rank.take_while(|known| **known != value).count();
+            (rank as u32, String::new())
+        }
         "ability_type" => {
             let rank = ABILITY_TAGS.iter().position(|known| *known == value);
             (rank.map_or(u32::MAX, |rank| rank as u32), String::new())
@@ -237,6 +229,11 @@ pub fn facet_label(field: &str, value: &str) -> String {
         ("race_group", "other_race") => "Other races".into(),
         ("class_type", "npc") => "NPC".into(),
         ("creature_group", "npc") => "NPCs".into(),
+        ("save", "fort") => "Fortitude".into(),
+        ("save", "none") => "No save".into(),
+        ("cast", "swift") => "Swift or immediate".into(),
+        ("cast", "full") => "Full round".into(),
+        ("save" | "cast", _) => capitalize_words(value),
         ("creature_group", "monster") => "Monsters".into(),
         ("slot", OTHER_SLOT) => "Other slots".into(),
         ("ability_type", _) => crate::powers::tag_in_words(&format!("({value})")),
@@ -256,7 +253,7 @@ pub fn facet_label(field: &str, value: &str) -> String {
         // A group's label and a race's title come from the library (see `register_facet_titles`).
         // The fallback is for a screen that has the slug and no library data yet. The words of a
         // class slug are the title of the class (`unchained-summoner`).
-        ("group" | "racial_trait_race" | "archetype_class", _) => {
+        ("group" | "racial_trait_race" | "archetype_class" | "book", _) => {
             facet_title(field, value).unwrap_or_else(|| capitalize_words(&value.replace('-', " ")))
         }
         _ => value.to_string(),

@@ -5,8 +5,8 @@
 //! building categories next, then the rest. Matches over `EntryKind` stay exhaustive, so a new
 //! kind cannot reach the hub without a description.
 
-use crate::facets::{list_facets, prune_facets};
-use crate::route::{ListSort, Route};
+use crate::facets::prune_facets;
+use crate::route::{ListSort, Route, RuleListPage};
 use crate::views::filter_menu::MenuSpec;
 use cast_iron_schema::EntryKind;
 
@@ -120,6 +120,28 @@ pub const SCHOOL_MENU: MenuSpec = MenuSpec {
     plural: "schools",
 };
 
+/// The saving throw of a spell. The values are those of `spell_row::saves`.
+pub const SPELL_SAVE_MENU: MenuSpec = MenuSpec {
+    field: "save",
+    group: "Save",
+    all_label: "All saves",
+    find_label: "Find a save",
+    list_label: "Saving throw",
+    singular: "save",
+    plural: "saves",
+};
+
+/// The casting time of a spell, in the groups of `spell_row::cast_groups`.
+pub const SPELL_CAST_MENU: MenuSpec = MenuSpec {
+    field: "cast",
+    group: "Casting time",
+    all_label: "All casting times",
+    find_label: "Find a casting time",
+    list_label: "Casting time",
+    singular: "casting time",
+    plural: "casting times",
+};
+
 /// The trait category menu: Combat, Faith, Regional and the rest.
 pub const TRAIT_CATEGORY_MENU: MenuSpec = MenuSpec {
     field: "trait_category",
@@ -174,6 +196,40 @@ pub const CLASS_OPTION_GROUP_MENU: MenuSpec = MenuSpec {
     list_label: "Class option group",
     singular: "group",
     plural: "groups",
+};
+
+/// The class type: core, base, hybrid and the rest, in the order of [`order_groups`].
+pub const CLASS_TYPE_MENU: MenuSpec = MenuSpec {
+    field: CLASS_GROUP_FIELD,
+    group: "Type",
+    all_label: "All types",
+    find_label: "Find a type",
+    list_label: "Class type",
+    singular: "type",
+    plural: "types",
+};
+
+/// The race group: the printed race chapters.
+pub const RACE_GROUP_MENU: MenuSpec = MenuSpec {
+    field: RACE_GROUP_FIELD,
+    group: "Group",
+    all_label: "All groups",
+    find_label: "Find a group",
+    list_label: "Race group",
+    singular: "group",
+    plural: "groups",
+};
+
+/// The books that print an entry. No index holds the field: the list reads it from the catalog, and
+/// search has a filter for books of its own.
+pub const BOOK_MENU: MenuSpec = MenuSpec {
+    field: "book",
+    group: "Book",
+    all_label: "All books",
+    find_label: "Find a book",
+    list_label: "Book",
+    singular: "book",
+    plural: "books",
 };
 
 /// The archetype menu by the class it changes.
@@ -427,10 +483,15 @@ pub fn lenses(kind: EntryKind) -> Vec<Lens> {
                 route: Route::feat_chains(),
             },
         ],
-        // Classes are listed under headings by `class_type`, see `grouped_by`.
-        EntryKind::Class => Vec::new(),
-        // Races are listed under headings by `race_group`, see `grouped_by`.
-        EntryKind::Race => Vec::new(),
+        // Without a filter both stand under headings by the same field, see `grouped_by`.
+        EntryKind::Class => vec![
+            Lens::Menu(CLASS_TYPE_MENU),
+            Lens::Link {
+                label: "Prestige classes",
+                route: Route::browse_kind(EntryKind::PrestigeClass),
+            },
+        ],
+        EntryKind::Race => vec![Lens::Menu(RACE_GROUP_MENU)],
         EntryKind::Trait => vec![Lens::Menu(TRAIT_CATEGORY_MENU)],
         EntryKind::Item => vec![
             Lens::Menu(ITEM_CATEGORY_MENU),
@@ -440,10 +501,14 @@ pub fn lenses(kind: EntryKind) -> Vec<Lens> {
         EntryKind::Creature => vec![
             Lens::Menu(CREATURE_TYPE_MENU),
             Lens::Menu(CR_MENU),
-            Lens::Menu(CREATURE_GROUP_MENU),
             Lens::Menu(CREATURE_SIZE_MENU),
             Lens::Menu(CREATURE_ALIGNMENT_MENU),
             Lens::Menu(CREATURE_SUBTYPE_MENU),
+            Lens::Menu(CREATURE_GROUP_MENU),
+            Lens::Link {
+                label: "Monster rules",
+                route: Route::rule_list(RuleListPage::MonsterRules),
+            },
         ],
         EntryKind::Archetype => vec![Lens::Menu(ARCHETYPE_CLASS_MENU)],
         EntryKind::ClassOption => vec![Lens::Menu(CLASS_OPTION_GROUP_MENU)],
@@ -464,36 +529,29 @@ pub fn lenses(kind: EntryKind) -> Vec<Lens> {
     }
 }
 
-/// Whether the list of a kind has a filter menu. A name field, the book, or groups under headings are
-/// none.
-pub fn has_filters(kind: EntryKind) -> bool {
+/// The filter menus of a kind, without the links.
+pub fn menus(kind: EntryKind) -> Vec<MenuSpec> {
     lenses(kind)
-        .iter()
-        .any(|lens| matches!(lens, Lens::Menu(_)))
+        .into_iter()
+        .filter_map(|lens| match lens {
+            Lens::Menu(spec) => Some(spec),
+            Lens::Link { .. } => None,
+        })
+        .collect()
 }
 
-/// True for a kind whose list filters without a rebuild (#919): its menus take several values,
-/// which combine with OR, and it has a name field. The page is `views/live_list.rs`.
-pub fn filters_in_place(kind: EntryKind) -> bool {
-    matches!(
-        kind,
-        EntryKind::Feat
-            | EntryKind::Creature
-            | EntryKind::Item
-            | EntryKind::Affliction
-            | EntryKind::Trap
-            | EntryKind::Haunt
-            | EntryKind::Template
-    )
+/// Whether the list of a kind has a filter menu. A name field and the book are none.
+pub fn has_filters(kind: EntryKind) -> bool {
+    !menus(kind).is_empty()
 }
 
-/// How many menus of a kind a phone shows at once. The rest wait behind `More filters`, so that
-/// the first row stays in the first screen.
-pub fn leading_menus(kind: EntryKind) -> usize {
-    match kind {
-        EntryKind::Creature => 2,
-        _ => usize::MAX,
-    }
+/// The field whose values stand above the list as a strip: the first menu of the kind. Ratings are
+/// chosen from a grid instead.
+pub fn strip_field(kind: EntryKind) -> Option<MenuSpec> {
+    menus(kind)
+        .into_iter()
+        .next()
+        .filter(|spec| spec.field != CR_MENU.field)
 }
 
 /// The orders a kind's list offers besides the name, and the index field they order by.
@@ -521,13 +579,22 @@ pub fn proof_field(field: &str) -> &str {
     }
 }
 
-/// The sentence in the panel of a list that [`filters_in_place`]: how several choices combine.
+/// The sentence in the panel of a menu: how several choices combine.
 pub const OR_HINT: &str = "Choose more than one to list entries of any of them.";
 
 /// What a row count of a kind's menu counts, for its accessible name: `feat`, `feats`.
 pub fn count_noun(kind: EntryKind) -> (&'static str, &'static str) {
     match kind {
+        EntryKind::Spell => ("spell", "spells"),
         EntryKind::Feat => ("feat", "feats"),
+        EntryKind::Class => ("class", "classes"),
+        EntryKind::PrestigeClass => ("prestige class", "prestige classes"),
+        EntryKind::ClassOption => ("class option", "class options"),
+        EntryKind::Race => ("race", "races"),
+        EntryKind::Trait => ("trait", "traits"),
+        EntryKind::RacialTrait => ("racial trait", "racial traits"),
+        EntryKind::Archetype => ("archetype", "archetypes"),
+        EntryKind::Skill => ("skill", "skills"),
         EntryKind::Creature => ("creature", "creatures"),
         EntryKind::Deity => ("deity", "deities"),
         EntryKind::Affliction => ("affliction", "afflictions"),
@@ -535,29 +602,22 @@ pub fn count_noun(kind: EntryKind) -> (&'static str, &'static str) {
         EntryKind::Haunt => ("haunt", "haunts"),
         EntryKind::Item => ("item", "items"),
         EntryKind::Template => ("template", "templates"),
-        _ => ("entry", "entries"),
+        EntryKind::Rule => ("entry", "entries"),
     }
 }
 
-/// The facets a kind's list page applies in place: those a filter menu of the kind owns, one
-/// value for each, or every value for a kind that [`filters_in_place`]. Other facets in a URL
-/// are left to search.
+/// The facets that a kind's list page applies: those that a filter menu of the kind owns, and the
+/// books. Other facets in a URL are left to search.
 pub fn applied_facets(kind: EntryKind, facets: &[(String, String)]) -> Vec<(String, String)> {
-    let fields: Vec<&str> = lenses(kind)
-        .into_iter()
-        .filter_map(|lens| match lens {
-            Lens::Menu(spec) => Some(spec.field),
-            Lens::Link { .. } => None,
+    let menus = menus(kind);
+    let offered = prune_facets(facets, &[kind]);
+    facets
+        .iter()
+        .filter(|pair| {
+            let held = menus.iter().any(|spec| spec.field == pair.0) && offered.contains(pair);
+            held || pair.0 == BOOK_MENU.field
         })
-        .collect();
-    let offered = if filters_in_place(kind) {
-        prune_facets(facets, &[kind])
-    } else {
-        list_facets(facets, kind)
-    };
-    offered
-        .into_iter()
-        .filter(|(field, _)| fields.contains(&field.as_str()))
+        .cloned()
         .collect()
 }
 
@@ -674,7 +734,7 @@ mod tests {
     }
 
     #[test]
-    fn the_large_kinds_have_one_menu_each_and_classes_are_grouped_instead() {
+    fn each_kind_has_the_menus_of_its_fields() {
         let menu = |kind| match lenses(kind).as_slice() {
             [Lens::Menu(spec), ..] => Some(*spec),
             _ => None,
@@ -687,7 +747,6 @@ mod tests {
             lenses(EntryKind::Template),
             [TEMPLATE_TYPE_MENU, TEMPLATE_CR_MENU].map(Lens::Menu)
         );
-        assert!(filters_in_place(EntryKind::Template));
         assert_eq!(menu(EntryKind::Trait), Some(TRAIT_CATEGORY_MENU));
         assert_eq!(menu(EntryKind::Archetype), Some(ARCHETYPE_CLASS_MENU));
         assert_eq!(menu(EntryKind::ClassOption), Some(CLASS_OPTION_GROUP_MENU));
@@ -702,7 +761,7 @@ mod tests {
             [TRAP_TYPE_MENU, CR_MENU].map(Lens::Menu)
         );
         assert_eq!(lenses(EntryKind::Haunt), [Lens::Menu(CR_MENU)]);
-        assert!(filters_in_place(EntryKind::Haunt));
+        assert_eq!(strip_field(EntryKind::Haunt), None);
         assert!(list_order_of(EntryKind::Haunt).is_some());
         assert_eq!(AFFLICTION_TYPE_MENU.field, "affliction_type");
         assert_eq!(ITEM_CATEGORY_MENU.field, "item_category");
@@ -720,20 +779,20 @@ mod tests {
             let url = [(spec.field.to_string(), "x".to_string())];
             assert_eq!(applied_facets(kind, &url), url, "{kind:?}");
         }
-        // Creatures: six menus that narrow the one list together, the first two in view on a phone.
+        // Creatures: the type stands on the strip, and the other menus in the row.
         assert_eq!(
-            lenses(EntryKind::Creature),
+            menus(EntryKind::Creature),
             [
                 CREATURE_TYPE_MENU,
                 CR_MENU,
-                CREATURE_GROUP_MENU,
                 CREATURE_SIZE_MENU,
                 CREATURE_ALIGNMENT_MENU,
                 CREATURE_SUBTYPE_MENU,
+                CREATURE_GROUP_MENU,
             ]
-            .map(Lens::Menu)
         );
-        assert_eq!(leading_menus(EntryKind::Creature), 2);
+        assert_eq!(strip_field(EntryKind::Creature), Some(CREATURE_TYPE_MENU));
+        assert_eq!(strip_field(EntryKind::Skill), None);
         assert_eq!(CREATURE_TYPE_MENU.field, "creature_type");
         assert_eq!(CR_MENU.field, "cr");
         // A class option's group is a list filter, so its URL survives into the list.
@@ -742,18 +801,17 @@ mod tests {
             "arcane-discovery".to_string(),
         )];
         assert_eq!(applied_facets(EntryKind::ClassOption, &group), group);
-        // Classes and races: headed sections, no menu, no pills.
-        assert!(lenses(EntryKind::Class).is_empty());
-        assert!(lenses(EntryKind::Race).is_empty());
+        // Classes and races: headed sections, and the same field on the strip.
+        assert_eq!(strip_field(EntryKind::Class), Some(CLASS_TYPE_MENU));
+        assert_eq!(strip_field(EntryKind::Race), Some(RACE_GROUP_MENU));
         assert!(has_filters(EntryKind::Trait));
-        assert!(!has_filters(EntryKind::Class));
+        assert!(!has_filters(EntryKind::Skill));
         assert!(!has_filters(EntryKind::Rule));
         assert_eq!(grouped_by(EntryKind::Class), Some("class_type"));
         assert_eq!(grouped_by(EntryKind::Race), Some("race_group"));
         assert_eq!(grouped_by(EntryKind::Item), None);
-        // A race group in a URL is not applied: the grouped list shows every group.
         let race_url = [("race_group".to_string(), "core_race".to_string())];
-        assert!(applied_facets(EntryKind::Race, &race_url).is_empty());
+        assert_eq!(applied_facets(EntryKind::Race, &race_url), race_url);
     }
 
     #[test]
@@ -771,17 +829,9 @@ mod tests {
             facet("cr", "10"),
         ];
         assert_eq!(applied_facets(EntryKind::Creature, &repeated), repeated);
-        // A single-choice menu narrows by one value, so a hand-made URL keeps the first.
-        assert_eq!(
-            applied_facets(
-                EntryKind::Trait,
-                &[
-                    facet("trait_category", "Combat"),
-                    facet("trait_category", "Faith")
-                ]
-            ),
-            [facet("trait_category", "Combat")]
-        );
+        // Every list filters by book.
+        let book = [facet("book", "core-rulebook")];
+        assert_eq!(applied_facets(EntryKind::Skill, &book), book);
         // The exact price orders the item list and is no filter.
         assert_eq!(
             applied_facets(EntryKind::Item, &[facet("price_cp", "100")]),

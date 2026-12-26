@@ -435,12 +435,12 @@ test("Level 0 spells read as Cantrips on the spell page and the Wizard list", as
   await expect(wizard).toHaveAttribute("href", /#\/spells\/Wizard\/0$/);
 
   await page.goto("#/spells/Wizard/0");
-  await expect(page.getByRole("heading", { level: 1, name: "Wizard cantrips" })).toBeVisible();
-  const tab = page.locator(".level-nav").getByRole("link", { name: /^Cantrips,/ });
-  await expect(tab).toHaveAttribute("aria-current", "page");
-  await expect(tab.locator(".lvl-n")).toHaveText("Cantrips");
-  // The group keeps its numeric value for CSS and links.
-  await expect(page.locator(".level-group")).toHaveAttribute("data-level", "0");
+  await expect(page.getByRole("heading", { level: 1, name: "Wizard spells" })).toBeVisible();
+  const tab = page.locator(".level-strip").getByRole("link", { name: /^Cantrips / });
+  await expect(tab).toHaveAttribute("aria-current", "true");
+  await expect(tab.locator(".lvl-name")).toHaveText("Cantrips");
+  // The heading keeps the number in its id, which the address leads to.
+  await expect(page.locator("#level-0")).toHaveText(/^Cantrips /);
 
   // A class without cantrips says what the empty level is, in the same word.
   const classNames = [...new Set(entries.flatMap((entry) =>
@@ -449,7 +449,7 @@ test("Level 0 spells read as Cantrips on the spell page and the Wizard list", as
     entry.kind === "spell" && entry.fields?.levels?.some((level: any) => level.class === name && level.level === 0)));
   expect(noCantrips, "a spell list with no level 0").toBeTruthy();
   await page.goto(`#/spells/${encodeURIComponent(noCantrips!)}/0`);
-  await expect(page.getByRole("status").filter({ hasText: "No cantrips on this list." })).toBeVisible();
+  await expect(page.getByRole("status").filter({ hasText: `${noCantrips} has no cantrips.` })).toBeVisible();
 });
 
 test("Rule entries preserve complex formatting: creature spell lists use readable level labels", async ({ page }) => {

@@ -816,10 +816,10 @@ installedTest("An open kind with filters links to its full list, limited to the 
   await expect(bookRows(page)).toHaveCount(found);
   await expect.poll(() => page.evaluate(() => Math.round(window.scrollY))).toBe(120);
 
-  // The list of spells has filters and no name field; classes and rules have no filters.
+  // Spells have filters, and the text goes along; rules have none.
   await page.goto(`#/browse/book/${core.id}?kind=spell&name=fire`);
-  await expect(page.locator(".book-part-order .page-link")).toHaveAttribute("href", `#/browse/kind/spell?source=${core.id}`);
-  for (const kind of ["class", "rule"]) {
+  await expect(page.locator(".book-part-order .page-link")).toHaveAttribute("href", `#/browse/kind/spell?source=${core.id}&name=fire`);
+  for (const kind of ["rule"]) {
     await page.goto(`#/browse/book/${core.id}?kind=${kind}`);
     await expect(page.getByRole("searchbox", { name: `Find in ${members(core.id, kind).length} ${KIND_LABELS[kind].toLowerCase()}`, exact: true })).toBeVisible();
     await expect(page.locator(".book-part-order .page-link")).toHaveCount(0);

@@ -1,8 +1,8 @@
 ---
 title: "Spell row density is one text toggle"
 date: 2026-11-22
-status: current
-superseded_by: []
+status: partly-superseded
+superseded_by: ["2026-12-26-a-list-has-a-strip-and-one-row-of-controls"]
 issues: [182, 447, 594, 595]
 prs: []
 area: ui

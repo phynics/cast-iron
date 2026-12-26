@@ -8,7 +8,7 @@
 
 use crate::facets::facet_label;
 use crate::route::Route;
-use crate::views::categories::applied_facets;
+use crate::views::categories::{BOOK_MENU, applied_facets};
 use crate::views::icons;
 use cast_iron_schema::EntryKind;
 use cast_iron_schema::item_slots::OTHER_SLOT;
@@ -89,7 +89,11 @@ impl Scope {
                 ..
             } if *kind != EntryKind::Rule => Some(Self {
                 kind: *kind,
-                facets: applied_facets(*kind, facets),
+                // Search has a filter of its own for books, and no such field.
+                facets: applied_facets(*kind, facets)
+                    .into_iter()
+                    .filter(|(field, _)| *field != BOOK_MENU.field)
+                    .collect(),
                 source: source.clone(),
                 source_title: None,
             }),
@@ -111,11 +115,13 @@ impl Scope {
             // level is left out on purpose: the index holds the class and the level of a spell
             // as two independent facets, so a Wizard and level 3 pair would also match a spell
             // that is level 3 for another class and level 5 for the Wizard.
-            Route::SpellList { class, schools, .. } => {
-                let mut facets: Vec<(String, String)> = schools
-                    .iter()
-                    .map(|school| ("school".to_string(), school.clone()))
-                    .collect();
+            Route::SpellList {
+                class,
+                facets: chosen,
+                ..
+            } => {
+                let schools = chosen.iter().filter(|(field, _)| field == "school");
+                let mut facets: Vec<(String, String)> = schools.cloned().collect();
                 facets.push(("class".to_string(), class.clone()));
                 Some(Self {
                     kind: EntryKind::Spell,
@@ -493,7 +499,12 @@ mod tests {
         let narrowed = Route::SpellList {
             class: "Elementalist Wizard".into(),
             level: Some(5),
-            schools: vec!["evocation".into(), "conjuration".into()],
+            facets: vec![
+                ("school".into(), "evocation".into()),
+                // Search has no field for a save.
+                ("save".into(), "will".into()),
+                ("school".into(), "conjuration".into()),
+            ],
             name: String::new(),
         };
         let narrowed = Scope::of_page(&narrowed).unwrap();

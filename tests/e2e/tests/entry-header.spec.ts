@@ -1,6 +1,6 @@
 import type { Locator } from "@playwright/test";
 import { installedTest as test, expect, loadCorpus } from "./fixtures";
-import { firstEntry, installLibrary, openQuickSearch, waitResults, closeQuickSearch } from "./helpers";
+import { expectOnStrip, firstEntry, installLibrary, openQuickSearch, waitResults, closeQuickSearch } from "./helpers";
 
 // The entry header and the four chip roles in DESIGN.md: metadata is a text line, filters are the
 // only pills, navigation is a rectangle, labels carry no border.
@@ -116,7 +116,7 @@ test("Chips keep one form per role", async ({ page }) => {
 
   // A list page filters through a menu button, not a pill: 6 px corners and the page flow.
   await page.goto("#/browse/kind/creature");
-  const menu = page.getByRole("button", { name: /^Type: / });
+  const menu = page.getByRole("button", { name: /^CR: / });
   await expect(menu).toBeVisible();
   expect(await menu.evaluate((el) => getComputedStyle(el).borderRadius)).toBe("6px");
   expect(corpus.catalog.entries.length).toBeGreaterThan(0);
@@ -191,7 +191,7 @@ test("A trait names its category in the metadata line and its detail in the fact
   await expect(page.locator("#rel-trait")).toHaveCount(0);
   await expect(page.locator(".entry-head > .entry-facts")).toHaveCount(0);
   await kind.click();
-  await expect(page.getByRole("button", { name: "Category: Combat" })).toBeVisible();
+  await expectOnStrip(page, "Combat");
 
   // The pinned corpus holds no trait detail yet; the unit tests cover the facts line itself.
   const detailed = [...corpus.entries.values()].find((entry) => entry.kind === "trait" && !!entry.fields?.detail);

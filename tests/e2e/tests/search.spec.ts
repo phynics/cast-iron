@@ -2,7 +2,7 @@ import { goneAddress, remappedAddress } from "./legacy-addresses";
 import type { Page } from "@playwright/test";
 import { test, installedTest, expect, loadCorpus } from "./fixtures";
 import { goOffline } from "./fixtures";
-import { aliasOf, bodyText, bookTrees, chapterIds, corpusEntry, count, hitTitles, installLibrary, latestPrintingGroup, listedChapters, memberBooks, visibleWithout, num, offNotice, openManagedGroup, openQuickSearch, pct, quickAllOptions, quickField, quickGroup, quickOptions, quickSearch, quickSearchFor, searchIcon, seedHome, showAllResults, storedMeta, storedRecentCount, suggestionTitles, waitControlled, waitHomeIdle, waitResults, writeMeta, bookSources, closeQuickSearch } from "./helpers";
+import { aliasOf, bodyText, bookTrees, chapterIds, corpusEntry, count, expectOnStrip, hitTitles, installLibrary, latestPrintingGroup, listedChapters, memberBooks, visibleWithout, num, offNotice, openQuickSearch, pct, quickAllOptions, quickField, quickGroup, quickOptions, quickSearch, quickSearchFor, searchIcon, seedHome, showAllResults, storedMeta, storedRecentCount, suggestionTitles, waitControlled, waitHomeIdle, waitResults, writeMeta, bookSources, closeQuickSearch, openManagedGroup } from "./helpers";
 
 const corpus = loadCorpus();
 const entries = [...corpus.entries.values()];
@@ -1716,7 +1716,7 @@ installedTest("The / shortcut on a list page opens the same scoped Quick search"
 installedTest("On a filtered feat list Quick search is scoped to the facet, and the results line names the scope", async ({ page }) => {
   await installLibrary(page);
   await page.goto("#/browse/kind/feat?facet=feat_type:Combat");
-  await expect(page.getByRole("button", { name: "Type: Combat" })).toBeVisible();
+  await expectOnStrip(page, "Combat");
   const layer = await openQuickSearch(page);
   await expect(quickField(page)).toHaveAttribute("placeholder", "Search Combat feats");
   await expect(quickField(page)).toHaveAttribute("aria-label", "Search Combat feats");
@@ -1773,7 +1773,7 @@ installedTest("A recent search remembers its scope: the row shows it, tapping re
   await waitControlled(page);
   // "grapple" in Combat feats, in Feats, and everywhere.
   await page.goto("#/browse/kind/feat?facet=feat_type:Combat");
-  await expect(page.getByRole("button", { name: "Type: Combat" })).toBeEnabled();
+  await expectOnStrip(page, "Combat");
   await openQuickSearch(page);
   await quickField(page).fill("grapple");
   await page.keyboard.press("Enter");

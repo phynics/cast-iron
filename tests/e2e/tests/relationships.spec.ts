@@ -1,5 +1,5 @@
 import { installedTest as test, expect, loadCorpus } from "./fixtures";
-import { openQuickSearch, quickField, bookReadingOrder, bookTrees, firstBookPlacement, installLibrary, listedChapterTitles, openBookContents, openBookEntry, waitControlled, closeQuickSearch, chapterLinks } from "./helpers";
+import { openQuickSearch, quickField, bookReadingOrder, bookTrees, firstBookPlacement, installLibrary, listedChapterTitles, openBookContents, openBookEntry, waitControlled, closeQuickSearch, chapterLinks, allSpellRows, levelHead, stripLink } from "./helpers";
 
 const corpus = loadCorpus();
 const entries = [...corpus.entries.values()];
@@ -90,16 +90,12 @@ test("spell lists filter by class, level, and query; search supports source filt
   await expect.poll(hash).toMatch(/school=/);
   expect(hash()).toContain(`name=${spell.title}`);
   // A level link, clicked, keeps the name and the school.
-  await page.locator(`a.lvl[aria-label^="${level === 0 ? "Cantrips" : `Level ${level}`},"]`).click();
+  await stripLink(page, level === 0 ? "Cantrips" : `Level ${level}`).click();
   await expect.poll(hash).toContain(`/${level}?`);
   expect(hash()).toContain(`name=${spell.title}`);
   expect(hash()).toMatch(/school=/);
-  // The level change remounts the list on a later flush: wait for the new list before typing, or
-  // the fill can reach the old field.
-  await expect(page.getByRole("heading", {
-    name: level === 0 ? `${listClass} cantrips` : `${listClass} spells, level ${level}`,
-    level: 1,
-  })).toBeVisible();
+  // The page is the same list, at the heading of the level.
+  await expect(levelHead(page, level)).toBeFocused();
   await expect(page.locator("#list-filter")).toHaveValue(spell.title);
   const entriesBefore = await page.evaluate(() => history.length);
   const field = page.locator("#list-filter");
@@ -133,10 +129,8 @@ test("spell lists filter by class, level, and query; search supports source filt
   await expect(page.locator("#list-filter")).toHaveValue("no-such-spell");
 
   await page.goto(`#/spells/${encodeURIComponent(listClass)}/${level}`);
-  const heading = level === 0 ? `${listClass} cantrips` : `${listClass} spells, level ${level}`;
-  await expect(page.getByRole("heading", { name: heading, level: 1 })).toBeVisible();
+  await expect(levelHead(page, level)).toBeInViewport();
   await expect(page.locator(`.spell-rows a[href="#/entry/${spell.id}"]`)).toBeVisible();
-  await expect(page.locator(".level-group")).toHaveAttribute("data-level", String(level));
 
   const stub = corpus.catalog.entries.find((candidate) => candidate.id === spell.id)!;
   await page.goto(`#/search?q=${encodeURIComponent(spell.title)}&kind=spell&source=${encodeURIComponent(stub.source)}`);
@@ -164,10 +158,12 @@ test("numbered spell series list each member at its own level (#402)", async ({ 
 
   // A spell row at a level, selected by the exact entry, since titles repeat across books.
   const row = (level: number, id: string) =>
-    page.locator(`.level-group[data-level="${level}"] .spell-rows a[href="#/entry/${id}"]`);
+    page.locator(`.level-group:has(> #level-${level}) .spell-rows a[href="#/entry/${id}"]`);
   const openLevel = async (cls: string, level: number) => {
     await page.goto(`#/spells/${cls}/${level}`);
-    await expect(page.getByRole("heading", { name: `${cls} spells, level ${level}`, level: 1 })).toBeVisible();
+    await expect(page.getByRole("heading", { name: `${cls} spells`, level: 1, exact: true })).toBeVisible();
+    await expect(levelHead(page, level)).toBeInViewport();
+    await allSpellRows(page);
   };
 
   // Druid: each Summon Nature's Ally sits at its own level only.
