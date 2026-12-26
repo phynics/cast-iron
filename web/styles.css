@@ -12546,6 +12546,11 @@ button.cast-cell:enabled {
   max-width: 16rem;
 }
 
+/* Keep room for the printed habitat beside the quantity controls. */
+.creature-list.encounter-list .entry-list {
+  columns: 1;
+}
+
 /* The two creature lists put the name above a single row of filter cells. */
 .creature-list .list-controls > .list-filter,
 .creature-edit {
@@ -12565,7 +12570,7 @@ button.cast-cell:enabled {
   display: grid;
   flex: 1 1 19rem;
   min-width: 0;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr) minmax(0, 1fr) var(--touch);
+  grid-template-columns: minmax(0, .92fr) minmax(0, 1.15fr) minmax(0, 1.08fr) var(--touch);
   border: 1px solid var(--control-edge);
   border-radius: var(--radius);
   background: var(--surface);
@@ -12680,6 +12685,7 @@ button.cast-cell:enabled {
 
 .habitat-note {
   margin: 0;
+  text-wrap: balance;
 }
 
 .habitat-note:empty {

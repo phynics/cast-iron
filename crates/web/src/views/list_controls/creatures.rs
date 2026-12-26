@@ -474,8 +474,9 @@ pub(in crate::views) fn bar(
                     let included = has(&a, "include", key);
                     if n != 0 || included {
                         lines.push(format!(
-                            "{} {key} habitats {}",
+                            "{} {key} {} {}",
                             fmt::count(n),
+                            if n == 1 { "habitat" } else { "habitats" },
                             if included { "included" } else { "left out" }
                         ));
                     }

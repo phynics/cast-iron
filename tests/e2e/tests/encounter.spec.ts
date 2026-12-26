@@ -531,7 +531,7 @@ test("Cold forest wolves, party XP, Back and Reset filters work together offline
   await expect(number(page, "Wolf")).toHaveValue("1");
   await added(page);
   await expect(goal(page, "Average")).toHaveAttribute("aria-pressed", "true");
-  await expect(number(page, "Level")).toHaveValue("3");
+  await expect(button(page, /^Party/)).toHaveText("Party4 at level 3APL 3");
   await expect(notes(page)).toHaveText(["CR 1 · 400 XP"]);
   // Only 400 XP remain. Keep the habitat and name when lifting the initial CR limit.
   await find(page, "Dire Wolf");
