@@ -473,6 +473,45 @@ test("Manage books leaves the focus on a control that the reader focused as the 
   expect(await open("preset-0")).toBe("preset-0");
 });
 
+test("Keyboard Undo in Manage books wins over late heading focus and respects a later choice", async ({ page }) => {
+  await installLibrary(page);
+  const preset = (name: string) => page.getByRole("button", { name, exact: true });
+  const restored = preset("Paizo Everything");
+  const undo = page.getByRole("button", { name: "Undo", exact: true });
+
+  // Run the shell's arrival frame, but hold the next one until Undo has disappeared (#1221).
+  const frame = await page.evaluateHandle(() => {
+    const original = window.requestAnimationFrame.bind(window);
+    const held: FrameRequestCallback[] = [];
+    window.requestAnimationFrame = (callback) => held.push(callback);
+    location.hash = "#/books/manage";
+    return (release: boolean) => {
+      if (release) window.requestAnimationFrame = original;
+      for (const callback of held.splice(0)) callback(performance.now());
+    };
+  });
+  await expect(restored).toHaveAttribute("aria-pressed", "true");
+  await frame.evaluate((run) => run(false));
+  await preset("Paizo Rulebooks").press("Space");
+  await expect(restored).toHaveAttribute("aria-pressed", "false");
+  await undo.press("Enter");
+  await expect(undo).toHaveCount(0);
+  await frame.evaluate((run) => run(true));
+  await expect(restored).toBeFocused();
+  await expect(restored).toHaveAttribute("aria-pressed", "true");
+
+  // Move away while the storage write is pending. Undo must leave that control alone.
+  await preset("Paizo Rulebooks").press("Space");
+  await undo.evaluate((button: HTMLButtonElement) => {
+    button.focus();
+    button.click();
+    document.querySelector<HTMLElement>(".manage-bar button.text-btn")!.focus();
+  });
+  await expect(undo).toHaveCount(0);
+  await expect(restored).toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByRole("button", { name: "Done", exact: true })).toBeFocused();
+});
+
 test("Keyboard focus stays on the page when a press takes its button away or keeps it busy (#983)", async ({ page }) => {
   await installLibrary(page);
   await waitControlled(page);
