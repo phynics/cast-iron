@@ -48,6 +48,7 @@ pub mod books;
 pub mod class_statistics;
 pub mod compact;
 pub mod equipment;
+pub mod forms;
 pub mod hazards;
 pub mod headings;
 pub mod item_slots;

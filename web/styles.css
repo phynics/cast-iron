@@ -13713,3 +13713,32 @@ button.cast-cell:enabled {
     margin-block-start: 0;
   }
 }
+
+/* The spell fixes the scope above the optional animal form filters (#1231). */
+.form-scope {
+  border-block: 1px solid var(--line);
+  padding-block: var(--space-2);
+  margin-block: var(--space-3);
+}
+
+.form-switch {
+  display: block;
+}
+
+.animal-forms .lenses {
+  margin-block: var(--space-2);
+}
+
+/* A match can be the last ability on the line. Keep all of them visible. */
+.animal-forms .entry-list {
+  columns: 1;
+}
+
+.animal-forms .entry-list .row-line {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.form-scope > a:first-child + a {
+  margin-inline-end: var(--space-3);
+}

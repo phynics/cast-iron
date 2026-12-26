@@ -172,7 +172,7 @@ largest_file_bytes = 30970000
 # creature lists. Before summons and the query replacement fix it measured 5,153,652 bytes
 # (+26,272 over 5,127,380). The combined build measures 5,274,621 bytes (+26,531 over 5,248,090).
 # No new library file.
-# Named fields and draft filters, Search and book pickers, spell level jumps and keyboard
-# clearance for wrapped controls (#1230) add 49,333 bytes to the combined build.
-# Measured 5,323,954 bytes. Keep about 4 KB of room.
-wasm_bytes = 5328100
+# Choosing animal forms (#1231) adds the spell routes, optional index reader, filtered list
+# and form stat block. The combined build measures 5,329,841 bytes, up 55,220 from 5,274,621.
+# Keep about 4 KB of room.
+wasm_bytes = 5333900
