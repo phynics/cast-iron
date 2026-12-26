@@ -514,6 +514,7 @@ fn Reader(library: Library) -> impl IntoView {
     views::fractional_bonuses::Session::provide();
     views::encounter::Session::provide();
     views::race_cart::Session::provide();
+    views::share_set::Session::provide();
 
     // After each route change: scroll to the anchor or the top, or on Back and Forward to where
     // the reader left the page, and move focus to <main> so that screen readers announce the new

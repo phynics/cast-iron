@@ -2104,7 +2104,7 @@ fn restore<T>(ask: impl FnOnce(&mut Restore) -> T) -> T {
 
 /// The mark of the history entry that the browser is on. On Back and Forward it is already another
 /// one while the page that is being left is still on screen.
-fn browser_entry() -> Option<u32> {
+pub fn browser_entry() -> Option<u32> {
     current_entry_mark(SCROLL_ID_FIELD)
 }
 
