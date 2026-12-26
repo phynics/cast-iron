@@ -227,7 +227,7 @@ test("A tab on the old library records no continue point and reopens on the repl
     // Tab A downloads and activates the replacement while B stays open.
     await server.overlay(next.dir);
     const updater = await context.newPage();
-    await updater.goto("#/settings");
+    await updater.goto("#/settings/about");
     await updater.getByRole("button", { name: "Check now", exact: true }).click();
     await updater.getByRole("button", { name: "Download library update" }).click();
     await expect

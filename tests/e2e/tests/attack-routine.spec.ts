@@ -833,7 +833,7 @@ test("Saved weapons survive a reload and a library update, and one tab never ove
   try {
     await server.overlay(replacement.dir);
     await context.setOffline(false);
-    await page.goto("#/settings");
+    await page.goto("#/settings/about");
     await button(page, "Check now").click();
     await button(page, "Download library update").click();
     await expect.poll(async () => (await activeLibrary(page))?.content_version, { timeout: 120_000 }).toBe(replacement.version);

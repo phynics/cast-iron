@@ -840,7 +840,7 @@ impl RacePage {
         });
         let index = live(move || {
             let data = self.data();
-            view! { <PageIndex id=data.id.clone() book=data.book.clone() rows=rows.get() out=None /> }
+            view! { <PageIndex id=Some(data.id.clone()) book=data.book.clone() rows=rows.get() out=None /> }
                 .into_fresh()
         });
         view! {

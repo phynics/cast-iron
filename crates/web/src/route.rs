@@ -256,8 +256,10 @@ pub enum Route {
     FractionalBonuses,
     Encounter,
     Settings,
-    /// Timings and storage that this device recorded, for a bug report (#423). It belongs to
-    /// Settings in the navigation.
+    /// The versions, the check for updates and what this device keeps (#1165). It belongs to
+    /// Settings in the navigation, as the next page does.
+    About,
+    /// Timings and storage that this device recorded, for a bug report (#423).
     Diagnostics,
     Legal,
     /// Holds the hash that did not match any route.
@@ -680,6 +682,7 @@ impl Route {
                 .with_source(None)
                 .with_adds(true),
             ["settings"] => Route::Settings,
+            ["settings", "about"] => Route::About,
             ["settings", "diagnostics"] => Route::Diagnostics,
             ["legal"] => Route::Legal,
             _ => not_found(),
@@ -912,6 +915,7 @@ impl Route {
             Route::FractionalBonuses => "#/quick/fractional-bonuses".into(),
             Route::Encounter => "#/quick/encounter".into(),
             Route::Settings => "#/settings".into(),
+            Route::About => "#/settings/about".into(),
             Route::Diagnostics => "#/settings/diagnostics".into(),
             Route::Legal => "#/legal".into(),
             Route::NotFound(hash) if hash.starts_with("#/") => hash.clone(),
@@ -2713,6 +2717,7 @@ mod tests {
             Route::FractionalBonuses,
             Route::Encounter,
             Route::Settings,
+            Route::About,
             Route::Diagnostics,
             Route::Legal,
             Route::browse_kind(EntryKind::Spell),

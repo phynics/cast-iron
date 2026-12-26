@@ -135,7 +135,39 @@ pub fn library_release(manifest: &cast_iron_schema::ContentManifest) -> String {
     )
 }
 
-/// Settings: `1.1.0 · Released 7 Nov 2026`. A worker that reports no version (v1.0.0 and older)
+/// About: `v1.0.0 · 25 Dec 2026`.
+pub fn library_line(manifest: &cast_iron_schema::ContentManifest) -> String {
+    let version = (manifest.corpus_tag.as_deref()).unwrap_or(&manifest.content_version);
+    dated(version, manifest.corpus_date.as_deref())
+}
+
+/// About: `1.1.0 · 7 Nov 2026`. A worker that reports no version (v1.0.0 and older) shows its
+/// [`app_build`].
+pub fn app_line(shell: &ShellInfo) -> String {
+    match &shell.release {
+        Some(release) => dated(release, shell.date.as_deref()),
+        None => app_build(shell),
+    }
+}
+
+/// A version with the day of its release, when that is known.
+pub fn dated(version: &str, date: Option<&str>) -> String {
+    match date.and_then(day_month_year) {
+        Some(date) => format!("{version} · {date}"),
+        None => version.to_string(),
+    }
+}
+
+/// `15.5 of 38.8 MB`. Amounts with different units keep both.
+pub fn bytes_of(done: u64, total: u64) -> String {
+    let (done, total) = (bytes(done), bytes(total));
+    match (done.split_once(' '), total.split_once(' ')) {
+        (Some((number, unit)), Some((_, all))) if unit == all => format!("{number} of {total}"),
+        _ => format!("{done} of {total}"),
+    }
+}
+
+/// A waiting update: `1.1.0 · Released 7 Nov 2026`. A worker that reports no version (v1.0.0 and older)
 /// shows its [`app_build`].
 pub fn app_label(shell: &ShellInfo) -> String {
     let Some(release) = &shell.release else {

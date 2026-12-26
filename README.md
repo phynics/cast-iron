@@ -22,7 +22,7 @@ Cast Iron is a rules reference for Pathfinder First Edition (PF1e) that works wi
 
 1. On an iPhone or iPad, first add the app to the Home Screen: in Safari, choose Share, then **Add to Home Screen**, and open Cast Iron from there.
 2. Choose **Download**. After that, the app works offline.
-3. On other devices, you can give it an icon of its own: choose **Install app** in Settings, or use the menu of the browser.
+3. On other devices, you can give it an icon of its own: choose **Install as an app** in Settings, **About Cast Iron**, or use the menu of the browser.
 
 ### Use Prepared Cast Iron
 
