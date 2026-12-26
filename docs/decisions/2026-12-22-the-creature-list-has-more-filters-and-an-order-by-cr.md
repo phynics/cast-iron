@@ -1,8 +1,8 @@
 ---
 title: "The creature list has more filters and an order by CR"
 date: 2026-12-22
-status: current
-superseded_by: []
+status: partly-superseded
+superseded_by: ["2026-12-26-a-list-has-a-strip-and-one-row-of-controls"]
 issues: [910]
 prs: []
 area: ui
