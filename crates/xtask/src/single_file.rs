@@ -301,6 +301,12 @@ mod tests {
     }
 
     #[test]
+    fn the_word_above_the_wordmark_has_a_line_for_older_browsers() {
+        let css = stylesheet::strip(include_str!("../../../web/prepared/prepared.css")).unwrap();
+        assert!(css.contains("content: \"Prepared\";\ncontent: \"Prepared\" / \"\";\n"));
+    }
+
+    #[test]
     fn the_stylesheet_carries_its_images() {
         let read = |path: &str| {
             assert_eq!(path, "icons/a.svg");

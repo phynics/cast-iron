@@ -38,6 +38,12 @@ test("Prepared Cast Iron opens from disk, searches and opens an entry", async ({
   const asked = await openFile(page);
   await expect(page).toHaveTitle("Prepared Cast Iron");
   await expect(page.getByRole("link", { name: "Prepared Cast Iron", exact: true })).toBeVisible();
+  // The file never uses the network, so the masthead says nothing about it: not at the start, and not
+  // when the connection goes later.
+  expect(await page.evaluate(() => navigator.onLine)).toBe(false);
+  await page.evaluate(() => window.dispatchEvent(new Event("offline")));
+  await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
+  await expect(page.locator("header.app-header .offline-mark")).toHaveCount(0);
 
   await page.goto(at("#/search"));
   await page.locator("#search-input").fill("fireball");

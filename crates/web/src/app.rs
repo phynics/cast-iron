@@ -303,7 +303,8 @@ pub fn App() -> impl IntoView {
         normalize_location();
     }
     provide_route();
-    let online = web_sys::window().is_none_or(|w| w.navigator().on_line());
+    // The single file never uses the network, so to its screens it is never offline.
+    let online = SINGLE_FILE || web_sys::window().is_none_or(|w| w.navigator().on_line());
     let app = AppCtx {
         boot: RwSignal::new(Boot::Starting),
         theme: RwSignal::new(theme::mirrored()),
@@ -320,7 +321,8 @@ pub fn App() -> impl IntoView {
     provide_context(InstallCtx::start());
 
     let online_handle = window_event_listener(leptos::ev::online, move |_| app.online.set(true));
-    let offline_handle = window_event_listener(leptos::ev::offline, move |_| app.online.set(false));
+    let offline_handle =
+        window_event_listener(leptos::ev::offline, move |_| app.online.set(SINGLE_FILE));
     // The event fires in the other tabs only: the tab that wrote the choice shows it already.
     let storage_handle = window_event_listener_untyped("storage", move |_| app.follow_appearance());
     on_cleanup(move || {

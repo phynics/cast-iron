@@ -8,8 +8,10 @@
   justify-content: center;
 }
 
-/* The accessible name of the link has the word already. */
+/* The accessible name of the link has the word already, so the second line silences this one. Safari
+   before 17.4 drops that line and needs the first. */
 .brand::before {
+  content: "Prepared";
   content: "Prepared" / "";
   margin: 0 0 0.3rem 1px;
   color: var(--accent);
