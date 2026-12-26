@@ -11,6 +11,7 @@ mod family_rows;
 mod favored_options;
 pub mod feat_rows;
 pub mod gzip;
+mod habitats;
 mod hazard_rows;
 pub mod legacy_sections;
 pub mod lists;

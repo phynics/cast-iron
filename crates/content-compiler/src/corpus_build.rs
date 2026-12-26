@@ -183,6 +183,7 @@ pub fn build_with_slots(
     let aliases = search_aliases(&entries);
     let mut facets = canonical_facets(&entries);
     family_rows::read(&entries, &mut facets, &mut refused_rows);
+    crate::habitats::read(&entries, &mut facets, &mut refused_rows);
     let favored_class_options = favored_options::read(&entries, &mut refused_rows);
     check_no_markup_leaks(&entries, &facets, &aliases, &coverage)?;
 
