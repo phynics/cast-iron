@@ -1,0 +1,1060 @@
+//! The controls of a list that filters in place (#1182, #1041): the strip of one field above the
+//! list, and one row with the name field and the filters.
+//!
+//! The parts read and write the same state as the menus of `filter_menu`: the choices, the name and
+//! the order are the route's. From 64rem the strip is a column beside the list and each filter is a
+//! menu in the row. Below that the filters stand in one sheet, whose choices are a draft until
+//! `Show N`: a choice of three values is then one history entry, and the list does not move behind
+//! the sheet.
+
+use crate::fmt;
+use crate::list_filter::RowFacets;
+use crate::rating;
+use crate::route::{self, GroupKey, ListSort, Route, push};
+use crate::views::categories;
+use crate::views::filter_menu::{
+    MenuSpec, MenuState, MultiFilterMenuPanel, MultiOption, button_id, focus_by_id, menu_button,
+    multi_trigger_text, needs_find, one_open, panel_id, row_name, toggled_choice,
+};
+use crate::views::fresh::IntoFresh as _;
+use crate::views::icons;
+use crate::views::live_list::{
+    Facets, LoadedFacets, RouteWith, sort_label, sort_select, with_choices,
+};
+use crate::views::search::{facet_label, sort_facet_pairs};
+use crate::views::tool::{Close, Opener, Row, Sheet, Sheets, button, on, pressed, rows};
+use crate::views::util::{Shared, reveal_current};
+use cast_iron_search::normalize;
+use leptos::prelude::*;
+
+/// The element that a new choice of the strip goes back to: the strip and the list.
+pub(crate) const LIST_ID: &str = "list-parts";
+/// The title of the page. It takes the focus when the opener of a sheet has gone.
+pub(crate) const TITLE_ID: &str = "list-title";
+
+/// A strip with more values than this can hold a name that the reader looks for, not one that
+/// describes many entries, so it goes A to Z.
+const BY_COUNT_LIMIT: usize = 12;
+
+/// The state of the list, and the address of any other state.
+#[derive(Clone)]
+pub(crate) struct Controls {
+    /// What the counts count: `creature`, `creatures`.
+    pub noun: (&'static str, &'static str),
+    pub facets: LoadedFacets,
+    pub applied: Memo<Facets>,
+    pub name: Memo<String>,
+    pub sort: Memo<ListSort>,
+    /// Which rows the name leaves.
+    pub named: Memo<Vec<bool>>,
+    pub route_with: RouteWith,
+}
+
+/// The chosen values of one field.
+fn chosen_in(facets: &Facets, field: &str) -> Vec<String> {
+    facets
+        .iter()
+        .filter(|(name, _)| name == field)
+        .map(|(_, value)| value.clone())
+        .collect()
+}
+
+impl Controls {
+    fn read<T>(&self, read: impl FnOnce(&RowFacets) -> T) -> Option<T> {
+        self.facets.with(|loaded| match loaded {
+            Some(Ok(facets)) => Some(read(facets)),
+            _ => None,
+        })
+    }
+
+    /// The values of a field with their labels, in the order of the field. Every rating of the
+    /// scale is one, so that a range reads without gaps, and so is a chosen value that no row has:
+    /// the reader can clear it.
+    fn options(&self, field: &str, chosen: &[String]) -> Vec<(String, String)> {
+        let mut values: Vec<(String, u32)> = self
+            .read(|facets| {
+                let values = facets.values(field).iter();
+                values.map(|value| (value.value.clone(), 0)).collect()
+            })
+            .unwrap_or_default();
+        let scale = (field == "cr" && !values.is_empty())
+            .then(|| rating::SCALE.iter().map(|rating| rating.to_string()));
+        for value in scale.into_iter().flatten().chain(chosen.iter().cloned()) {
+            if !values
+                .iter()
+                .any(|(known, _)| known.eq_ignore_ascii_case(&value))
+            {
+                values.push((value, 0));
+            }
+        }
+        sort_facet_pairs(field, &mut values);
+        values
+            .into_iter()
+            .map(|(value, _)| (value.clone(), facet_label(field, &value)))
+            .collect()
+    }
+
+    fn holds(&self, field: &str) -> bool {
+        self.read(|facets| !facets.values(field).is_empty())
+            .unwrap_or(false)
+    }
+
+    /// The rows of each value of `field` under `choices`: what one more tick adds.
+    fn counts(&self, field: &str, choices: &Facets) -> Vec<(String, usize)> {
+        self.named.with(|named| {
+            self.read(|facets| facets.counts(field, choices, named))
+                .unwrap_or_default()
+        })
+    }
+
+    fn rows(&self, choices: &Facets) -> usize {
+        self.named
+            .with(|named| self.read(|facets| facets.rows(choices, named).len()))
+            .unwrap_or(0)
+    }
+
+    fn push(&self, choices: Facets, sort: ListSort) {
+        push(&(*self.route_with)(
+            choices,
+            self.name.get_untracked(),
+            sort,
+        ));
+    }
+
+    fn choose(&self, field: &str, values: &[String]) {
+        let choices = self
+            .applied
+            .with_untracked(|a| with_choices(a, field, values));
+        self.push(choices, self.sort.get_untracked());
+    }
+
+    fn href(&self, field: &str, values: &[String]) -> String {
+        let choices = self.applied.with(|a| with_choices(a, field, values));
+        (*self.route_with)(choices, self.name.get(), self.sort.get()).href()
+    }
+}
+
+// ---- the strip --------------------------------------------------------------------------
+
+/// The frame of a strip: a row that scrolls sideways, and a column beside the list from 64rem.
+/// `track` says when another item is current.
+pub(crate) fn strip_frame(
+    label: String,
+    class: &'static str,
+    items: AnyView,
+    track: Signal<()>,
+) -> AnyView {
+    let row = NodeRef::<leptos::html::Ul>::new();
+    reveal_current(row, move || track.track());
+    view! {
+        <nav class=["book-strip list-strip", class].join(" ") aria-label=label>
+            <ul class="opt-chips" node_ref=row>{items}</ul>
+        </nav>
+    }
+    .into_any()
+}
+
+/// One item of a strip. `count` is live, and an item without rows stays in its place.
+pub(crate) fn strip_item(
+    label: AnyView,
+    count: Signal<usize>,
+    noun: (&'static str, &'static str),
+    href: Signal<String>,
+    current: Signal<bool>,
+) -> AnyView {
+    view! {
+        <li>
+            <a class="jump" class:choice-empty=move || count.get() == 0 href=move || href.get()
+                aria-current=move || current.get().then_some("true") on:click=|_| back_to_list()>
+                <span>{label}</span>" "
+                <span class="jump-count" aria-hidden="true">{move || fmt::count(count.get())}</span>
+                <span class="sr-only">{move || fmt::pluralize(count.get(), noun.0, noun.1)}</span>
+            </a>
+        </li>
+    }
+    .into_any()
+}
+
+/// Shows the first rows of the new list under the strip, when the page is scrolled past them. It
+/// waits for the frame that follows the new address, which keeps the page where it is.
+fn back_to_list() {
+    request_animation_frame(|| {
+        request_animation_frame(|| {
+            let list = document().get_element_by_id(LIST_ID);
+            if list.is_some_and(|list| list.get_bounding_client_rect().top() < 0.0) {
+                route::scroll_to_anchor(LIST_ID);
+            }
+        });
+    });
+}
+
+/// Puts the values of a field in an order of their own.
+pub(crate) type Ordered = fn(&[String]) -> Vec<String>;
+
+/// The strip of the field `spec` with `All` first. The values with most rows come next; a long
+/// strip goes A to Z.
+pub(crate) fn field_strip(
+    controls: &Controls,
+    spec: MenuSpec,
+    ordered: Option<Ordered>,
+) -> AnyView {
+    let chosen = {
+        let applied = controls.applied;
+        Memo::new(move |_| applied.with(|applied| chosen_in(applied, spec.field)))
+    };
+    let counts = {
+        let controls = controls.clone();
+        let applied = controls.applied;
+        Memo::new(move |_| applied.with(|applied| controls.counts(spec.field, applied)))
+    };
+    let all = {
+        let controls = controls.clone();
+        Signal::derive(move || {
+            let others = controls.applied.with(|a| with_choices(a, spec.field, &[]));
+            // The name alone needs no index, so the first number is there with the page.
+            if others.is_empty() {
+                return (controls.named).with(|named| named.iter().filter(|on| **on).count());
+            }
+            controls.rows(&others)
+        })
+    };
+    let href = |values: Vec<String>| {
+        let controls = controls.clone();
+        Signal::derive(move || controls.href(spec.field, &values))
+    };
+    let first = strip_item(
+        "All".into_any(),
+        all,
+        controls.noun,
+        href(Vec::new()),
+        Signal::derive(move || chosen.with(Vec::is_empty)),
+    );
+    let rest = {
+        let controls = controls.clone();
+        move || {
+            let held: Vec<(String, usize)> = controls
+                .read(|facets| {
+                    let values = facets.values(spec.field).iter();
+                    values
+                        .map(|value| (value.value.clone(), value.rows.len()))
+                        .collect()
+                })
+                .unwrap_or_default();
+            let order: Vec<String> = match ordered {
+                Some(ordered) => {
+                    let values: Vec<String> = held.into_iter().map(|(value, _)| value).collect();
+                    ordered(&values)
+                }
+                None => {
+                    let by_name = held.len() > BY_COUNT_LIMIT
+                        && spec.field != "feat_type"
+                        && spec.field != "creature_type";
+                    let mut held = held;
+                    cast_iron_sort::sort_by_cached_key(&mut held, |(value, n)| {
+                        let label = facet_label(spec.field, value).to_lowercase();
+                        (if by_name { 0 } else { usize::MAX - n }, label)
+                    });
+                    held.into_iter().map(|(value, _)| value).collect()
+                }
+            };
+            order
+                .into_iter()
+                .map(|value| {
+                    let controls = controls.clone();
+                    let (own, only) = (value.clone(), vec![value.clone()]);
+                    let named = value.clone();
+                    let count = Signal::derive(move || {
+                        counts.with(|counts| {
+                            let held = counts.iter().find(|(known, _)| *known == own);
+                            held.map_or(0, |(_, count)| *count)
+                        })
+                    });
+                    strip_item(
+                        facet_label(spec.field, &value).into_any(),
+                        count,
+                        controls.noun,
+                        Signal::derive({
+                            let controls = controls.clone();
+                            move || controls.href(spec.field, &only)
+                        }),
+                        Signal::derive(move || {
+                            chosen.with(|c| c.iter().any(|v| v.eq_ignore_ascii_case(&named)))
+                        }),
+                    )
+                })
+                .collect_view()
+        }
+    };
+    let loaded = controls.facets;
+    let track = Signal::derive(move || {
+        chosen.track();
+        loaded.with(|_| ());
+    });
+    strip_frame(
+        spec.list_label.to_string(),
+        "",
+        view! { {first}{rest} }.into_any(),
+        track,
+    )
+}
+
+/// The menu under the column of the strip: a press on the strip chooses one value, and here the
+/// reader chooses several. On a phone the sheet of the filters holds the same choice.
+pub(crate) fn several(controls: &Controls, spec: MenuSpec) -> AnyView {
+    let state = MenuState::new();
+    let (_, panel) = menu(controls, spec, state);
+    let loaded = controls.facets;
+    let text = Signal::derive(move || {
+        loaded
+            .with(Option::is_some)
+            .then(|| "Choose several".to_string())
+    });
+    let applied = controls.applied;
+    let on = Signal::derive(move || applied.with(|a| chosen_in(a, spec.field).len() > 1));
+    let button = {
+        let controls = controls.clone();
+        move || {
+            (loaded.with(Option::is_none) || controls.holds(spec.field))
+                .then(|| menu_button(spec, state, text, on))
+        }
+    };
+    view! { <div class="strip-several">{button}{panel}</div> }.into_any()
+}
+
+// ---- the menus of a wide screen ---------------------------------------------------------
+
+/// One menu of the filter row: its button, and the panel that goes under the row. The counts
+/// follow the name and the other menus, so each one is what a tick adds.
+pub(crate) fn menu(controls: &Controls, spec: MenuSpec, state: MenuState) -> (AnyView, AnyView) {
+    let applied = controls.applied;
+    let facets = controls.facets;
+    let chosen = Signal::derive(move || applied.with(|applied| chosen_in(applied, spec.field)));
+    let text = {
+        let controls = controls.clone();
+        Signal::derive(move || {
+            if facets.with(Option::is_none) {
+                return None;
+            }
+            // The values as the index spells them, so a link with another case still reads as its
+            // label.
+            let known = controls.options(spec.field, &[]);
+            let labels: Vec<String> = chosen
+                .get()
+                .iter()
+                .map(|value| {
+                    known
+                        .iter()
+                        .find(|(known, _)| known.eq_ignore_ascii_case(value))
+                        .map_or_else(
+                            || facet_label(spec.field, value),
+                            |(_, label)| label.clone(),
+                        )
+                })
+                .collect();
+            Some(multi_trigger_text(&spec, &labels))
+        })
+    };
+    let narrowed = Signal::derive(move || chosen.with(|chosen| !chosen.is_empty()));
+    let counts = {
+        let controls = controls.clone();
+        Memo::new(move |_| applied.with(|applied| controls.counts(spec.field, applied)))
+    };
+    let on_change = {
+        let controls = controls.clone();
+        Callback::new(move |next: Vec<String>| controls.choose(spec.field, &next))
+    };
+    let noun = controls.noun;
+    // Built once, when the index has answered: a tick or a key changes only what the rows show.
+    let panel = {
+        let controls = controls.clone();
+        move || {
+            if !controls.holds(spec.field) && chosen.with_untracked(Vec::is_empty) {
+                return None;
+            }
+            if facets.with(Option::is_none) {
+                return None;
+            }
+            if spec.field == "cr" {
+                return Some(cr_panel(spec, state, chosen, counts, on_change, noun));
+            }
+            let options = controls
+                .options(spec.field, &chosen.get_untracked())
+                .into_iter()
+                .map(|(value, label)| MultiOption {
+                    value,
+                    label,
+                    count: 0,
+                })
+                .collect();
+            let count_of = Callback::new(move |value: String| {
+                counts.with(|counts| {
+                    let held = counts.iter().find(|(known, _)| *known == value);
+                    Some(held.map_or(0, |(_, count)| *count))
+                })
+            });
+            let all_href = Signal::derive({
+                let controls = controls.clone();
+                move || controls.href(spec.field, &[])
+            });
+            Some(
+                view! {
+                    <MultiFilterMenuPanel spec state options chosen all_href
+                        count_noun=noun on_change count_of hint=categories::OR_HINT />
+                }
+                .into_any(),
+            )
+        }
+    };
+    // A library without the field has no menu, and neither has one whose index failed to load.
+    let button = {
+        let controls = controls.clone();
+        move || {
+            (facets.with(Option::is_none) || controls.holds(spec.field))
+                .then(|| menu_button(spec, state, text, narrowed))
+        }
+    };
+    (button.into_any(), panel.into_any())
+}
+
+/// The panel of the ratings on a wide screen: the grid of the phone's sheet, whose choices take
+/// effect at once.
+fn cr_panel(
+    spec: MenuSpec,
+    state: MenuState,
+    chosen: Signal<Vec<String>>,
+    counts: Memo<Vec<(String, usize)>>,
+    on_change: Callback<Vec<String>>,
+    noun: (&'static str, &'static str),
+) -> AnyView {
+    let grid = NodeRef::<leptos::html::Div>::new();
+    crate::views::util::effect(move || {
+        if state.open.get() {
+            request_animation_frame(move || {
+                if let Some(grid) = grid.try_get_untracked().flatten() {
+                    use wasm_bindgen::JsCast as _;
+                    let first = grid.query_selector("[aria-pressed='true'], button");
+                    if let Ok(Some(first)) = first
+                        && let Some(first) = first.dyn_ref::<web_sys::HtmlElement>()
+                    {
+                        let _ = first.focus();
+                    }
+                }
+            });
+        }
+    });
+    view! {
+        <div id=panel_id(&spec) class="filter-panel cr-panel" hidden=move || !state.open.get()
+            on:keydown=move |event| {
+                if event.key() == "Escape" {
+                    event.prevent_default();
+                    state.dismiss(&spec);
+                }
+            }>
+            <div node_ref=grid>{cr_grid(chosen, counts.into(), on_change, noun)}</div>
+            <button type="button" class="text-btn" disabled=move || chosen.with(Vec::is_empty)
+                on:click=move |_| {
+                    on_change.run(Vec::new());
+                    focus_by_id(&button_id(&spec));
+                }>"Clear"</button>
+        </div>
+    }
+    .into_any()
+}
+
+/// The ratings of the scale. One press chooses a rating and the second press the other end.
+fn cr_grid(
+    chosen: Signal<Vec<String>>,
+    counts: Signal<Vec<(String, usize)>>,
+    on_change: Callback<Vec<String>>,
+    noun: (&'static str, &'static str),
+) -> AnyView {
+    let cells = rating::SCALE
+        .into_iter()
+        .enumerate()
+        .map(|(at, rating)| {
+            let count = Signal::derive(move || {
+                counts.with(|counts| {
+                    let held = counts.iter().find(|(value, _)| value == rating);
+                    held.map_or(0, |(_, n)| *n)
+                })
+            });
+            let on = move || chosen.with(|chosen| chosen.iter().any(|value| value == rating));
+            view! {
+                <button type="button" class="cr-cell" class:choice-empty=move || count.get() == 0
+                    aria-pressed=move || on().to_string()
+                    aria-label=move || format!("CR {rating}, {}", fmt::pluralize(count.get(), noun.0, noun.1))
+                    on:click=move |_| on_change.run(rating::tapped(&chosen.get_untracked(), at))>
+                    <span>{rating}</span>
+                    <span class="cr-count">{move || fmt::count(count.get())}</span>
+                </button>
+            }
+        })
+        .collect_view();
+    view! { <div class="cr-grid" role="group" aria-label="Challenge rating">{cells}</div> }
+        .into_any()
+}
+
+// ---- the sheets of a phone --------------------------------------------------------------
+
+/// What the reader has chosen in an open sheet. The list follows at `Show N`.
+#[derive(Clone, Copy)]
+struct Draft {
+    choices: RwSignal<Facets>,
+    sort: RwSignal<ListSort>,
+}
+
+/// A part of the sheet that belongs to one list alone, such as the rows of a spell list.
+pub(crate) type Extra = Shared<Box<dyn Fn() -> AnyView>>;
+
+/// The filters of a list.
+#[derive(Clone)]
+pub(crate) struct Filters {
+    /// The menus of the row. The ratings have a button of their own.
+    pub menus: Vec<MenuSpec>,
+    /// The field of the strip, which the sheet offers for several values.
+    pub strip: Option<MenuSpec>,
+    /// The orders besides the name, and the field that they go by.
+    pub order: Option<(&'static str, [ListSort; 2])>,
+    /// The part of the sheet that one list alone has.
+    pub extra: Option<Extra>,
+    pub sheets: Sheets,
+}
+
+/// The row under the strip. The name field stays the same element when the screen gets wider.
+pub(crate) fn controls_row(controls: &Controls, filters: Filters, field: AnyView) -> AnyView {
+    let wide = crate::views::util::at_least_64rem();
+    let rest = {
+        let controls = controls.clone();
+        move || {
+            if wide.get() {
+                wide_filters(&controls, &filters)
+            } else {
+                phone_filters(&controls, &filters)
+            }
+        }
+    };
+    let failed = {
+        let facets = controls.facets;
+        move || {
+            facets.with(|loaded| matches!(loaded, Some(Err(_)))).then(|| {
+                view! { <p class="hint">"The filters could not be loaded. Search still works."</p> }
+            })
+        }
+    };
+    view! { <div class="list-controls">{field}{rest}{failed}</div> }.into_any()
+}
+
+fn order_held(controls: &Controls, field: &'static str) -> Memo<bool> {
+    let facets = controls.facets;
+    // A library without the field for this kind has no order to offer.
+    Memo::new(move |_| {
+        facets.with(|loaded| !matches!(loaded, Some(Ok(f)) if f.values(field).is_empty()))
+    })
+}
+
+fn wide_filters(controls: &Controls, filters: &Filters) -> AnyView {
+    let (mut buttons, mut panels, mut states) = (Vec::new(), Vec::new(), Vec::new());
+    for spec in &filters.menus {
+        let state = MenuState::new();
+        let (button, panel) = menu(controls, *spec, state);
+        buttons.push(button);
+        panels.push(panel);
+        states.push(state);
+    }
+    one_open(&states);
+    let sort = filters.order.map(|(field, orders)| {
+        let held = order_held(controls, field);
+        let controls = controls.clone();
+        move || {
+            let controls = controls.clone();
+            held.get().then(|| {
+                sort_select(controls.sort, &orders, move |sort| {
+                    controls.push(controls.applied.get_untracked(), sort);
+                })
+            })
+        }
+    });
+    view! { <div class="filter-row">{buttons}{sort}</div>{panels} }.into_fresh()
+}
+
+fn phone_filters(controls: &Controls, filters: &Filters) -> AnyView {
+    let draft = Draft {
+        choices: RwSignal::new(Facets::new()),
+        sort: RwSignal::new(ListSort::Name),
+    };
+    let sheets = filters.sheets;
+    let start = {
+        let (applied, sort) = (controls.applied, controls.sort);
+        move || {
+            draft.choices.set(applied.get_untracked());
+            draft.sort.set(sort.get_untracked());
+        }
+    };
+    let facets = controls.facets;
+    let waits = move || !facets.with(|loaded| matches!(loaded, Some(Ok(_))));
+    let gone = move || facets.with(|loaded| matches!(loaded, Some(Err(_))));
+    let cr = filters
+        .menus
+        .iter()
+        .find(|spec| spec.field == "cr")
+        .copied();
+    let rest: Vec<MenuSpec> = filters
+        .menus
+        .iter()
+        .filter(|spec| spec.field != "cr")
+        .copied()
+        .collect();
+    let applied = controls.applied;
+    let cr_button = cr.map(|spec| {
+        let text = {
+            Memo::new(move |_| {
+                let chosen = applied.with(|applied| chosen_in(applied, "cr"));
+                multi_trigger_text(&spec, &chosen)
+            })
+        };
+        let on = Memo::new(move |_| applied.with(|applied| !chosen_in(applied, "cr").is_empty()));
+        let shown = {
+            let controls = controls.clone();
+            move || !gone() && (waits() || controls.holds("cr"))
+        };
+        let controls = controls.clone();
+        let open = move |event: web_sys::MouseEvent| {
+            start();
+            let controls = controls.clone();
+            let sheet = Sheet::new(move || cr_sheet(&controls, draft, sheets));
+            sheets.open(sheet, pressed(&event));
+        };
+        let open = Shared::new(open);
+        move || {
+            let open = open.clone();
+            shown().then(|| {
+                view! {
+                    <button type="button" class="filter-btn" class:filter-btn-on=move || on.get()
+                        id=button_id(&spec) aria-haspopup="dialog" disabled=waits
+                        aria-label=move || text.get() on:click=move |event| (*open)(event)>
+                        <span class="filter-btn-text"><span>
+                            {move || if on.get() { text.get().replace(": ", " ") } else { "CR".into() }}
+                        </span></span>
+                        {icons::chevron_down("filter-btn-chevron")}
+                    </button>
+                }
+            })
+        }
+    });
+    let filter_button = {
+        let filters = filters.clone();
+        let fields: Vec<&'static str> = rest.iter().map(|spec| spec.field).collect();
+        // The field of the strip counts only for several values: one is in sight on the strip.
+        let strip = filters.strip.map(|spec| spec.field);
+        let sort = controls.sort;
+        let used = Memo::new(move |_| {
+            applied.with(|applied| {
+                let used = fields.iter().filter(|f| !chosen_in(applied, f).is_empty());
+                let several = strip.is_some_and(|field| chosen_in(applied, field).len() > 1);
+                used.count() + usize::from(several) + usize::from(sort.get() != ListSort::Name)
+            })
+        });
+        let controls = controls.clone();
+        let open = Shared::new(move |event: web_sys::MouseEvent| {
+            start();
+            let (controls, filters, rest) = (controls.clone(), filters.clone(), rest.clone());
+            let sheet = Sheet::new({
+                let parts = Shared::new((controls, filters, rest));
+                move || filter_sheet(&parts.0, &parts.1, &parts.2, draft)
+            });
+            sheets.open(sheet, pressed(&event));
+        });
+        view! {
+            <button type="button" class="filter-btn filter-open" aria-haspopup="dialog"
+                class:filter-btn-on=move || used.get() != 0 disabled=waits hidden=gone
+                aria-label=move || match used.get() {
+                    0 => "Filter".to_string(),
+                    n => format!("Filter, {n} in use"),
+                }
+                on:click=move |event| (*open)(event)>
+                <span class="filter-btn-text"><span>
+                    "Filter"{move || (used.get() > 0).then(|| format!(" {}", used.get()))}
+                </span></span>
+                {icons::filter()}
+            </button>
+        }
+    };
+    let has_sheet = !filters.menus.iter().all(|spec| spec.field == "cr")
+        || filters.strip.is_some()
+        || filters.order.is_some()
+        || filters.extra.is_some();
+    view! { <div class="filter-row">{cr_button}{has_sheet.then_some(filter_button)}</div> }
+        .into_fresh()
+}
+
+/// The last line of a sheet: `Clear` for the fields that it shows, and the button that applies the
+/// draft and says how many rows it leaves.
+fn foot(
+    controls: &Controls,
+    draft: Draft,
+    sheets: Sheets,
+    fields: Vec<&'static str>,
+) -> Vec<AnyView> {
+    let clear = {
+        let fields = fields.clone();
+        on(move |_: Opener| {
+            draft
+                .choices
+                .update(|c| c.retain(|(field, _)| !fields.contains(&field.as_str())));
+            if fields.len() > 1 {
+                draft.sort.set(ListSort::Name);
+            }
+        })
+    };
+    let count = {
+        let controls = controls.clone();
+        Signal::derive(move || {
+            let n = draft.choices.with(|choices| controls.rows(choices));
+            format!(
+                "Show {}",
+                fmt::pluralize(n, controls.noun.0, controls.noun.1)
+            )
+        })
+    };
+    let show = {
+        let controls = Shared::new(controls.clone());
+        on(move |_: Opener| {
+            let choices = draft.choices.get_untracked();
+            let sort = draft.sort.get_untracked();
+            let changed = controls.applied.with_untracked(|a| *a != choices)
+                || controls.sort.get_untracked() != sort;
+            sheets.close_all(Close::Done);
+            if changed {
+                let controls = controls.clone();
+                on_page_entry(
+                    move || {
+                        controls.push(choices, sort);
+                        back_to_list();
+                    },
+                    60,
+                );
+            }
+        })
+    };
+    vec![
+        button("text-btn", "Clear", clear),
+        button("btn btn-primary tool-sheet-end", count, show),
+    ]
+}
+
+/// Runs `then` when the history is back on the entry of the page. A sheet that closes goes back
+/// over its own entry, and the browser does that a moment later; an entry pushed before would be
+/// the one that it goes back over.
+fn on_page_entry(then: impl FnOnce() + 'static, tries: u32) {
+    if route::layer_level(route::DIALOG_FIELD) == 0 || tries == 0 {
+        then();
+    } else {
+        request_animation_frame(move || on_page_entry(then, tries - 1));
+    }
+}
+
+fn cr_sheet(controls: &Controls, draft: Draft, sheets: Sheets) -> AnyView {
+    let chosen = Signal::derive(move || draft.choices.with(|choices| chosen_in(choices, "cr")));
+    let counts = {
+        let controls = controls.clone();
+        Signal::derive(move || draft.choices.with(|choices| controls.counts("cr", choices)))
+    };
+    let grid = cr_grid(chosen, counts, set_field(draft, "cr"), controls.noun);
+    sheets.frame(
+        "Challenge rating".into_any(),
+        ().into_any(),
+        vec![grid],
+        foot(controls, draft, sheets, vec!["cr"]),
+    )
+}
+
+fn set_field(draft: Draft, field: &'static str) -> Callback<Vec<String>> {
+    Callback::new(move |next: Vec<String>| {
+        draft
+            .choices
+            .update(|choices| *choices = with_choices(choices, field, &next));
+    })
+}
+
+/// A group of the sheet: a name and its choices as chips.
+pub(crate) fn chip_group(title: &'static str, chips: Vec<AnyView>) -> AnyView {
+    view! {
+        <div class="sheet-group" role="group" aria-label=title>
+            <p class="sheet-group-title" aria-hidden="true">{title}</p>
+            <div class="sheet-chips">{chips}</div>
+        </div>
+    }
+    .into_any()
+}
+
+/// One chip that is on or off.
+pub(crate) fn chip(label: String, on: Signal<bool>, press: Callback<()>) -> AnyView {
+    view! {
+        <button type="button" class="sheet-chip" aria-pressed=move || on.get().to_string()
+            on:click=move |_| press.run(())>{label}</button>
+    }
+    .into_any()
+}
+
+fn filter_sheet(
+    controls: &Controls,
+    filters: &Filters,
+    specs: &[MenuSpec],
+    draft: Draft,
+) -> AnyView {
+    let sheets = filters.sheets;
+    let mut body = Vec::new();
+    let mut long = Vec::new();
+    let mut fields = Vec::new();
+    for (spec, of_strip) in specs
+        .iter()
+        .map(|spec| (*spec, false))
+        .chain(filters.strip.map(|spec| (spec, true)))
+    {
+        let chosen = draft
+            .choices
+            .with_untracked(|choices| chosen_in(choices, spec.field));
+        let options = untrack(|| controls.options(spec.field, &chosen));
+        if options.is_empty() {
+            continue;
+        }
+        fields.push(spec.field);
+        // The field of the strip stands below as one row: its values are on the page already.
+        if of_strip || needs_find(options.len()) {
+            long.push((spec, options, of_strip));
+            continue;
+        }
+        let set = set_field(draft, spec.field);
+        let chips = options
+            .into_iter()
+            .map(|(value, label)| {
+                let own = value.clone();
+                let on = Signal::derive(move || {
+                    draft.choices.with(|choices| {
+                        choices
+                            .iter()
+                            .any(|(f, v)| f == spec.field && v.eq_ignore_ascii_case(&own))
+                    })
+                });
+                let press = Callback::new(move |()| {
+                    let now = draft
+                        .choices
+                        .with_untracked(|choices| chosen_in(choices, spec.field));
+                    set.run(toggled_choice(&now, &value));
+                });
+                chip(label, on, press)
+            })
+            .collect();
+        body.push(chip_group(spec.group, chips));
+    }
+    if let Some((field, orders)) = filters.order
+        && untrack(|| controls.holds(field))
+    {
+        let chips = std::iter::once(ListSort::Name)
+            .chain(orders)
+            .map(|order| {
+                chip(
+                    sort_label(order, &orders).to_string(),
+                    Signal::derive(move || draft.sort.get() == order),
+                    Callback::new(move |()| draft.sort.set(order)),
+                )
+            })
+            .collect();
+        body.push(chip_group("Order", chips));
+    }
+    if let Some(extra) = &filters.extra {
+        body.push(extra());
+    }
+    // The strip's row leads the long ones.
+    cast_iron_sort::sort_by_key(&mut long, |(_, _, of_strip)| !*of_strip);
+    let lines: Vec<AnyView> = long
+        .into_iter()
+        .map(|(spec, options, _)| {
+            let total = options.len();
+            let labels = Shared::new(options);
+            let value = {
+                let labels = labels.clone();
+                Signal::derive(move || {
+                    let chosen = draft.choices.with(|choices| chosen_in(choices, spec.field));
+                    match chosen.as_slice() {
+                        [] => format!("All {total}"),
+                        [one] => labels
+                            .iter()
+                            .find(|(value, _)| value.eq_ignore_ascii_case(one))
+                            .map_or_else(|| one.clone(), |(_, label)| label.clone()),
+                        many => fmt::count(many.len()),
+                    }
+                })
+            };
+            let parts = Shared::new((controls.clone(), labels));
+            let open = on(move |opener: Opener| {
+                let parts = parts.clone();
+                let sheet =
+                    Sheet::new(move || values_sheet(&parts.0, spec, &parts.1, draft, sheets));
+                sheets.open(sheet, opener);
+            });
+            Row::open(plural_title(&spec), open).value(value).view()
+        })
+        .collect();
+    if !lines.is_empty() {
+        body.push(rows(lines));
+    }
+    let title = format!("Filter {}", controls.noun.1);
+    sheets.frame(
+        title.into_any(),
+        ().into_any(),
+        body,
+        foot(controls, draft, sheets, fields),
+    )
+}
+
+fn plural_title(spec: &MenuSpec) -> String {
+    let mut chars = spec.plural.chars();
+    let first = chars.next().map(|first| first.to_ascii_uppercase());
+    first.into_iter().chain(chars).collect()
+}
+
+/// The values of a long field, over the sheet of the filters.
+fn values_sheet(
+    controls: &Controls,
+    spec: MenuSpec,
+    options: &Shared<Vec<(String, String)>>,
+    draft: Draft,
+    sheets: Sheets,
+) -> AnyView {
+    let query = RwSignal::new(String::new());
+    let chosen =
+        Signal::derive(move || draft.choices.with(|choices| chosen_in(choices, spec.field)));
+    let counts = {
+        let controls = controls.clone();
+        Memo::new(move |_| {
+            draft
+                .choices
+                .with(|choices| controls.counts(spec.field, choices))
+        })
+    };
+    let set = set_field(draft, spec.field);
+    let noun = controls.noun;
+    let list = {
+        let options = options.clone();
+        move || {
+            let wanted = query.with(|query| normalize(query));
+            let found: Vec<AnyView> = options
+                .iter()
+                .filter(|(_, label)| normalize(label).contains(&wanted))
+                .map(|(value, label)| {
+                    let (own, tick, name) = (value.clone(), value.clone(), label.clone());
+                    let count_value = value.clone();
+                    let count = Signal::derive(move || {
+                        counts.with(|counts| {
+                            let held = counts.iter().find(|(known, _)| *known == count_value);
+                            held.map_or(0, |(_, n)| *n)
+                        })
+                    });
+                    view! {
+                        <li>
+                            <label class="choice-row" class:choice-empty=move || count.get() == 0>
+                                <input type="checkbox"
+                                    aria-label=move || row_name(&spec, &name, Some(count.get()), noun)
+                                    prop:checked=move || chosen.with(|c| c.iter().any(|v| v.eq_ignore_ascii_case(&own)))
+                                    on:change=move |_| set.run(toggled_choice(&chosen.get_untracked(), &tick)) />
+                                <span class="choice-label">{label.clone()}</span>
+                                <span class="choice-count">{move || fmt::count(count.get())}</span>
+                            </label>
+                        </li>
+                    }
+                    .into_any()
+                })
+                .collect();
+            if found.is_empty() {
+                let text = query.get();
+                return view! {
+                    <li class="hint">{format!("No {} match \"{}\".", spec.plural, text.trim())}</li>
+                }
+                .into_any();
+            }
+            found.into_any()
+        }
+    };
+    let find = needs_find(options.len()).then(|| {
+        view! {
+            <input type="search" class="filter-find-input" placeholder=spec.find_label
+                aria-label=spec.find_label autocomplete="off" autocapitalize="off"
+                spellcheck="false" on:input=move |event| query.set(event_target_value(&event)) />
+        }
+    });
+    let body = view! {
+        {find}
+        <ul class="choice-list sheet-values" aria-label=spec.list_label>{list}</ul>
+    }
+    .into_any();
+    sheets.frame(
+        plural_title(&spec).into_any(),
+        ().into_any(),
+        vec![body],
+        sheets.done(),
+    )
+}
+
+// ---- the letters of a phone -------------------------------------------------------------
+
+/// The button beside the heading of the open group, and the sheet with a link to each group. From
+/// 64rem the groups stand in one line above the list instead.
+#[derive(Clone)]
+pub struct GroupJump {
+    pub(crate) base: Route,
+    pub(crate) keys: Shared<Vec<GroupKey>>,
+    pub(crate) selected: Option<GroupKey>,
+    pub(crate) sheets: Sheets,
+}
+
+impl GroupJump {
+    pub(crate) fn button(&self) -> AnyView {
+        let title = match self.keys.first() {
+            Some(GroupKey::Rating(_)) => "By CR",
+            Some(GroupKey::Price(_)) => "By price",
+            _ => "A to Z",
+        };
+        let jump = Shared::new(self.clone());
+        let sheets = self.sheets;
+        let open = move |event: web_sys::MouseEvent| {
+            let jump = jump.clone();
+            sheets.open(Sheet::new(move || jump.sheet(title)), pressed(&event));
+        };
+        view! {
+            <button type="button" class="group-jump" aria-haspopup="dialog" on:click=open>
+                {title}{icons::chevron_down("filter-btn-chevron")}
+            </button>
+        }
+        .into_any()
+    }
+
+    fn sheet(&self, title: &'static str) -> AnyView {
+        let links = self
+            .keys
+            .iter()
+            .map(|key| {
+                let href = self.base.with_group(Some(*key)).href();
+                let current = (Some(*key) == self.selected).then_some("true");
+                let sheets = self.sheets;
+                view! {
+                    <a class="letter-btn" href=href.clone() aria-current=current
+                        aria-label=format!("Jump to {}", key.heading())
+                        on:click=move |event| {
+                            // The sheet goes first, so that Back from the letter is the list.
+                            event.prevent_default();
+                            sheets.close_all(Close::Done);
+                            let route = Route::parse(&href);
+                            on_page_entry(move || push(&route), 60);
+                        }>{key.short()}</a>
+                }
+            })
+            .collect_view();
+        self.sheets.frame(
+            title.into_any(),
+            ().into_any(),
+            vec![view! { <div class="letter-sheet">{links}</div> }.into_any()],
+            Vec::new(),
+        )
+    }
+}

@@ -1,25 +1,36 @@
-//! Spell lists: every class with its levels (the hub), and the list of one class, whole or by
-//! level. The data is `lists.json`, an index of `SpellFields::levels`.
+//! Spell lists: every class with its levels (the hub), and the list of one class. The data is
+//! `lists.json`, an index of `SpellFields::levels`.
+//!
+//! The levels of a class stand below each other on one page (#1041). The strip and the address of a
+//! level move to it, and the strip marks the level in view. The filters work over all levels.
 
 use crate::app::use_app;
-use crate::density;
+use crate::density::{self, Density};
 use crate::fmt;
-use crate::graph::{ListedSpell, filter_list, find_list, level_counts, list_schools, list_total};
+use crate::graph::{ListedSpell, find_list, level_counts, list_total, listed_spells};
 use crate::library::{Library, LibraryError, use_library};
-use crate::route::{Route, push, returns_to_place, use_route};
+use crate::list_filter::{FacetValue, Names, RowFacets, needle};
+use crate::page_index::Row as Place;
+use crate::route::{self, ListSort, Route, Stop, level_anchor, use_route};
 use crate::spell_row;
+use crate::views::browse::focus_heading_later;
 use crate::views::categories;
 use crate::views::crumbs::{Crumb, Crumbs};
-use crate::views::filter_menu::{
-    FilterMenuButton, MenuState, MultiFilterMenuPanel, MultiOption, multi_trigger_text,
-};
 use crate::views::fresh::IntoFresh as _;
 use crate::views::icons;
+use crate::views::list_controls::{
+    Controls, Extra, Filters, LIST_ID, TITLE_ID, chip, chip_group, controls_row, strip_frame,
+};
+use crate::views::list_parts::{Part, drawn_near_reader};
+use crate::views::live_list::{Facets, LoadedFacets, RouteWith, named_books};
 use crate::views::name_filter::{FILTER_BY_NAME, name_field};
-use crate::views::util::{Shared, drawn_in_frames, local_resource, set_title};
+use crate::views::page_index::Mark;
+use crate::views::tool::{Row, Sheet, Sheets, on, pressed, rows, rows_title};
+use crate::views::util::{Shared, at_least_64rem, local_resource, set_title};
 use cast_iron_schema::{EntryId, EntryKind, SpellListClass, SpellListDetail, SpellLists};
 use leptos::prelude::*;
 use leptos::task::spawn_local;
+use std::cell::OnceCell;
 
 /// The classes that most players look for, in the order that the picker lists them. Names
 /// compare without regard to case.
@@ -64,25 +75,6 @@ pub fn spells_noun(n: usize) -> String {
 
 fn level_label(level: u8) -> String {
     fmt::spell_level(level)
-}
-
-/// The compact text inside a level-number tab on a spell page: `Cantrips`, or the numeral.
-fn level_tab(level: u8) -> String {
-    if level == 0 {
-        fmt::spell_level(level)
-    } else {
-        level.to_string()
-    }
-}
-
-/// The heading and document title of a class list: `Wizard spells`, `Wizard cantrips` for level
-/// 0, `Wizard spells, level 5` otherwise.
-fn list_heading(name: &str, level: Option<u8>) -> String {
-    match level {
-        Some(0) => format!("{name} cantrips"),
-        Some(level) => format!("{name} spells, level {level}"),
-        None => format!("{name} spells"),
-    }
 }
 
 fn missing_lists() -> impl IntoView {
@@ -183,11 +175,11 @@ pub fn SpellsHub() -> impl IntoView {
     }
 }
 
-/// `#/spells/<class>` and `#/spells/<class>/<level>`, with the schools of the query.
+/// `#/spells/<class>` and `#/spells/<class>/<level>`, with the filters of the query.
 #[component]
-pub fn SpellListView(class: String, level: Option<u8>) -> impl IntoView {
+pub fn SpellListView(class: String) -> impl IntoView {
     let library = use_library();
-    set_title(&list_heading(&class, level));
+    set_title(&format!("{class} spells"));
     let lists = {
         let library = library.clone();
         let revision = library.selection_revision();
@@ -200,9 +192,8 @@ pub fn SpellListView(class: String, level: Option<u8>) -> impl IntoView {
         let (class, library) = (class.clone(), library.clone());
         lists.with(|state| match state {
             None => view! {
-                <div class="wide list-page">
-                    {spell_crumbs(None)}
-                    <h1 tabindex="-1">{format!("{class} spells")}</h1>
+                <div class="wide list-page spell-list-page">
+                    <div class="list-head"><h1 tabindex="-1">{format!("{class} spells")}</h1></div>
                     <p class="muted list-count" role="status" aria-live="polite">"Loading spell list…"</p>
                 </div>
             }
@@ -216,14 +207,14 @@ pub fn SpellListView(class: String, level: Option<u8>) -> impl IntoView {
             }
             .into_fresh(),
             Some(Ok(Some(lists))) => {
-                view! { <ListPage lists=Shared::from_rc(lists.clone()) class level library /> }.into_fresh()
+                view! { <ListPage lists=Shared::from_rc(lists.clone()) class library /> }.into_fresh()
             }
         })
     }
 }
 
-/// True when `next` is the list that `previous` already shows, with other schools chosen. The
-/// frame then leaves scroll and focus alone: the reader is looking at it.
+/// True when `next` is the list that `previous` already shows, with other filters. The frame then
+/// leaves scroll and focus alone: the reader is looking at it.
 pub fn same_spell_list(previous: &Route, next: &Route) -> bool {
     matches!(
         (previous, next),
@@ -231,6 +222,17 @@ pub fn same_spell_list(previous: &Route, next: &Route) -> bool {
             Route::SpellList { class: a, level: la, .. },
             Route::SpellList { class: b, level: lb, .. },
         ) if a == b && la == lb
+    )
+}
+
+/// True when `next` names another level of the list that `previous` shows. The page scrolls to it.
+pub fn is_level_jump(previous: &Route, next: &Route) -> bool {
+    matches!(
+        (previous, next),
+        (
+            Route::SpellList { class: a, level: la, .. },
+            Route::SpellList { class: b, level: lb, .. },
+        ) if a == b && la != lb
     )
 }
 
@@ -267,20 +269,6 @@ impl RowText {
 /// A part of a row, followed by a space, so that two parts never read as one word.
 fn part(class: &'static str, text: String) -> Option<impl IntoView> {
     (!text.is_empty()).then(|| view! { <span class=class>{text}</span>" " })
-}
-
-/// How many rows one frame adds. A whole list has more than a thousand, and an older phone needs
-/// seconds for them.
-const ROWS_PER_FRAME: usize = 40;
-
-/// A part of the list that is put on the page when it is its turn.
-fn once_drawn(drawn: RwSignal<usize>, at: usize, part: AnyView) -> impl IntoView {
-    let on = Memo::new(move |_| drawn.get() > at);
-    let part = StoredValue::new_local(Some(part));
-    move || {
-        let taken = on.get().then(|| part.try_update_value(Option::take));
-        taken.flatten().flatten()
-    }
 }
 
 /// One row. The link wraps the name only, so its accessible name stays the title; a stretched
@@ -352,55 +340,112 @@ fn mythic_row(library: &Library, id: &EntryId, line: &str) -> Option<impl IntoVi
     })
 }
 
-/// The Compact / Expanded choice, as one quiet text button: a `.text-btn` named for the layout that a
-/// press switches to. The state lives in the app context, so Settings and every spell list show
-/// the same choice. The button is a plain button with a changing name, not a pressed toggle,
-/// because its name already states the action; `said` is the live line that names the layout
-/// that is now shown, which the new name of the button does not.
-fn density_toggle(said: RwSignal<&'static str>) -> impl IntoView {
+/// The Compact / Expanded choice of a wide screen, as one quiet text button named for the layout that
+/// a press switches to. The state lives in the app context, so Settings and every spell list show the
+/// same choice; `said` is the live line that names the layout that is now shown.
+fn density_button(said: RwSignal<&'static str>) -> AnyView {
     let app = use_app();
     view! {
-        <li class="lvl-density">
-            <button
-                type="button"
-                class="text-btn"
-                on:click=move |_| {
-                    let next = app.density.get_untracked().other();
-                    app.density.set(next);
-                    said.set(next.rows_label());
-                    spawn_local(density::set(next));
-                }
-            >
-                {move || app.density.get().other().rows_label()}
-            </button>
-        </li>
+        <button type="button" class="text-btn"
+            on:click=move |_| choose_density(app.density, app.density.get_untracked().other(), said)>
+            {move || app.density.get().other().rows_label()}
+        </button>
+    }
+    .into_any()
+}
+
+/// The same choice in the sheet of a phone.
+fn density_chips(said: RwSignal<&'static str>) -> AnyView {
+    let app = use_app();
+    let chips = [Density::Expanded, Density::Compact]
+        .into_iter()
+        .map(|density| {
+            chip(
+                density.label().to_string(),
+                Signal::derive(move || app.density.get() == density),
+                Callback::new(move |()| choose_density(app.density, density, said)),
+            )
+        })
+        .collect();
+    chip_group("Rows", chips)
+}
+
+fn choose_density(shown: RwSignal<Density>, next: Density, said: RwSignal<&'static str>) {
+    shown.set(next);
+    said.set(next.rows_label());
+    spawn_local(density::set(next));
+}
+
+/// The count line of a list: `199 spells`, or `12 of 199 spells` once a filter narrows it.
+fn count_line(shown: usize, total: usize, narrowed: bool) -> String {
+    if narrowed {
+        format!("{} of {}", fmt::count(shown), spells_noun(total))
+    } else {
+        spells_noun(total)
     }
 }
 
-/// The count line of a list: `199 spells`, `1 cantrip`, or `12 of 199 spells` once a school or the
-/// name filter narrows it. `total` is what the page lists with nothing chosen.
-fn count_line(level: Option<u8>, shown: usize, total: usize, narrowed: bool) -> String {
-    let noun = |n: usize| {
-        if level == Some(0) {
-            fmt::pluralize(n, "cantrip", "cantrips")
-        } else {
-            spells_noun(n)
-        }
-    };
-    if narrowed {
-        format!("{} of {}", fmt::count(shown), noun(total))
-    } else {
-        noun(total)
+/// What an empty list says.
+fn empty_line(filtered: bool, name: &str) -> String {
+    match (name.trim(), filtered) {
+        ("", false) => "No spells on this list.".to_string(),
+        ("", true) => "No spell on this list fits the filters.".to_string(),
+        (name, _) => format!("No spell on this list matches {name:?}."),
     }
+}
+
+/// The values of the filters for the spells of one list.
+fn spell_facets(library: &Library, spells: &[ListedSpell<'_>]) -> RowFacets {
+    let mut fields = [const { Vec::<FacetValue>::new() }; 4];
+    for (row, spell) in spells.iter().enumerate() {
+        let [schools, saves, casts, books] = &mut fields;
+        if let Some(detail) = spell.detail {
+            if !detail.school.is_empty() {
+                FacetValue::put(schools, &detail.school, row);
+            }
+            for save in spell_row::saves(&detail.saving_throw) {
+                FacetValue::put(saves, save, row);
+            }
+            for cast in spell_row::cast_groups(&detail.casting_time) {
+                FacetValue::put(casts, cast, row);
+            }
+        }
+        if let Some(book) = library.entry_row_book(spell.id) {
+            FacetValue::put(books, book, row);
+        }
+    }
+    let [schools, saves, casts, books] = fields;
+    RowFacets::new(vec![
+        (categories::SCHOOL_MENU.field, schools),
+        (categories::SPELL_SAVE_MENU.field, saves),
+        (categories::SPELL_CAST_MENU.field, casts),
+        (categories::BOOK_MENU.field, named_books(library, books)),
+    ])
+}
+
+/// The sheet with the other lists, from the title.
+fn lists_sheet(lists: &SpellLists, own: &str, sheets: Sheets) -> AnyView {
+    let (common, rest) = picker_groups(lists);
+    let lines = |lists: Vec<&SpellListClass>| {
+        let lines = lists.into_iter().map(|list| {
+            let href = Route::spell_list(list.name.clone(), None).href();
+            Row::link(list.name.clone(), href)
+                .value(fmt::count(list_total(list)))
+                .calls(list.name == own)
+                .view()
+        });
+        rows(lines.collect())
+    };
+    let mut body = vec![lines(common)];
+    if !rest.is_empty() {
+        body.push(rows_title("More classes"));
+        body.push(lines(rest));
+    }
+    sheets.frame("Spell lists".into_any(), ().into_any(), body, sheets.done())
 }
 
 #[component]
-fn ListPage(
-    lists: Shared<SpellLists>,
-    class: String,
-    level: Option<u8>,
-    library: Library,
-) -> impl IntoView {
+fn ListPage(lists: Shared<SpellLists>, class: String, library: Library) -> impl IntoView {
     let app = use_app();
     let Some(list) = find_list(&lists, &class) else {
         return view! {
@@ -413,309 +458,284 @@ fn ListPage(
         }
         .into_fresh();
     };
-    // The schools and the name are the route's: a school is one more history entry and the name
-    // replaces the current one, and this page reads both without being rebuilt.
-    let route = use_route();
-    let schools = Memo::new(move |_| match route.get() {
-        Route::SpellList { schools, .. } => schools,
-        _ => Vec::new(),
-    });
-    let filter = Memo::new(move |_| match route.get() {
-        Route::SpellList { name, .. } => name,
-        _ => String::new(),
-    });
     let name = list.name.clone();
     let counts = level_counts(list);
-    let known_level = level.is_none_or(|l| counts.iter().any(|(c, _)| *c == l));
     let class_href = list
         .class
         .as_ref()
         .map(|id| Route::entry(id.clone()).href());
-    // What the page lists with nothing chosen: the whole list, or its one level.
-    let total = match level {
-        Some(wanted) => counts
-            .iter()
-            .find(|(l, _)| *l == wanted)
-            .map_or(0, |(_, n)| *n),
-        None => list_total(list),
-    };
-    let route_class = class.clone();
-    let route_with = {
-        let route_class = route_class.clone();
-        move |schools: Vec<String>, name: String| Route::SpellList {
-            class: route_class.clone(),
-            level,
-            schools,
-            name,
-        }
-    };
+    let spells: Vec<(u8, u32, ListedSpell<'_>)> = listed_spells(&lists, list).collect();
+    let total = spells.len();
+    let listed: Vec<ListedSpell<'_>> = spells.iter().map(|(_, _, spell)| *spell).collect();
+    let facets = spell_facets(&library, &listed);
+    // The rows of the list: the level and the place in the file.
+    let places: Shared<Vec<(u8, u32)>> =
+        Shared::new(spells.iter().map(|(level, at, _)| (*level, *at)).collect());
 
-    let said = RwSignal::new("");
-    let level_links = {
-        let all_href = {
-            let route_class = route_class.clone();
-            move || {
+    // The level, the filters and the name are the route's, and this page reads them without being
+    // rebuilt. The route can already name the next page while this one is still drawn.
+    let current = use_route();
+    let state = {
+        let class = class.clone();
+        Memo::new(
+            move |previous: Option<&(Option<u8>, Facets, String)>| match current.get() {
                 Route::SpellList {
-                    class: route_class.clone(),
-                    level: None,
-                    schools: schools.get(),
-                    name: filter.get(),
-                }
-                .href()
-            }
-        };
-        let items = counts
-            .iter()
-            .map(|&(l, n)| {
-                let route_class = route_class.clone();
-                let href = move || {
-                    Route::SpellList {
-                        class: route_class.clone(),
-                        level: Some(l),
-                        schools: schools.get(),
-                        name: filter.get(),
-                    }
-                    .href()
-                };
-                let label = format!("{}, {}", level_label(l), spells_noun(n));
-                view! {
-                    <li>
-                        <a class="lvl" href=href aria-label=label
-                            aria-current=(level == Some(l)).then_some("page")>
-                            <span class="lvl-n">{level_tab(l)}</span>
-                            <span class="lvl-count">{fmt::count(n)}</span>
-                        </a>
-                    </li>
-                }
-            })
-            .collect_view();
-        view! {
-            <nav class="level-nav" aria-label=format!("{name} spell levels")>
-                <a class="jump level-all" href=all_href aria-current=level.is_none().then_some("page")>
-                    "All levels"
-                </a>
-                <ol class="lvls">{items}{density_toggle(said)}</ol>
-            </nav>
-        }
+                    class: routed,
+                    level,
+                    facets,
+                    name,
+                } if routed == class => (level, facets, name),
+                _ => previous.cloned().unwrap_or_default(),
+            },
+        )
     };
-
-    let heading = list_heading(&name, level);
-    let lists_for_body = lists.clone();
-    let list_name = name.clone();
-    let library_for_body = library.clone();
-    let body = move || {
-        let Some(list) = find_list(&lists_for_body, &list_name) else {
-            return ().into_any();
-        };
-        let chosen = schools.get();
-        let groups = filter_list(&lists_for_body, list, level, &filter.get(), &chosen);
-        if groups.is_empty() {
-            let text = filter.get();
-            let narrowed = !chosen.is_empty();
-            // A level page names its own category: a list of cantrips has no "spells" on it.
-            let empty_level = if level == Some(0) {
-                "No cantrips on this list.".to_string()
-            } else {
-                "No spells at this level.".to_string()
-            };
-            let noun = if level == Some(0) { "cantrip" } else { "spell" };
-            return view! {
-                <p class="empty" role="status">
-                    {if text.trim().is_empty() && !narrowed {
-                        empty_level
-                    } else if text.trim().is_empty() {
-                        format!("No {noun} on this list is in the chosen schools.")
-                    } else {
-                        format!("No {noun} on this list matches {:?}.", text.trim())
-                    }}
-                </p>
-            }
-            .into_any();
-        }
-        let all: usize = groups.iter().map(|(_, spells)| spells.len()).sum();
-        let drawn = drawn_in_frames(all.div_ceil(ROWS_PER_FRAME), returns_to_place());
-        let mut before = 0;
-        let sections = groups
-            .into_iter()
-            .map(|(l, spells)| {
-                let n = spells.len();
-                // The first rows of a level belong to the same part as the last ones of the level
-                // before it, so a list that is short after a filter is drawn at once.
-                let first = before / ROWS_PER_FRAME;
-                let same_part = n.min(ROWS_PER_FRAME - before % ROWS_PER_FRAME);
-                before += n;
-                let (start, rest) = spells.split_at(same_part);
-                let items = std::iter::once(start)
-                    .chain(rest.chunks(ROWS_PER_FRAME))
-                    .zip(first..)
-                    .map(|(spells, at)| {
-                        let rows = spells
-                            .iter()
-                            .map(|&spell| {
-                                let mythic = spell
-                                    .mythic
-                                    .iter()
-                                    .map(|(_, id, line)| mythic_row(&library_for_body, id, line))
-                                    .collect_view();
-                                (spell_row(&library_for_body, spell), mythic)
-                            })
-                            .collect_view();
-                        once_drawn(drawn, at, rows.into_any())
-                    })
-                    .collect_view();
-                let head = level.is_none().then(|| {
-                    // A level link keeps the chosen schools, like the level bar's links.
-                    let href = Route::SpellList {
-                        class: list_name.clone(),
-                        level: Some(l),
-                        schools: chosen.clone(),
-                        name: filter.get(),
-                    }
-                    .href();
-                    view! {
-                        <h2 class="level-head">
-                            <a href=href>{level_label(l)}</a>
-                            <span class="muted">{spells_noun(n)}</span>
-                        </h2>
-                    }
-                });
-                let section = view! {
-                    <section class="level-group" data-level=l>
-                        {head}
-                        <ul class="spell-rows">{items}</ul>
-                    </section>
-                };
-                once_drawn(drawn, first, section.into_any())
-            })
-            .collect_view();
-        // `data-density` is the reader's choice of row layout: "wide" (the Expanded rows) has at most three
-        // lines, "compact" two, and one where the list is wide. The CSS under each value selects the layout.
-        // The note says what a row without a casting time means. A Compact row has no save, which a
-        // screen reader hears from the same note.
-        let note = (!lists_for_body.details.is_empty()).then(|| {
-            view! {
-                <p class="muted list-note">
-                    "Casting time is 1 standard action unless shown."
-                    <span class="sr-only spell-save-note">" Expanded rows also show the saving throw."</span>
-                </p>
-            }
-        });
-        view! {
-            <div class="spell-list" data-density=move || app.density.get().slug()>{note}{sections}</div>
-        }
-        .into_any()
-    };
-
-    // The count line follows the page: what the list shows now, out of what it holds.
-    let shown = {
-        let (lists, list_name) = (lists.clone(), name.clone());
+    let level = Memo::new(move |_| state.with(|s| s.0));
+    let applied = Memo::new(move |_| state.with(|s| s.1.clone()));
+    let text = Memo::new(move |_| state.with(|s| s.2.clone()));
+    let named = {
+        let (lists, places) = (lists.clone(), places.clone());
+        let names = Shared::new(OnceCell::<Names>::new());
         Memo::new(move |_| {
-            find_list(&lists, &list_name).map_or(0, |list| {
-                filter_list(&lists, list, level, &filter.get(), &schools.get())
-                    .iter()
-                    .map(|(_, spells)| spells.len())
-                    .sum()
-            })
+            let wanted = text.with(|text| needle(text));
+            if wanted.is_empty() {
+                return vec![true; places.len()];
+            }
+            let names = names.get_or_init(|| {
+                let title = |(_, at): &(u8, u32)| lists.spells[*at as usize].1.as_str();
+                Names::new(places.iter().map(title))
+            });
+            names.matching(&wanted)
         })
     };
-    let name_filter =
-        name_field(
-            FILTER_BY_NAME.to_string(),
-            filter.into(),
-            |route, name| match route {
-                Route::SpellList {
-                    class,
-                    level,
-                    schools,
-                    ..
-                } => Some(Route::SpellList {
-                    class,
-                    level,
-                    schools,
-                    name,
-                }),
-                _ => None,
-            },
-        );
-    let show_all_href = route_with(Vec::new(), String::new()).href();
+    let facets = Shared::new(facets);
+    let shown: Memo<Vec<usize>> = {
+        let facets = facets.clone();
+        Memo::new(move |_| applied.with(|a| named.with(|named| facets.rows(a, named))))
+    };
+    let narrowed =
+        Memo::new(move |_| applied.with(|a| !a.is_empty()) || !text.with(|t| t.trim().is_empty()));
+    let route_with = {
+        let class = class.clone();
+        RouteWith::new(Box::new(move |facets, name, _| Route::SpellList {
+            class: class.clone(),
+            level: level.get(),
+            facets,
+            name,
+        }))
+    };
+
+    // ---- the strip ----
+    let of_level = {
+        let places = places.clone();
+        let levels: Vec<u8> = counts.iter().map(|(level, _)| *level).collect();
+        Memo::new(move |_| {
+            let mut held = vec![0_usize; levels.len()];
+            shown.with(|shown| {
+                for &row in shown {
+                    if let Some(at) = levels.iter().position(|level| *level == places[row].0) {
+                        held[at] += 1;
+                    }
+                }
+            });
+            held
+        })
+    };
+    let marks: Vec<Place> = counts
+        .iter()
+        .map(|(level, _)| Place::part(Some(Stop::Anchor(level_anchor(*level))), "", None))
+        .collect();
+    let at_level = {
+        let levels: Vec<u8> = counts.iter().map(|(level, _)| *level).collect();
+        Memo::new(move |_| {
+            let level = level.get()?;
+            levels.iter().position(|known| *known == level)
+        })
+    };
+    let mark = Mark::of_page(Shared::new(marks), at_level);
+    let in_view = mark.shown;
+    // Above the first heading the reader is about to read the first level that has rows.
+    let first = Memo::new(move |_| of_level.with(|held| held.iter().position(|n| *n > 0)));
+    let is_current = move |at: usize| in_view.get().or(first.get()) == Some(at);
+    let items = counts
+        .iter()
+        .enumerate()
+        .map(|(at, &(l, _))| {
+            let class = class.clone();
+            let target = move || Route::SpellList {
+                class: class.clone(),
+                level: Some(l),
+                facets: applied.get(),
+                name: text.get(),
+            };
+            let href = {
+                let target = target.clone();
+                move || target().href()
+            };
+            let count = Signal::derive(move || of_level.with(|held| held[at]));
+            let mark = mark.clone();
+            let choose = move |event: web_sys::MouseEvent| {
+                let plain = event.button() == 0
+                    && !(event.ctrl_key() || event.meta_key())
+                    && !(event.shift_key() || event.alt_key());
+                if !plain {
+                    return;
+                }
+                if count.get_untracked() == 0 {
+                    event.prevent_default();
+                    return;
+                }
+                mark.choose(Some(at));
+                // The address names this level already, and the reader has scrolled away from it.
+                if current.get_untracked() == untrack(&target) {
+                    event.prevent_default();
+                    route::scroll_to_anchor_with(&level_anchor(l), true);
+                }
+            };
+            view! {
+                <li>
+                    <a class="jump lvl" class:choice-empty=move || count.get() == 0 href=href
+                        aria-disabled=move || (count.get() == 0).then_some("true")
+                        aria-current=move || is_current(at).then_some("true") on:click=choose>
+                        <span class="lvl-name">{level_label(l)}</span>
+                        <span class="lvl-n" aria-hidden="true">{l.to_string()}</span>" "
+                        <span class="jump-count" aria-hidden="true">{move || fmt::count(count.get())}</span>
+                        <span class="sr-only">{move || spells_noun(count.get())}</span>
+                    </a>
+                </li>
+            }
+        })
+        .collect_view();
+    let wide = at_least_64rem();
+    let track = Signal::derive(move || {
+        in_view.track();
+        first.track();
+    });
+    let strip = strip_frame(
+        format!("{name} spell levels"),
+        "level-strip",
+        items.into_any(),
+        track,
+    );
+
+    // ---- the controls ----
+    let loaded: LoadedFacets = signal_local(Some(Ok(facets))).0;
+    let controls = Controls {
+        noun: ("spell", "spells"),
+        facets: loaded,
+        applied,
+        name: text,
+        sort: Memo::new(|_| ListSort::Name),
+        named,
+        route_with,
+    };
+    let said = RwSignal::new("");
+    let sheets = Sheets::new(TITLE_ID, on(|()| {}));
+    let rows_chips: Extra = Shared::new(Box::new(move || density_chips(said)));
+    let filters = Filters {
+        menus: vec![
+            categories::SCHOOL_MENU,
+            categories::SPELL_SAVE_MENU,
+            categories::SPELL_CAST_MENU,
+            categories::BOOK_MENU,
+        ],
+        strip: None,
+        order: None,
+        extra: Some(rows_chips),
+        sheets,
+    };
+    let field = name_field(
+        FILTER_BY_NAME.to_string(),
+        text.into(),
+        |route, name| match route {
+            Route::SpellList {
+                class,
+                level,
+                facets,
+                ..
+            } => Some(Route::SpellList {
+                class,
+                level,
+                facets,
+                name,
+            }),
+            _ => None,
+        },
+    );
+    let row = controls_row(&controls, filters, field);
+
+    // ---- the rows ----
+    let body = {
+        let (lists, library, name) = (lists.clone(), library.clone(), name.clone());
+        move || {
+            let shown = shown.get();
+            if shown.is_empty() {
+                let filtered = applied.with_untracked(|a| !a.is_empty());
+                let line = text.with_untracked(|text| empty_line(filtered, text));
+                return view! { <p class="empty" role="status">{line}</p> }.into_any();
+            }
+            // Runs of one level, in the order of the list.
+            let mut parts: Vec<Part> = Vec::new();
+            for run in shown.chunk_by(|&a, &b| places[a].0 == places[b].0) {
+                parts.push(Part {
+                    anchor: level_anchor(places[run[0]].0),
+                    rows: run.to_vec(),
+                });
+            }
+            let heads: Vec<AnyView> = parts
+                .iter()
+                .map(|part| {
+                    let l = places[part.rows[0]].0;
+                    view! {
+                        <h2 class="level-head" id=part.anchor.clone() tabindex="-1">
+                            {level_label(l)}" "
+                            <span class="muted">{spells_noun(part.rows.len())}</span>
+                        </h2>
+                    }
+                    .into_any()
+                })
+                .collect();
+            let draw = {
+                let (lists, library, places) = (lists.clone(), library.clone(), places.clone());
+                move |rows: &[usize]| {
+                    let rows = rows.iter().filter_map(|&row| {
+                        let spell = ListedSpell::at(&lists, places[row].1)?;
+                        let mythic = spell
+                            .mythic
+                            .iter()
+                            .map(|(_, id, line)| mythic_row(&library, id, line))
+                            .collect_view();
+                        Some((spell_row(&library, spell), mythic))
+                    });
+                    rows.collect_view().into_any()
+                }
+            };
+            let density = app.density.get_untracked().slug();
+            let key = applied
+                .with_untracked(|a| format!("{name} {density} {a:?} {}", text.get_untracked()));
+            let sections = drawn_near_reader(key, parts, heads, at_level_anchor(level), draw);
+            // `data-density` is the reader's choice of row layout: "wide" (the Expanded rows) has at
+            // most three lines, "compact" two. The CSS under each value selects the layout.
+            view! {
+                <div class="spell-list" data-density=move || app.density.get().slug()>{sections}</div>
+            }
+            .into_any()
+        }
+    };
+
+    let show_all_href = Route::spell_list(class.clone(), None).href();
     let count_view = move || {
-        let narrowed = schools.with(|s| !s.is_empty()) || !filter.with(|f| f.trim().is_empty());
-        let show_all = narrowed.then(|| {
+        let narrowed = narrowed.get();
+        let n = shown.with(Vec::len);
+        let show_all = (narrowed && n > 0).then(|| {
             view! {
                 " · "
-                <a class="count-action" href=show_all_href.clone()
-                    aria-label=if level == Some(0) { "Show all cantrips" } else { "Show all spells" }>
+                <a class="count-action" href=show_all_href.clone() aria-label="Show all spells"
+                    on:click=|_| focus_heading_later()>
                     "Show all"
                 </a>
             }
         });
-        view! { {count_line(level, shown.get(), total, narrowed)}{show_all} }
-    };
-
-    // Counts follow the page: on a level page they are that level's. A school that is chosen
-    // stays listed, with its count, so it can be cleared.
-    let mut school_counts = list_schools(&lists, list, level);
-    for chosen in schools.get_untracked() {
-        if !school_counts.iter().any(|(s, _)| *s == chosen) {
-            school_counts.push((chosen, 0));
-        }
-    }
-    cast_iron_sort::sort(&mut school_counts);
-    let options: Vec<MultiOption> = school_counts
-        .into_iter()
-        .map(|(value, count)| MultiOption {
-            label: school_label(&value),
-            value,
-            count,
-        })
-        .collect();
-    let school_menu = (options.len() > 1).then(|| {
-        let spec = categories::SCHOOL_MENU;
-        let state = MenuState::new();
-        let labels: Vec<(String, String)> = options
-            .iter()
-            .map(|o| (o.value.clone(), o.label.clone()))
-            .collect();
-        let text = Signal::derive(move || {
-            let chosen = schools.get();
-            let names: Vec<String> = chosen
-                .iter()
-                .map(|value| {
-                    labels
-                        .iter()
-                        .find(|(v, _)| v.eq_ignore_ascii_case(value))
-                        .map_or_else(|| school_label(value), |(_, label)| label.clone())
-                })
-                .collect();
-            Some(multi_trigger_text(&spec, &names))
-        });
-        let narrowed = Signal::derive(move || schools.with(|s| !s.is_empty()));
-        let chosen = Signal::derive(move || schools.get());
-        let on_change = {
-            let route_with = route_with.clone();
-            Callback::new(move |next: Vec<String>| {
-                push(&route_with(next, filter.get_untracked()));
-            })
-        };
-        let button = view! {
-            <div class="filter-menu">
-                <FilterMenuButton spec state text narrowed focus=false />
-            </div>
-        };
-        // "All schools" keeps the name that is typed now.
-        let all_href = Signal::derive({
-            let route_with = route_with.clone();
-            move || route_with(Vec::new(), filter.get()).href()
-        });
-        let panel = view! {
-            <MultiFilterMenuPanel spec state options chosen all_href count_noun=("spell", "spells")
-                on_change />
-        };
-        (button, panel)
-    });
-    let (school_button, school_panel) = match school_menu {
-        Some((button, panel)) => (Some(button), Some(panel)),
-        None => (None, None),
+        view! { {count_line(n, total, narrowed)}{show_all} }
     };
     let class_page = class_href.map(|href| {
         view! {
@@ -725,32 +745,69 @@ fn ListPage(
             </a>
         }
     });
-    let filter_row = (school_button.is_some() || class_page.is_some())
-        .then(|| view! { <div class="filter-row">{school_button}{class_page}</div> });
+    let pick = {
+        let (lists, name) = (lists.clone(), name.clone());
+        move |event: web_sys::MouseEvent| {
+            let (lists, name) = (lists.clone(), name.clone());
+            let sheet = Sheet::new(move || lists_sheet(&lists, &name, sheets));
+            sheets.open(sheet, pressed(&event));
+        }
+    };
+    let unknown = {
+        let (name, levels) = (name.clone(), counts.clone());
+        move || {
+            let l = level.get()?;
+            (!levels.iter().any(|(known, _)| *known == l)).then(|| {
+                let missing = match l {
+                    0 => format!("{name} has no cantrips."),
+                    l => format!("{name} has no spells at level {l}."),
+                };
+                view! { <p class="notice" role="status">{missing}" The list shows the levels that it has."</p> }
+            })
+        }
+    };
+    // An address of a level opens the list at it. The arrival frame can run before the rows are in
+    // the document, so the page goes there itself when it is.
+    if let Some(l) = level.get_untracked() {
+        request_animation_frame(move || {
+            if !route::restores_offset() {
+                route::scroll_to_anchor(&level_anchor(l));
+            }
+        });
+    }
 
     view! {
         <div class="wide list-page spell-list-page">
-            {spell_crumbs(Some(("Spell lists", Route::Spells)))}
-            <h1 tabindex="-1">{heading}</h1>
-            <p class="muted list-count" role="status" aria-live="polite">{count_view}</p>
-            {filter_row}
-            {school_panel}
-            {name_filter}
-            {level_links}
-            <p class="sr-only" role="status">{move || said.get()}</p>
-            {(!known_level).then(|| view! {
-                <p class="notice">
-                    {match level {
-                        Some(0) => format!("{name} has no cantrips. The levels it has are listed above."),
-                        Some(l) => format!("{name} has no spells at level {l}. The levels it has are listed above."),
-                        None => format!("{name} has no spells at this level. The levels it has are listed above."),
-                    }}
-                </p>
-            })}
-            {body}
+            <div class="list-head">
+                <h1 id=TITLE_ID tabindex="-1">
+                    <button type="button" class="title-pick" aria-haspopup="dialog" on:click=pick>
+                        {format!("{name} spells")}{icons::chevron_down("filter-btn-chevron")}
+                    </button>
+                </h1>
+                <span class="list-total" aria-hidden="true">{fmt::count(total)}</span>
+                {move || wide.get().then(|| density_button(said))}
+                {class_page}
+            </div>
+            <div class="list-parts has-strip" id=LIST_ID>
+                <div class="list-side" data-row=move || (!wide.get()).then_some("")>{strip}</div>
+                <div class="list-main">
+                    {row}
+                    <p class="muted list-count" class:sr-only=move || !narrowed.get()
+                        role="status" aria-live="polite">{count_view}</p>
+                    <p class="sr-only" role="status">{move || said.get()}</p>
+                    {unknown}
+                    {body}
+                </div>
+            </div>
+            {sheets.dialog(|| false)}
         </div>
     }
     .into_fresh()
+}
+
+/// The heading that the address names, as the list draws the rows below it first.
+fn at_level_anchor(level: Memo<Option<u8>>) -> Memo<Option<String>> {
+    Memo::new(move |_| level.get().map(level_anchor))
 }
 
 #[cfg(test)]
@@ -830,14 +887,41 @@ mod tests {
     }
 
     #[test]
-    fn level_zero_is_cantrips_in_headings_tabs_and_labels() {
+    fn a_jump_goes_to_another_level_and_a_filter_stays() {
+        let list = |level, facets: &[(&str, &str)], name: &str| Route::SpellList {
+            class: "Wizard".into(),
+            level,
+            facets: facets
+                .iter()
+                .map(|(f, v)| (f.to_string(), v.to_string()))
+                .collect(),
+            name: name.into(),
+        };
+        let all = list(None, &[], "");
+        let third = list(Some(3), &[], "");
+        assert!(is_level_jump(&all, &third) && !same_spell_list(&all, &third));
+        let evocation = list(Some(3), &[("school", "evocation")], "");
+        assert!(same_spell_list(&third, &evocation) && !is_level_jump(&third, &evocation));
+        assert!(same_spell_list(&evocation, &list(Some(3), &[], "fire")));
+        assert!(!is_level_jump(
+            &third,
+            &Route::spell_list("Cleric", Some(1))
+        ));
+    }
+
+    #[test]
+    fn an_empty_list_says_what_narrowed_it() {
         assert_eq!(level_label(0), "Cantrips");
         assert_eq!(level_label(5), "Level 5");
-        assert_eq!(level_tab(0), "Cantrips");
-        assert_eq!(level_tab(5), "5");
-        // The heading names the page's own noun, and level 0 needs no "level" qualifier.
-        assert_eq!(list_heading("Wizard", None), "Wizard spells");
-        assert_eq!(list_heading("Wizard", Some(0)), "Wizard cantrips");
-        assert_eq!(list_heading("Wizard", Some(5)), "Wizard spells, level 5");
+        assert_eq!(count_line(12, 199, true), "12 of 199 spells");
+        assert_eq!(count_line(1, 1, false), "1 spell");
+        assert_eq!(
+            empty_line(true, " "),
+            "No spell on this list fits the filters."
+        );
+        assert_eq!(
+            empty_line(true, "xyz "),
+            "No spell on this list matches \"xyz\"."
+        );
     }
 }

@@ -14,6 +14,23 @@ pub struct FacetValue {
     pub rows: Vec<usize>,
 }
 
+impl FacetValue {
+    /// Adds `row` to the value of a field that is read row by row.
+    pub fn put(values: &mut Vec<FacetValue>, value: &str, row: usize) {
+        let at = values.iter().position(|held| held.value == value);
+        let at = at.unwrap_or_else(|| {
+            values.push(FacetValue {
+                value: value.to_string(),
+                rows: Vec::new(),
+            });
+            values.len() - 1
+        });
+        if values[at].rows.last() != Some(&row) {
+            values[at].rows.push(row);
+        }
+    }
+}
+
 /// The values of the fields that a list filters by, over the rows of that list.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct RowFacets {
@@ -59,6 +76,13 @@ impl RowFacets {
             })
             .collect();
         Self { fields, absent }
+    }
+
+    /// Adds a field that the index does not hold, such as the books of the rows.
+    pub fn add(&mut self, field: &'static str, values: Vec<FacetValue>) {
+        self.absent.retain(|name| *name != field);
+        self.fields.retain(|(name, _)| *name != field);
+        self.fields.push((field, values));
     }
 
     /// Treats `field` as one the library does not index for this list: it has no value, and a

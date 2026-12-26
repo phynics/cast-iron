@@ -9,7 +9,6 @@ use cast_iron_schema::{
     Block, BookIndex, BookNode, BookTree, EntryId, Inline, RelationIndex, RelationKind,
     RelationLabel, SpellListClass, SpellListDetail, SpellLists,
 };
-use cast_iron_search::normalize;
 use std::cmp::Ordering;
 use std::collections::{BTreeMap, HashMap, HashSet};
 
@@ -616,7 +615,7 @@ pub struct ListedSpell<'a> {
 }
 
 impl<'a> ListedSpell<'a> {
-    fn at(lists: &'a SpellLists, position: u32) -> Option<Self> {
+    pub fn at(lists: &'a SpellLists, position: u32) -> Option<Self> {
         let spell = lists.spells.get(position as usize)?;
         let mythic = &lists.mythic[lists.mythic.partition_point(|row| row.0 < position)..];
         Some(Self {
@@ -626,69 +625,20 @@ impl<'a> ListedSpell<'a> {
             mythic: &mythic[..mythic.partition_point(|row| row.0 == position)],
         })
     }
-
-    fn school(&self) -> &'a str {
-        self.detail.map_or("", |d| d.school.as_str())
-    }
 }
 
-/// The spells of one list, grouped by level, narrowed to one level, by a text filter and by
-/// school. The text is a substring of the title with case, accents and apostrophes folded as the
-/// search does it (a phone types `cat’s`); blank keeps everything. No
-/// school keeps everything; several keep a spell of any of them. Spells keep the list's order
-/// (by title). Levels with no match are left out.
-pub fn filter_list<'a>(
+/// The spells of a list in its order, each with its level and its position in the file. A position
+/// that the file does not have is left out.
+pub fn listed_spells<'a>(
     lists: &'a SpellLists,
     list: &'a SpellListClass,
-    level: Option<u8>,
-    filter: &str,
-    schools: &[String],
-) -> Vec<(u8, Vec<ListedSpell<'a>>)> {
-    let needle = normalize(filter);
-    list.levels
-        .iter()
-        .filter(|l| level.is_none_or(|wanted| wanted == l.level))
-        .filter_map(|l| {
-            let spells: Vec<ListedSpell> = l
-                .spells
-                .iter()
-                .filter_map(|&pos| ListedSpell::at(lists, pos))
-                .filter(|spell| needle.is_empty() || normalize(spell.title).contains(&needle))
-                .filter(|spell| schools.is_empty() || schools.iter().any(|s| s == spell.school()))
-                .collect();
-            (!spells.is_empty()).then_some((l.level, spells))
-        })
-        .collect()
-}
-
-/// The schools of a list's spells with how many spells each holds, by name. `level` narrows
-/// the count to one spell level, so the numbers match the rows on that page, and a school with
-/// no spell there is absent. Empty when the library carries no details, so the reader then
-/// offers no school filter.
-pub fn list_schools(
-    lists: &SpellLists,
-    list: &SpellListClass,
-    level: Option<u8>,
-) -> Vec<(String, usize)> {
-    let mut counts: BTreeMap<&str, usize> = BTreeMap::new();
-    for l in list
-        .levels
-        .iter()
-        .filter(|l| level.is_none_or(|wanted| wanted == l.level))
-    {
-        for &pos in &l.spells {
-            if let Some(spell) = ListedSpell::at(lists, pos) {
-                let school = spell.school();
-                if !school.is_empty() {
-                    *counts.entry(school).or_default() += 1;
-                }
-            }
-        }
-    }
-    counts
-        .into_iter()
-        .map(|(s, n)| (s.to_string(), n))
-        .collect()
+) -> impl Iterator<Item = (u8, u32, ListedSpell<'a>)> {
+    list.levels.iter().flat_map(move |level| {
+        level
+            .spells
+            .iter()
+            .filter_map(move |&at| Some((level.level, at, ListedSpell::at(lists, at)?)))
+    })
 }
 
 // ---- attached entries -------------------------------------------------------------------
@@ -1342,128 +1292,49 @@ mod tests {
     fn a_mythic_version_goes_with_its_spell_and_is_not_counted() {
         let lists = lists();
         let wizard = find_list(&lists, "wizard").unwrap();
-        let mythic = |lists: &SpellLists, text: &str| -> Vec<(String, usize)> {
+        let mythic = |lists: &SpellLists| -> Vec<(String, usize)> {
             let wizard = find_list(lists, "wizard").unwrap();
-            filter_list(lists, wizard, Some(1), text, &[])
-                .into_iter()
-                .flat_map(|(_, spells)| spells)
-                .map(|spell| (spell.title.to_string(), spell.mythic.len()))
+            listed_spells(lists, wizard)
+                .take(3)
+                .map(|(_, _, spell)| (spell.title.to_string(), spell.mythic.len()))
                 .collect()
         };
-        let all = [
-            ("Burning Hands".to_string(), 1),
-            ("Magic Missile".into(), 1),
-        ];
-        assert_eq!(mythic(&lists, ""), all);
-        assert_eq!(mythic(&lists, "missile"), all[1..]);
-        assert_eq!(list_total(wizard), 4);
-        // A spell without one, and one whose book is off.
-        let acid = &filter_list(&lists, wizard, Some(2), "", &[])[0].1[0];
-        assert!(acid.mythic.is_empty());
-        let fewer = filtered_spell_lists(&lists, |own| *own != id("c/b/mythic"));
         assert_eq!(
-            mythic(&fewer, ""),
+            mythic(&lists),
             [
-                ("Burning Hands".to_string(), 0),
-                ("Magic Missile".into(), 1)
+                ("Burning Hands".to_string(), 1),
+                ("Magic Missile".into(), 1),
+                // A spell without one, and below one whose book is off.
+                ("Acid Arrow".into(), 0)
             ]
         );
+        assert_eq!(list_total(wizard), 4);
+        let fewer = filtered_spell_lists(&lists, |own| *own != id("c/b/mythic"));
+        assert_eq!(mythic(&fewer)[0], ("Burning Hands".to_string(), 0));
     }
 
     #[test]
-    fn spell_lists_filter_by_level_and_text() {
+    fn a_spell_list_gives_every_spell_with_its_level_in_order() {
         let lists = lists();
         let wizard = find_list(&lists, "wizard").unwrap();
         assert_eq!(level_counts(wizard), [(1, 2), (2, 1), (3, 1)]);
-        assert_eq!(list_total(wizard), 4);
-        let titles = |groups: Vec<(u8, Vec<ListedSpell>)>| -> Vec<(u8, Vec<String>)> {
-            groups
-                .into_iter()
-                .map(|(l, s)| (l, s.into_iter().map(|s| s.title.to_string()).collect()))
+        let rows = |lists: &SpellLists| -> Vec<(u8, String)> {
+            let wizard = find_list(lists, "Wizard").unwrap();
+            listed_spells(lists, wizard)
+                .map(|(level, _, spell)| (level, spell.title.to_string()))
                 .collect()
         };
-        // One level.
-        assert_eq!(
-            titles(filter_list(&lists, wizard, Some(1), "", &[])),
-            [(
-                1,
-                vec!["Burning Hands".to_string(), "Magic Missile".to_string()]
-            )]
-        );
-        // Text across levels, case-insensitive, with padding.
-        assert_eq!(
-            titles(filter_list(&lists, wizard, None, "  AR ", &[])),
-            [(2, vec!["Acid Arrow".to_string()])]
-        );
-        assert_eq!(
-            titles(filter_list(&lists, wizard, None, "I", &[])),
-            [
-                (
-                    1,
-                    vec!["Burning Hands".to_string(), "Magic Missile".to_string()]
-                ),
-                (2, vec!["Acid Arrow".to_string()]),
-                (3, vec!["Fireball".to_string()]),
-            ]
-        );
-        // A level with no match disappears; an unknown level gives nothing.
-        assert!(filter_list(&lists, wizard, Some(3), "acid", &[]).is_empty());
-        assert!(filter_list(&lists, wizard, Some(9), "", &[]).is_empty());
+        let all = [
+            (1, "Burning Hands".to_string()),
+            (1, "Magic Missile".into()),
+            (2, "Acid Arrow".into()),
+            (3, "Fireball".into()),
+        ];
+        assert_eq!(rows(&lists), all);
         // A broken position in the file is skipped, not a panic.
         let mut broken = lists.clone();
         broken.classes[0].levels[0].spells.push(99);
-        let wizard = find_list(&broken, "Wizard").unwrap();
-        assert_eq!(filter_list(&broken, wizard, Some(1), "", &[]).len(), 1);
-    }
-
-    /// A phone types a curly apostrophe, and the library prints a straight one (#975).
-    #[test]
-    fn a_spell_list_filter_finds_a_name_with_either_apostrophe_or_none() {
-        let mut lists = lists();
-        lists.spells[0].1 = "Cat's Grace".into();
-        let wizard = find_list(&lists, "wizard").unwrap();
-        for text in ["cat's grace", "cat\u{2019}s grace", "cats grace"] {
-            let found = filter_list(&lists, wizard, None, text, &[]);
-            assert_eq!(found.len(), 1, "{text}");
-            assert_eq!(found[0].1[0].title, "Cat's Grace", "{text}");
-        }
-    }
-
-    #[test]
-    fn spell_lists_filter_by_school_and_count_the_schools() {
-        let lists = lists();
-        let wizard = find_list(&lists, "wizard").unwrap();
-        assert_eq!(
-            list_schools(&lists, wizard, None),
-            [("conjuration".to_string(), 1), ("evocation".to_string(), 3)]
-        );
-        // One level counts only its own spells; a school with none there is not offered.
-        // Level 1 holds Burning Hands and Magic Missile, both evocation; Acid Arrow
-        // (conjuration) is at level 2.
-        assert_eq!(
-            list_schools(&lists, wizard, Some(1)),
-            [("evocation".to_string(), 2)]
-        );
-        assert_eq!(
-            list_schools(&lists, wizard, Some(2)),
-            [("conjuration".to_string(), 1)]
-        );
-        assert!(list_schools(&lists, wizard, Some(9)).is_empty());
-        let titles = |schools: &[&str]| -> Vec<String> {
-            let schools: Vec<String> = schools.iter().map(|s| s.to_string()).collect();
-            filter_list(&lists, wizard, None, "", &schools)
-                .into_iter()
-                .flat_map(|(_, s)| s.into_iter().map(|s| s.title.to_string()))
-                .collect()
-        };
-        assert_eq!(titles(&["conjuration"]), ["Acid Arrow"]);
-        assert_eq!(titles(&["conjuration", "evocation"]).len(), 4);
-        assert!(titles(&["necromancy"]).is_empty());
-        // A library without details has no schools and a school filter matches nothing.
-        let mut bare = lists.clone();
-        bare.details.clear();
-        let wizard = find_list(&bare, "wizard").unwrap();
-        assert!(list_schools(&bare, wizard, None).is_empty());
+        assert_eq!(rows(&broken), all);
     }
 
     #[test]

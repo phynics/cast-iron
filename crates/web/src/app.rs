@@ -20,8 +20,7 @@ use crate::views::{
     attack_routine::{AttackRoutine, Session as AttackRoutineSession},
     book::{BookView, ChapterView, same_book},
     book_list,
-    browse::{Books, BrowseKind, BrowseSource},
-    categories::filters_in_place,
+    browse::{Books, BrowseSource},
     chains::FeatChains,
     diagnostics::Diagnostics,
     entry::Entry,
@@ -518,7 +517,7 @@ fn Reader(library: Library) -> impl IntoView {
             (&previous, &route),
             (Some(Route::Search { .. }), Route::Search { .. })
         ) || (in_book && route::is_current_arrival())
-            // Choosing a school edits the schools in the URL of the spell list that is on screen.
+            // A filter or a name edits the URL of the spell list that is on screen.
             || previous.as_ref().is_some_and(|p| spells::same_spell_list(p, &route))
             // So does a choice or a name on a kind list that filters in place (#919).
             || previous.as_ref().is_some_and(|p| live_list::same_list(p, &route))
@@ -556,6 +555,7 @@ fn Reader(library: Library) -> impl IntoView {
                 || p.anchor_jump(&route).is_some_and(|anchor| {
                     views::stat_note::takes_jump() || views::page_index::shows(anchor)
                 })
+                || spells::is_level_jump(p, &route)
         });
         // Another part or order of the book that is on screen is a new entry of the history. The
         // page goes back to the start of the list when the reader is past it, and focus stays on
@@ -852,13 +852,13 @@ fn RouteView() -> impl IntoView {
             // in the field. The removed-book line is the same page, so a search clears it without
             // a rebuild.
             Route::Books { .. } | Route::BookRemoved(_) => Route::books(),
-            // The schools of a spell list are the list's own state: it reads them from the route
-            // and must not be rebuilt for a choice, which would close its open menu.
-            Route::SpellList { class, level, .. } => Route::spell_list(class, level),
+            // The level and the filters of a spell list are the list's own state: it reads them from
+            // the route and must not be rebuilt for a choice, which would close its open menu.
+            Route::SpellList { class, .. } => Route::spell_list(class, None),
             // So are the letter, the choices and the name of a kind list that filters in place.
             Route::BrowseKind {
                 kind, source, adds, ..
-            } if filters_in_place(kind) => live_list::page_key(kind, source, adds),
+            } => live_list::page_key(kind, source, adds),
             Route::RuleList { list, .. } => Route::rule_list(list),
             // The open chain of the feat chains page is the page's own state: opening a head
             // writes it into the URL, and that must not rebuild the page and close the rest.
@@ -928,14 +928,7 @@ fn RouteView() -> impl IntoView {
         Route::Search { .. } => view! { <Search /> }.into_any(),
         Route::BrowseKind {
             kind, source, adds, ..
-        } if filters_in_place(kind) => view! { <LiveList kind source adds /> }.into_fresh(),
-        Route::BrowseKind {
-            kind,
-            group,
-            facets,
-            source,
-            ..
-        } => view! { <BrowseKind kind letter=group facets=facets source=source /> }.into_fresh(),
+        } => view! { <LiveList kind source adds /> }.into_fresh(),
         Route::BrowseSource(id) => view! { <BrowseSource id /> }.into_fresh(),
         Route::Books { .. } | Route::BookRemoved(_) => view! { <Books /> }.into_fresh(),
         Route::BooksManage { .. } | Route::BooksSet(_) => view! { <ActiveBooks /> }.into_fresh(),
@@ -948,9 +941,7 @@ fn RouteView() -> impl IntoView {
             anchor,
         } => view! { <ChapterView source chapter anchor=anchor /> }.into_fresh(),
         Route::Spells => view! { <SpellsHub /> }.into_fresh(),
-        Route::SpellList { class, level, .. } => {
-            view! { <SpellListView class level /> }.into_fresh()
-        }
+        Route::SpellList { class, .. } => view! { <SpellListView class /> }.into_fresh(),
         Route::FeatChains { .. } => view! { <FeatChains /> }.into_fresh(),
         Route::RuleList { list, .. } => {
             view! { <views::rule_lists::RuleListView list /> }.into_fresh()
@@ -1049,7 +1040,7 @@ mod tests {
             Route::SpellList {
                 class: "Wizard".into(),
                 level: Some(3),
-                schools: Vec::new(),
+                facets: Vec::new(),
                 name: String::new(),
             },
             Route::feat_chains(),

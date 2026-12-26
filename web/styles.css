@@ -4570,22 +4570,6 @@ main,
 }
 
 /* Spell levels: a numeral over a count, one tap each. */
-.lvls {
-  list-style: none;
-  padding: 0;
-  margin: 0;
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.375rem;
-}
-
-/* On a spell list the level links share the bar's row with the density button, which sits at
-   the right end of the row. */
-.level-nav .lvls {
-  flex: 1 1 auto;
-  align-items: center;
-}
-
 .lvl {
   display: inline-flex;
   flex-direction: column;
@@ -4606,12 +4590,6 @@ main,
   border-color: var(--accent);
 }
 
-.lvl[aria-current="page"] {
-  background: var(--accent);
-  border-color: var(--accent);
-  color: var(--accent-ink);
-}
-
 .lvl-n {
   font-family: var(--font-display);
   font-size: var(--step-1);
@@ -4622,10 +4600,6 @@ main,
   font-size: var(--step--2);
   font-variant-numeric: tabular-nums;
   color: var(--ink-muted);
-}
-
-.lvl[aria-current="page"] .lvl-count {
-  color: inherit;
 }
 
 /* Class picker on #/spells: navigation rectangles, common classes first. */
@@ -4931,25 +4905,14 @@ main,
   }
 }
 
-/* Compact / Expanded is one quiet text button, the last item of the level bar's row. The reader picks
-   it once for every spell list. `margin-left: auto` pushes it to the right end of the last row of
-   level links; when that row is full it wraps to a line of its own, right-aligned. */
-.lvl-density {
-  display: flex;
-  margin-left: auto;
-  margin-inline-end: calc(-1 * var(--space-2));
-}
-
 /* Density "compact": name and school, then one line with the summary, which ends in an ellipsis when
-   it overflows. The save and the book are in the Expanded rows; the note above the rows says so to a
-   screen reader. */
+   it overflows. The save and the book are in the Expanded rows. */
 .spell-list[data-density="compact"] .spell-row-meta {
   white-space: nowrap;
   text-overflow: ellipsis;
 }
 
-.spell-list[data-density="compact"] :is(.spell-save, .spell-book),
-.spell-list[data-density="wide"] .spell-save-note {
+.spell-list[data-density="compact"] :is(.spell-save, .spell-book) {
   display: none;
 }
 
@@ -5007,28 +4970,6 @@ main,
   .spell-list[data-density="wide"] .mythic-row .spell-name {
     grid-area: 1 / 1 / auto / 4;
   }
-}
-
-/* The controls above the rows end where the rows end. */
-@media (min-width: 48rem) {
-  .spell-rows,
-  .spell-list-page > :is(.filter-row, .filter-panel, .level-nav) {
-    max-width: 48rem;
-  }
-}
-
-.level-nav {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-2);
-  margin: var(--space-3) 0;
-}
-
-.level-all[aria-current="page"] {
-  background: var(--accent);
-  border-color: var(--accent);
-  color: var(--accent-ink);
 }
 
 .list-filter {
@@ -7622,17 +7563,6 @@ html:has(.quick-search[open]) {
   min-width: 0;
 }
 
-/* A list with many menus (#910). A phone shows the leading menus and puts the rest behind `More
-   filters`; from 48rem they are all in the row. The wrapper has no box of its own, so its menus are
-   items of the row. */
-.filter-extra {
-  display: none;
-}
-
-.filter-extra-open {
-  display: contents;
-}
-
 @media (min-width: 48rem) {
   .filter-row {
     column-gap: var(--space-4);
@@ -7643,18 +7573,8 @@ html:has(.quick-search[open]) {
     max-width: 22rem;
   }
 
-  /* Wide enough for `Alignment: All alignments`: the six menus of the creature list take two rows
-     that are about equal, not a full one and a short one (#976). */
   .filter-menu {
     flex-basis: 12rem;
-  }
-
-  .filter-more {
-    display: none;
-  }
-
-  .filter-extra {
-    display: contents;
   }
 }
 
@@ -7688,18 +7608,6 @@ html:has(.quick-search[open]) {
   .list-sort:has([value="price"]) {
     flex-basis: 11.75rem;
   }
-}
-
-.filter-range {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-2) var(--space-4);
-  padding: var(--space-3) var(--space-3) 0;
-}
-
-.filter-range .select-field {
-  flex: 1 1 7rem;
-  max-width: 14rem;
 }
 
 /* Why some rows are not in a narrowed list. No box while there is nothing to say. */
@@ -7860,13 +7768,6 @@ html:has(.quick-search[open]) {
     linear-gradient(to top, var(--shadow-edge), transparent) bottom / 100% 1rem no-repeat scroll,
     var(--surface);
   container: filter-panel / inline-size;
-}
-
-/* The ratings read as one scale, so a wide screen shows them all. */
-@media (min-width: 48rem) {
-  .filter-panel:has(> .filter-range) {
-    max-height: 70dvh;
-  }
 }
 
 .filter-panel[hidden] {
@@ -11741,16 +11642,568 @@ button.cast-cell:enabled {
   align-content: center;
 }
 
-.chain-legend {
+/* ---- Lists of one kind and spell lists ------------------------------------------------------- */
+
+/* The title, its number on a wide screen, and the link to a related page at the end. */
+.list-head {
   display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 var(--space-3);
+  min-height: calc(var(--touch) + 0.5rem);
+  margin-block: var(--space-2);
+}
+
+.list-head > h1 {
+  margin: 0;
+}
+
+@media (max-width: 47.99rem) {
+  .list-head {
+    margin-block-end: 0;
+  }
+
+  .list-head > h1 {
+    font-size: 1.625rem;
+  }
+}
+
+/* `Compact rows` stands before the link at the end. */
+.list-head > .text-btn {
+  margin-inline-start: auto;
+}
+
+.list-head > .text-btn ~ .page-link {
+  margin-inline-start: 0;
+}
+
+.list-total {
+  display: none;
+  color: var(--ink-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+/* The title of a spell list opens the choice of another one. */
+.title-pick {
+  display: inline-flex;
   align-items: center;
   gap: var(--space-1);
-  margin: var(--space-1) 0 var(--space-2);
+  min-height: var(--touch);
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+
+.title-pick > svg {
+  flex: none;
+  color: var(--accent);
+}
+
+/* What the strip covers under the masthead, which the scroll padding of the root clears. */
+.list-parts {
+  --strip-h: 0rem;
+}
+
+.list-parts.has-strip {
+  --strip-h: calc(var(--touch) + 2 * var(--space-2) + 1px);
+}
+
+.spell-list-page .list-parts {
+  --strip-h: calc(3.25rem + 2 * var(--space-2) + 1px);
+}
+
+:root[data-short="bars"] .list-page .list-parts {
+  --strip-h: 0rem;
+}
+
+/* The strip pins against the whole list, so its box takes no part in the layout. */
+.list-side {
+  display: contents;
+}
+
+.strip-several {
+  display: none;
+}
+
+.list-strip .jump {
+  position: relative;
+}
+
+.list-strip .choice-empty {
+  color: var(--ink-muted);
+}
+
+.list-main :is(a, button, input, select, summary) {
+  scroll-margin-top: calc(var(--strip-h) + var(--space-1));
+}
+
+.level-head,
+.list-main .letter-group {
+  scroll-margin-top: var(--strip-h);
+}
+
+/* A phone draws the numeral, and a screen reader hears `Level 3`. */
+@media (max-width: 63.99rem) {
+  .level-strip .lvl-name {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+}
+
+.level-strip .jump-count {
+  margin: 0;
+  font-size: var(--step--2);
+}
+
+/* The rows come in parts, and the code keeps the place of the reader. */
+.rows-in-parts {
+  overflow-anchor: none;
+}
+
+.rows-to-come {
+  display: block;
+}
+
+/* New rows in one level lay out that level alone. */
+.level-group {
+  contain: layout style;
+}
+
+.level-group:first-child > .level-head {
+  margin-top: var(--space-2);
+}
+
+/* One row: the name field, and the filters. */
+.list-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  margin-block: var(--space-3) var(--space-2);
+}
+
+.list-controls > .list-filter {
+  flex: 1 1 9rem;
+  min-width: 0;
+  max-width: none;
+  margin: 0;
+}
+
+.list-controls > :is(.filter-panel, .hint) {
+  flex: 1 0 100%;
+  min-width: 0;
+  margin: 0;
+}
+
+.list-controls > .filter-row {
+  flex: 0 1 auto;
+  margin: 0;
+}
+
+.list-controls .filter-menu {
+  container-type: normal;
+  flex: 0 0 auto;
+  max-width: 100%;
+}
+
+.list-controls .filter-btn {
+  width: auto;
+  max-width: 100%;
+}
+
+.list-controls .filter-menu .filter-btn {
+  max-width: 16rem;
+}
+
+.list-filter:has(> .search-field-icon) {
+  position: relative;
+  align-items: center;
+}
+
+.list-filter > .search-field-icon ~ input[type="search"] {
+  padding-inline-start: 2.4rem;
+}
+
+.filter-icon {
+  flex: none;
+}
+
+/* The groups of a long list: the heading of the open one, and the way to the others. */
+.letter-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  border-bottom: 1px solid var(--control-edge);
+}
+
+.list-main .letter-head {
+  padding: var(--space-2) 0 var(--space-1);
+  color: var(--ink);
+  background: none;
+  border-bottom: 1px solid var(--control-edge);
+}
+
+.list-main .letter-bar > .letter-head {
+  border: 0;
+}
+
+.list-main .letter-count {
+  color: var(--ink-muted);
+  font-family: var(--font-text);
+}
+
+.group-jump {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  min-height: var(--touch);
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--accent);
+  font: inherit;
+  font-size: var(--step--1);
+  font-weight: 600;
+  cursor: pointer;
+}
+
+/* At most seven in a line, and no cell under the touch size. */
+.letter-sheet,
+.cr-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(max(var(--touch), 100% / 7.9), 1fr));
+}
+
+.letter-sheet {
+  padding-block: 0 var(--space-3);
+}
+
+.cr-grid {
+  margin-block-end: var(--space-3);
+  border: solid var(--line);
+  border-width: 1px 0 0 1px;
+}
+
+.cr-cell {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  min-width: 0;
+  min-height: var(--touch);
+  padding: 0;
+  border: solid var(--line);
+  border-width: 0 1px 1px 0;
+  background: var(--surface);
+  color: var(--accent);
+  font: inherit;
+  font-weight: 700;
+  line-height: 1.2;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+}
+
+.cr-count {
+  color: var(--ink-muted);
+  font-size: var(--step--2);
+  font-weight: 400;
+}
+
+.cr-cell:hover {
+  background: var(--surface-2);
+}
+
+.cr-cell[aria-pressed="true"],
+.sheet-chip[aria-pressed="true"] {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--accent-ink);
+}
+
+.cr-cell[aria-pressed="true"] > .cr-count {
+  color: inherit;
+}
+
+.cr-cell:focus-visible {
+  outline-offset: -3px;
+}
+
+.cr-panel {
+  padding: var(--space-3);
+}
+
+.cr-panel > .cr-grid {
+  max-width: 32rem;
+}
+
+/* The filters in a sheet: short fields as chips, long ones as rows that open. */
+.sheet-group-title {
+  margin: var(--space-2) 0 var(--space-1);
+  font-size: var(--step--1);
+  font-weight: 600;
+}
+
+.sheet-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin-block-end: var(--space-3);
+}
+
+.sheet-chip {
+  min-width: var(--touch);
+  min-height: var(--touch);
+  padding: var(--space-1) var(--space-3);
+  border: 1px solid var(--control-edge);
+  border-radius: var(--radius);
+  background: var(--surface);
+  color: var(--ink);
+  font: inherit;
+  font-size: var(--step--1);
+  cursor: pointer;
+}
+
+.sheet-chip[aria-pressed="true"] {
+  font-weight: 600;
+}
+
+/* A row with columns. On a phone the type and the rating share the end of the line with the name,
+   and the book is a filter. */
+.list-page .entry-list:has(> .kind-row) {
+  columns: auto;
+  container: kind-rows / inline-size;
+}
+
+.list-page .entry-list > .kind-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) fit-content(38%) auto;
+  align-items: baseline;
+  align-content: center;
+  gap: 0 var(--space-3);
+}
+
+.list-page .kind-row > a {
+  grid-column: 1;
+  width: auto;
+}
+
+.kind-row > :is(.row-tag, .row-size, .row-cr, .row-source) {
+  color: var(--ink-muted);
   font-size: var(--step--1);
 }
 
-.chain-legend[hidden] {
-  display: none;
+.kind-row > .row-cr {
+  grid-column: 3;
+  min-width: 3.25rem;
+  color: var(--ink);
+  font-weight: 700;
+  text-align: end;
+}
+
+.kind-row > .row-prereq {
+  grid-column: 1 / -1;
+}
+
+.kind-list:not([data-kind="creature"]) .entry-list > .kind-row {
+  grid-template-columns: minmax(0, 1fr) fit-content(45%);
+}
+
+@media (max-width: 63.99rem) {
+  .list-main .letter-nav,
+  .kind-row > :is(.row-size, .row-source) {
+    display: none;
+  }
+
+  /* All rows have the chosen type, so they say the next thing. */
+  .kind-list[data-one] .kind-row > .row-size,
+  .kind-list[data-one][data-kind="trait"] .kind-row > .row-source {
+    display: block;
+  }
+
+  .kind-list[data-one] .kind-row > .row-tag {
+    display: none;
+  }
+}
+
+/* Large text: what a row says goes below its name. */
+@container kind-rows (max-width: 17.99rem) {
+  .list-page .entry-list > .kind-row {
+    display: flex;
+    flex-flow: row wrap;
+    justify-content: flex-start;
+  }
+
+  .kind-row > :is(a, .row-prereq) {
+    flex: 1 0 100%;
+  }
+}
+
+/* The strip is a column beside the list, and the menus stand in the row of the name field. */
+@media (min-width: 64rem) {
+  .list-total {
+    display: block;
+  }
+
+  .list-page .list-parts {
+    --strip-h: 0rem;
+  }
+
+  .list-parts.has-strip {
+    display: grid;
+    grid-template-columns: 15rem minmax(0, 1fr);
+    gap: var(--space-6);
+    align-items: start;
+    margin-top: var(--space-4);
+  }
+
+  .list-side {
+    display: block;
+    position: sticky;
+    top: calc(var(--pinned-top) + var(--space-3));
+    max-height: calc(100dvh - var(--pinned-top) - var(--space-5));
+    overflow-y: auto;
+  }
+
+  .list-side > .book-strip {
+    position: static;
+    max-height: none;
+    overflow: visible;
+  }
+
+  .strip-several {
+    display: block;
+    margin-top: var(--space-2);
+  }
+
+  .strip-several .filter-btn {
+    border-color: transparent;
+    background: none;
+    color: var(--accent);
+    font-size: var(--step--1);
+  }
+
+  .level-strip .lvl {
+    flex-direction: row;
+    min-height: var(--touch);
+    padding: var(--space-1) var(--space-3);
+  }
+
+  .level-strip .lvl-n {
+    display: none;
+  }
+
+  .level-strip .jump-count {
+    font-size: inherit;
+  }
+
+  .list-controls {
+    margin-block-start: 0;
+  }
+
+  /* Its menus are items of the row, and an open panel is a line below them. */
+  .list-controls > .filter-row {
+    display: contents;
+  }
+
+  .list-controls .list-sort {
+    flex: 0 0 auto;
+  }
+
+  .group-jump {
+    display: none;
+  }
+
+  .list-main .letter-nav {
+    position: static;
+    min-height: 0;
+    margin: 0;
+    padding: 0;
+    border: 0;
+  }
+
+  /* The alphabet fits on one line from the width where this layout starts. */
+  .list-main .letter-nav ul {
+    gap: 0;
+  }
+
+  .list-main .letter-nav li {
+    flex: 1 0 auto;
+    max-width: 2.5rem;
+  }
+
+  .list-main .letter-btn {
+    width: 100%;
+    min-width: 1.55rem;
+    min-height: 2.25rem;
+    padding-inline: 0.2rem;
+  }
+
+  .list-strip .jump {
+    white-space: normal;
+  }
+
+  .list-controls > .list-filter {
+    flex-basis: 12rem;
+  }
+
+  .kind-list[data-kind="feat"] .entry-list > .kind-row {
+    grid-template-columns: minmax(0, 13rem) minmax(0, 1fr) 6rem 11rem;
+  }
+
+  .list-page .entry-list > .kind-row {
+    min-height: 2.35rem;
+    padding-block: var(--space-1);
+  }
+
+  .kind-list[data-kind="creature"] .entry-list > .kind-row {
+    grid-template-columns: minmax(0, 1fr) 4rem 10rem 6rem 11rem;
+  }
+
+  .kind-list[data-kind="trait"] .entry-list > .kind-row {
+    grid-template-columns: minmax(0, 1fr) 8rem 14rem;
+  }
+
+  .kind-row > * {
+    grid-row: 1;
+  }
+
+  .list-page .kind-row > .row-prereq {
+    grid-column: 2;
+  }
+
+  .kind-row > .row-tag,
+  .kind-list[data-kind="trait"] .kind-row > .row-source {
+    grid-column: 3;
+  }
+
+  .kind-list[data-kind="trait"] .kind-row > .row-tag,
+  .kind-row > .row-cr {
+    grid-column: 2;
+  }
+
+  .kind-row > .row-cr {
+    min-width: 0;
+    color: var(--ink-muted);
+    font-weight: 400;
+    text-align: start;
+  }
+
+  .kind-row > .row-size {
+    grid-column: 4;
+  }
+
+  .kind-row > .row-source {
+    grid-column: -2;
+  }
 }
 
 .active-books > section {

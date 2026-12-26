@@ -10,7 +10,8 @@ use crate::list_filter::{FacetValue, Names, RowFacets, needle};
 use crate::route::{ListSort, Route, RuleListPage, use_route};
 use crate::views::browse::focus_heading_later;
 use crate::views::filter_menu::{MenuSpec, MenuState, one_open};
-use crate::views::live_list::{Facets, LoadedFacets, RouteWith, menu};
+use crate::views::list_controls::{Controls, menu};
+use crate::views::live_list::{Facets, LoadedFacets, RouteWith};
 use crate::views::name_filter::{FILTER_BY_NAME, name_field};
 use crate::views::search::facet_label;
 use crate::views::util::{Shared, local_resource, set_title, sort_key};
@@ -217,20 +218,19 @@ fn page(library: &Library, lists: &RuleLists, list: RuleListPage) -> AnyView {
         RuleListPage::Rituals => &[LEVEL_MENU, crate::views::categories::SCHOOL_MENU],
         RuleListPage::MonsterRules => &[ABILITY_MENU],
     };
+    let controls = Controls {
+        noun: list.noun(),
+        facets: loaded,
+        applied,
+        name,
+        sort: unsorted,
+        named,
+        route_with,
+    };
     let (mut buttons, mut panels, mut states) = (Vec::new(), Vec::new(), Vec::new());
     for spec in specs {
         let state = MenuState::new();
-        let (button, panel) = menu(
-            list.noun(),
-            *spec,
-            state,
-            loaded,
-            applied,
-            name,
-            unsorted,
-            named,
-            route_with.clone(),
-        );
+        let (button, panel) = menu(&controls, *spec, state);
         buttons.push(button);
         panels.push(panel);
         states.push(state);

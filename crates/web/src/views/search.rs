@@ -210,19 +210,6 @@ pub fn prune_facets(facets: &[(String, String)], kinds: &[EntryKind]) -> Vec<(St
         .collect()
 }
 
-/// The facets a kind's list page applies from its URL: those the kind offers, one value for
-/// each field. A list page narrows by one value per field, so a hand-made URL with two values
-/// for one field uses the first.
-pub fn list_facets(facets: &[(String, String)], kind: EntryKind) -> Vec<(String, String)> {
-    let mut out: Vec<(String, String)> = Vec::new();
-    for (field, value) in prune_facets(facets, &[kind]) {
-        if !out.iter().any(|(earlier, _)| *earlier == field) {
-            out.push((field, value));
-        }
-    }
-    out
-}
-
 pub fn toggled<T: PartialEq + Clone>(list: &[T], item: &T) -> Vec<T> {
     if list.contains(item) {
         list.iter().filter(|x| *x != item).cloned().collect()
@@ -255,6 +242,11 @@ fn facet_sort_key(field: &str, value: &str) -> (u32, String) {
             String::new(),
         ),
         "slot" => (u32::from(value == OTHER_SLOT), value.to_lowercase()),
+        "save" | "cast" => {
+            let rank = crate::spell_row::FILTER_ORDER.iter();
+            let rank = rank.take_while(|known| **known != value).count();
+            (rank as u32, String::new())
+        }
         "ability_type" => {
             let rank = ABILITY_TAGS.iter().position(|known| *known == value);
             (rank.map_or(u32::MAX, |rank| rank as u32), String::new())
@@ -324,6 +316,11 @@ pub fn facet_label(field: &str, value: &str) -> String {
         ("race_group", "other_race") => "Other races".into(),
         ("class_type", "npc") => "NPC".into(),
         ("creature_group", "npc") => "NPCs".into(),
+        ("save", "fort") => "Fortitude".into(),
+        ("save", "none") => "No save".into(),
+        ("cast", "swift") => "Swift or immediate".into(),
+        ("cast", "full") => "Full round".into(),
+        ("save" | "cast", _) => capitalize_words(value),
         ("creature_group", "monster") => "Monsters".into(),
         ("slot", OTHER_SLOT) => "Other slots".into(),
         ("ability_type", _) => crate::powers::tag_in_words(&format!("({value})")),
@@ -343,7 +340,7 @@ pub fn facet_label(field: &str, value: &str) -> String {
         // A group's label and a race's title come from the library (see `register_facet_titles`).
         // The fallback is for a screen that has the slug and no library data yet. The words of a
         // class slug are the title of the class (`unchained-summoner`).
-        ("group" | "racial_trait_race" | "archetype_class", _) => {
+        ("group" | "racial_trait_race" | "archetype_class" | "book", _) => {
             facet_title(field, value).unwrap_or_else(|| capitalize_words(&value.replace('-', " ")))
         }
         _ => value.to_string(),
@@ -3803,7 +3800,7 @@ mod tests {
     }
 
     #[test]
-    fn a_list_page_keeps_the_facets_its_kind_offers_one_value_per_field() {
+    fn a_list_page_keeps_the_facets_that_its_kind_offers() {
         let facet = |f: &str, v: &str| (f.to_string(), v.to_string());
         let url = [
             facet("feat_type", "Combat"),
@@ -3811,23 +3808,16 @@ mod tests {
             facet("feat_type", "General"),
         ];
         assert_eq!(
-            list_facets(&url, EntryKind::Feat),
-            [facet("feat_type", "Combat")]
-        );
-        assert_eq!(
-            list_facets(&url, EntryKind::Spell),
+            prune_facets(&url, &[EntryKind::Spell]),
             [facet("school", "evocation")]
         );
-        assert!(list_facets(&url, EntryKind::Trap).is_empty());
+        assert!(prune_facets(&url, &[EntryKind::Trap]).is_empty());
         // A class option's group and a racial trait's race are index facets like the others.
         let group = [facet("group", "rage-power")];
-        assert_eq!(list_facets(&group, EntryKind::ClassOption), group);
-        assert!(list_facets(&group, EntryKind::Feat).is_empty());
+        assert_eq!(prune_facets(&group, &[EntryKind::ClassOption]), group);
+        assert!(prune_facets(&group, &[EntryKind::Feat]).is_empty());
         let race = [facet("racial_trait_race", "dwarf")];
-        assert_eq!(list_facets(&race, EntryKind::RacialTrait), race);
-        let poison = [facet("affliction_type", "poison")];
-        assert_eq!(list_facets(&poison, EntryKind::Affliction), poison);
-        assert!(list_facets(&poison, EntryKind::Rule).is_empty());
+        assert_eq!(prune_facets(&race, &[EntryKind::RacialTrait]), race);
         assert_eq!(facet_label("affliction_type", "poison"), "Poison");
     }
 
