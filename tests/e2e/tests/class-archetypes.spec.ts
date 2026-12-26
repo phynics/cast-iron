@@ -502,6 +502,7 @@ test("Fits yours counts visible picks and explains an empty Keep result without 
   await picked.click();
   await menu(page, "arch-show").click();
   await panel(page, "arch-show").getByRole("link", { name: /^Fits yours/ }).click();
+  await expect(menu(page, "arch-show")).toBeFocused();
   await expect(picked).toBeVisible();
   const matches = await visible.count();
   expect(matches).toBeLessThan(total);
