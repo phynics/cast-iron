@@ -21,32 +21,49 @@ pub fn name_field(
     text: Signal<String>,
     with_name: impl Fn(Route, String) -> Option<Route> + 'static,
 ) -> AnyView {
-    // One boxed callback, so the field is compiled once, not once per caller.
-    field(label, text, Shared::new(Box::new(with_name)))
+    NameEdit::new(with_name).field(label, text)
 }
 
 type WithName = Box<dyn Fn(Route, String) -> Option<Route>>;
 
-fn field(label: String, text: Signal<String>, with_name: Shared<WithName>) -> AnyView {
-    let route = use_route();
-    let typed: StoredValue<Option<String>> = StoredValue::new(None);
-    let on_name = move |text: String| {
-        let waiting = typed.with_value(Option::is_some);
-        typed.set_value(Some(text));
-        if waiting {
-            return;
+/// A filter sheet and its list share the edit. Commit it to the list before
+/// pushing history, even if the reader opens a sheet before the next frame.
+#[derive(Clone, Copy)]
+pub(super) struct NameEdit {
+    typed: StoredValue<Option<String>>,
+    write: Callback<String>,
+}
+
+impl NameEdit {
+    pub(super) fn new(with_name: impl Fn(Route, String) -> Option<Route> + 'static) -> Self {
+        let route = use_route();
+        let with_name: Shared<WithName> = Shared::new(Box::new(with_name));
+        Self {
+            typed: StoredValue::new(None),
+            write: Callback::new(move |text| {
+                if let Some(next) = with_name(route.get_untracked(), text) {
+                    replace(&next);
+                }
+            }),
         }
-        let with_name = with_name.clone();
-        request_animation_frame(move || {
-            let Some(text) = typed.try_update_value(Option::take).flatten() else {
-                return;
-            };
-            if let Some(next) = with_name(route.get_untracked(), text) {
-                replace(&next);
+    }
+
+    pub(super) fn flush(self) {
+        if let Some(text) = self.typed.try_update_value(Option::take).flatten() {
+            self.write.run(text);
+        }
+    }
+
+    pub(super) fn field(self, label: String, text: Signal<String>) -> AnyView {
+        let on_name = move |text| {
+            let waiting = self.typed.with_value(Option::is_some);
+            self.typed.set_value(Some(text));
+            if !waiting {
+                request_animation_frame(move || self.flush());
             }
-        });
-    };
-    name_input(label, text, Callback::new(on_name))
+        };
+        name_input(label, text, Callback::new(on_name))
+    }
 }
 
 /// A sheet can keep its text locally without replacing a history entry.

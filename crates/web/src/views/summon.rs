@@ -79,6 +79,7 @@ struct Return {
 // Following the spell under its own sheet changes no hash. Give the
 // uncovered spell a history step, keeping its scroll id and no casting data.
 const READING: &str = "summonReading";
+const TEMPLATE_BUTTON: &str = "summon-template";
 
 #[derive(Clone, Copy, PartialEq)]
 struct Visit {
@@ -264,11 +265,12 @@ fn casting(
     };
     // Forward leaves without a click. Save the latest edits before the
     // dialog processes popstate, using the visit we are leaving.
+    let returning = StoredValue::new(resume);
     let history = window_event_listener(leptos::ev::popstate, move |_| {
         let page = origin.get_value().visit;
         let next = visit();
         if next != page {
-            if resume && sheets.depth() > 0 {
+            if returning.get_value() && sheets.depth() > 0 {
                 cast.save();
             }
             if next.entry == page.entry {
@@ -329,11 +331,14 @@ fn casting(
         if visit() == origin.get_value().visit {
             drop(take());
         }
+        returning.set_value(false);
         cast.plan.set(Plan::default());
         cast.undo.set(None);
         cast.name.set(String::new());
         cast.level.set(String::new());
         cast.choices.set(vec![]);
+        cast.slot.set(0);
+        cast.applied.set(false);
         cast.current.set_value(None);
         cast.return_to.set(None);
         cast.slots.set_value(vec![]);
@@ -359,7 +364,7 @@ fn casting(
             </button>
         </p>
         // Back from the level I spell can belong to another spell’s picker.
-        {sheets.dialog(move || visit() != origin.get_value().visit)}
+        {sheets.dialog(move || cast.forward())}
     }.into_fresh()
 }
 
@@ -740,6 +745,29 @@ fn row_id(key: usize) -> String {
 }
 
 impl Casting {
+    // Forward within this visit can traverse the same stack one sheet at a
+    // time or jump straight to the picker. Never revive a closed casting.
+    fn forward(self) -> bool {
+        if visit() != self.origin.get_value().visit {
+            return true;
+        }
+        if self.current.with_value(Option::is_none) {
+            return false;
+        }
+        match (self.sheets.depth(), route::layer_level(route::DIALOG_FIELD)) {
+            (1, depth @ (2 | 3)) => self.open_creature(None, depth == 3),
+            (2, 3) => {
+                use wasm_bindgen::JsCast;
+                let opener = document()
+                    .get_element_by_id(TEMPLATE_BUTTON)
+                    .and_then(|button| button.dyn_into().ok());
+                self.open_picker(opener);
+            }
+            _ => return false,
+        }
+        true
+    }
+
     fn open_creature(self, opener: tool::Opener, picker: bool) {
         let Some(selected) = self.current.get_value() else {
             return;

@@ -1,26 +1,27 @@
 //! The same scoped query in Creatures and Encounter. A change of scope is a choice in
 //! history, typing is still a replacement, and switching scope never clears the field.
 
-use super::name_filter::{FILTER_BY_NAME, name_field};
+use super::name_filter::{FILTER_BY_NAME, NameEdit};
 use super::search::marked;
 use super::tool::{derive, on, segments};
 use super::util::{Shared, effect};
 use crate::library::{Library, LibraryError};
 use crate::route::{Route, late_part, push, use_route};
 use crate::stat_search::{StatIndex, Terms};
-use cast_iron_schema::{EntryId, EntryKind, EntryStub};
+use cast_iron_schema::{EntryId, EntryStub};
 use leptos::prelude::*;
 
 #[derive(Clone, Copy)]
 pub struct Scope {
     route: ReadSignal<Route>,
+    edit: NameEdit,
     pub active: Memo<bool>,
     wanted: Memo<String>,
     loaded: ReadSignal<Option<Result<Shared<StatIndex>, LibraryError>>, LocalStorage>,
 }
 
 impl Scope {
-    pub fn new(library: &Library, wanted: Memo<String>) -> Self {
+    pub(super) fn new(library: &Library, wanted: Memo<String>, edit: NameEdit) -> Self {
         let route = use_route();
         let active = Memo::new(move |_| {
             route.with(|r| {
@@ -53,6 +54,7 @@ impl Scope {
         });
         Self {
             route,
+            edit,
             active,
             wanted,
             loaded,
@@ -87,6 +89,7 @@ impl Scope {
 
     fn switch(self, on: bool) {
         if self.active.get_untracked() != on {
+            self.edit.flush();
             push(
                 &self
                     .route
@@ -110,23 +113,7 @@ impl Scope {
             } else {
                 FILTER_BY_NAME
             };
-            name_field(label.to_string(), name.into(), |route, name| {
-                let Route::BrowseKind {
-                    kind: EntryKind::Creature,
-                    stat_blocks,
-                    name: previous,
-                    ..
-                } = &route
-                else {
-                    return None;
-                };
-                // Typing reuses the history entry. Removing old results does not
-                // send closing toggles for their expanded fields.
-                if *stat_blocks && *previous != name {
-                    crate::route::forget_disclosures_under("stat-fields");
-                }
-                Some(route.with_group(None).with_name(name))
-            })
+            self.edit.field(label.to_string(), name.into())
         };
         view! {
             <div class="creature-query">

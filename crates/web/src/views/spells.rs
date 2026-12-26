@@ -23,7 +23,7 @@ use crate::views::list_controls::{
 };
 use crate::views::list_parts::{Part, drawn_near_reader};
 use crate::views::live_list::{Facets, LoadedFacets, RouteWith, named_books};
-use crate::views::name_filter::{FILTER_BY_NAME, name_field};
+use crate::views::name_filter::{FILTER_BY_NAME, NameEdit};
 use crate::views::page_index::Mark;
 use crate::views::tool::{Close, Row, Sheet, Sheets, on, pressed, rows, rows_title};
 use crate::views::util::{Shared, at_least_64rem, local_resource, set_title};
@@ -700,7 +700,22 @@ fn ListPage(lists: Shared<SpellLists>, class: String, library: Library) -> impl 
     let said = RwSignal::new("");
     let sheets = Sheets::new(TITLE_ID, on(|()| {}));
     let rows_chips: Extra = Shared::new(Box::new(move || density_chips(said)));
+    let edit = NameEdit::new(|route, name| match route {
+        Route::SpellList {
+            class,
+            level,
+            facets,
+            ..
+        } => Some(Route::SpellList {
+            class,
+            level,
+            facets,
+            name,
+        }),
+        _ => None,
+    });
     let filters = Filters {
+        edit,
         menus: vec![
             categories::SCHOOL_MENU,
             categories::SPELL_SAVE_MENU,
@@ -712,24 +727,7 @@ fn ListPage(lists: Shared<SpellLists>, class: String, library: Library) -> impl 
         extra: Some(rows_chips),
         sheets,
     };
-    let field = name_field(
-        FILTER_BY_NAME.to_string(),
-        text.into(),
-        |route, name| match route {
-            Route::SpellList {
-                class,
-                level,
-                facets,
-                ..
-            } => Some(Route::SpellList {
-                class,
-                level,
-                facets,
-                name,
-            }),
-            _ => None,
-        },
-    );
+    let field = edit.field(FILTER_BY_NAME.to_string(), text.into());
     let row = controls_row(&controls, filters, field);
 
     // ---- the rows ----
