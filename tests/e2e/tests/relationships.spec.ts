@@ -384,18 +384,18 @@ test("every feat chain can be found by a follower, including on a narrow phone w
   await match.press("Enter");
   await expect(page.getByRole("heading", { level: 1, name: "Dodge" })).toBeVisible();
   await expect(find).toBeHidden();
-  await expect(page.locator("#chain-hit")).toBeFocused();
-  await expect(page.locator("#chain-hit")).toBeInViewport();
+  await expect(page.locator(".chain-hit")).toBeFocused();
+  await expect(page.locator(".chain-hit")).toBeInViewport();
   const open = page.locator(".chain-pane details[open]");
   await expect(open).toHaveCount(2);
   await expect(page.locator(".chain-pane > ul > li > details > summary").filter({ hasText: /^Spring Attack/ })).toHaveCount(0);
-  const improved = page.locator("#chain-hit + .chain-sub summary").filter({ hasText: /^Improved Spring Attack/ });
+  const improved = page.locator(".chain-hit + .chain-sub summary").filter({ hasText: /^Improved Spring Attack/ });
   await expect(improved).toContainText("Also needs Nimble Moves");
   await page.setViewportSize({ width: 320, height: 640 });
   await page.evaluate(() => { document.documentElement.style.fontSize = "200%"; });
   await improved.press("Space");
   await expect(open).toHaveCount(3);
-  const greater = page.locator("#chain-hit + .chain-sub .chain-row").filter({ hasText: /^Greater Spring Attack/ });
+  const greater = page.locator(".chain-hit + .chain-sub .chain-row").filter({ hasText: /^Greater Spring Attack/ });
   await expect(greater).toContainText("Also needs Acrobatic Steps");
   expect((await greater.boundingBox())!.width).toBeGreaterThan(200);
   expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
@@ -439,17 +439,44 @@ test("every feat chain opens from ?open= and replaces the address on selection a
   await page.locator(".chain-pane summary").filter({ hasText: /^Mobility/ }).first().click();
   await find.fill("spring attack");
   await page.locator(".chain-results button").first().click();
-  await expect(page.locator("#chain-hit")).toBeFocused();
+  await expect(page.locator(".chain-hit")).toBeFocused();
   await expect(page.locator(".chain-pane details[open]")).toHaveCount(2);
   await page.locator(".chain-head button[aria-current]").click();
   await expect(page).toHaveURL(/#\/feats\/chains$/);
   expect(await page.evaluate(() => history.length)).toBe(length);
 });
 
+test("every feat chain search replaces old siblings and restores a searched leaf on Back", async ({ page }) => {
+  await page.goto("#/feats/chains?open=" + encodeURIComponent("ref/feat/dodge"));
+  const pane = page.locator(".chain-pane");
+  const wind = pane.locator("summary").filter({ hasText: /^Wind Stance/ });
+  await wind.click();
+  await expect(pane.locator("details[open] > summary")).toHaveText([/^Wind Stance/]);
+  const find = page.getByRole("searchbox", { name: "Find a feat" });
+  await find.fill("Spring Attack");
+  await page.locator(".chain-results button").filter({ hasText: /^Spring AttackDodge/ }).click();
+  const arrow = pane.getByRole("link", { name: "Open Spring Attack", exact: true });
+  await arrow.click();
+  await expect(page.getByRole("heading", { name: "Spring Attack", level: 1 })).toBeVisible();
+  await page.goBack();
+  await expect(arrow).toBeFocused();
+  await expect(pane.locator("details[open] > summary")).toHaveText([/^Mobility/, /^Spring Attack/]);
+
+  await find.fill("Greater Spring Attack");
+  await page.locator(".chain-results button").filter({ hasText: /^Greater Spring Attack/ }).click();
+  const leaf = pane.getByRole("link", { name: /^Greater Spring Attack/ });
+  await expect(leaf).toBeFocused();
+  await leaf.press("Enter");
+  await expect(page.getByRole("heading", { name: "Greater Spring Attack", level: 1 })).toBeVisible();
+  await page.goBack();
+  await expect(leaf).toBeFocused();
+  await expect(leaf).toBeInViewport();
+});
+
 test("every feat chain search uses the revised graph and hides merged and removed feats", async ({ page }) => {
   await page.goto("#/");
   await waitHomeIdle(page);
-  const active = ["core-rulebook", "the-elephant-in-the-room-feat-taxes-in-pathfinder"];
+  const active = ["core-rulebook", "advanced-class-guide", "the-elephant-in-the-room-feat-taxes-in-pathfinder"];
   await writeMeta(page, "disabled_books", bookSources().filter((id) => !active.includes(id)));
   await page.reload();
   await waitReady(page);
@@ -459,13 +486,19 @@ test("every feat chain search uses the revised graph and hides merged and remove
     await find.fill(name);
     await expect(page.locator(".chain-side")).toContainText("No feat in a chain matches");
   }
+  // Mobility merges into Dodge. Anticipate Dodge names both prerequisites.
+  await find.fill("Anticipate Dodge");
+  await page.locator(".chain-results button").click();
+  await expect(page.locator("#chain-title")).toHaveText("Dodge");
+  await expect(page.locator(".chain-pane .chain-row").filter({ hasText: /^Anticipate Dodge/ })).toHaveCount(1);
+  await expect(page.locator(".chain-hit")).toBeFocused();
   await find.fill("Point Blank Shot");
   const match = page.locator(".chain-results button");
   await expect(match).toHaveCount(1);
   await expect(match).toContainText("Precise Shot");
   await match.click();
   await expect(page.locator("#chain-title")).toHaveText("Precise Shot");
-  await expect(page.locator("#chain-hit")).toContainText("Point-Blank Shot");
+  await expect(page.locator(".chain-hit")).toContainText("Point-Blank Shot");
 });
 
 test("category hub exposes requested reference areas and dedicated lenses", async ({ page }) => {

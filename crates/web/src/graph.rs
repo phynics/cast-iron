@@ -218,20 +218,25 @@ impl Relations {
     ) -> Self {
         fn push(
             outgoing: &mut HashMap<EntryId, Edges>,
-            incoming: &mut HashMap<EntryId, Edges>,
             source: &EntryId,
             kind: RelationKind,
-            target: &EntryId,
+            target: EntryId,
             label: Option<RelationLabel>,
         ) {
-            outgoing
-                .entry(source.clone())
-                .or_default()
-                .push((kind, target.clone(), label));
-            incoming
-                .entry(target.clone())
-                .or_default()
-                .push((kind, source.clone(), label));
+            let edges = outgoing.entry(source.clone()).or_default();
+            // A prerequisite and a feat absorbed into it can now name the same
+            // step. A mandatory mention wins over an alternative in either order.
+            if kind == RelationKind::Prerequisite
+                && let Some((_, _, previous)) = edges
+                    .iter_mut()
+                    .find(|(k, id, _)| *k == kind && *id == target)
+            {
+                if label.is_none() {
+                    *previous = None;
+                }
+                return;
+            }
+            edges.push((kind, target, label));
         }
         let resolve = |target: &EntryId| -> Option<EntryId> {
             let target = if hidden(target) {
@@ -242,7 +247,6 @@ impl Relations {
             (!hidden(&target)).then_some(target)
         };
         let mut outgoing = HashMap::new();
-        let mut incoming = HashMap::new();
         for (source, edges) in &self.outgoing {
             if hidden(source) {
                 continue;
@@ -253,7 +257,7 @@ impl Relations {
                     continue;
                 }
                 if let Some(target) = resolve(target) {
-                    push(&mut outgoing, &mut incoming, source, *kind, &target, *label);
+                    push(&mut outgoing, source, *kind, target, *label);
                 }
             }
         }
@@ -265,13 +269,21 @@ impl Relations {
                 if let Some(target) = resolve(target) {
                     push(
                         &mut outgoing,
-                        &mut incoming,
                         source,
                         RelationKind::Prerequisite,
-                        &target,
+                        target,
                         *label,
                     );
                 }
+            }
+        }
+        let mut incoming: HashMap<EntryId, Edges> = HashMap::new();
+        for (source, edges) in &outgoing {
+            for (kind, target, label) in edges {
+                incoming
+                    .entry(target.clone())
+                    .or_default()
+                    .push((*kind, source.clone(), *label));
             }
         }
         Self { outgoing, incoming }
@@ -1069,6 +1081,36 @@ mod tests {
         let tree = r.dependents_tree(&id("c/head"), &|a, b| a.cmp(b));
         assert_eq!(tree.next[0].next[0].id, id("c/both"));
         assert_eq!(tree.next[1].next[0].id, id("c/both"));
+    }
+
+    #[test]
+    fn a_merged_prerequisite_is_one_step_in_both_directions() {
+        let dodge = id("c/dodge");
+        let mobility = id("c/mobility");
+        let child = id("c/anticipate");
+        for labels in [
+            [None, None],
+            [Some(RelationLabel::Or), None],
+            [None, Some(RelationLabel::Or)],
+        ] {
+            let r = Relations::new(RelationIndex {
+                counts: BTreeMap::new(),
+                edges: vec![
+                    RelationEdge(child.clone(), Prerequisite, dodge.clone(), labels[0]),
+                    RelationEdge(child.clone(), Prerequisite, mobility.clone(), labels[1]),
+                ],
+            })
+            .with_effective_revisions(
+                |id| id == &mobility,
+                &BTreeMap::from([(mobility.clone(), dodge.clone())]),
+                &BTreeMap::new(),
+            );
+            assert_eq!(r.last_required(&child), std::slice::from_ref(&dodge));
+            assert_eq!(r.prerequisite_edges(&child), [(dodge.clone(), None)]);
+            let tree = r.chain_outline(&dodge, &EntryId::cmp);
+            assert_eq!(tree.next.len(), 1);
+            assert_eq!(tree.next[0].id, child);
+        }
     }
 
     #[test]

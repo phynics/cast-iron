@@ -2719,6 +2719,20 @@ fn reopen_disclosures() {
     }
 }
 
+/// Replacing a whole subtree removes open details without a closing toggle.
+/// Forget just those keys so Back cannot reopen a discarded sibling.
+pub fn forget_disclosures_under(group: &str) {
+    if let Some(entry) = browser_entry() {
+        let suffix = format!("\n{group}\n");
+        restore(|restore| {
+            restore
+                .left(entry)
+                .disclosures
+                .retain(|(key, _)| !key.ends_with(&suffix))
+        });
+    }
+}
+
 /// Keeps the disclosures as they are on screen, for a new history entry of a page that stays built,
 /// such as after a section tab. No `toggle` tells about them, and the entry's offset counts them.
 /// One that the entry before does not know is as the page draws it.

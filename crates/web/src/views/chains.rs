@@ -1,7 +1,7 @@
 //! Find a feat in the effective chains, then follow one branch at a time.
 
 use crate::fmt;
-use crate::focus_guard::{focus_after_render, focus_by_id};
+use crate::focus_guard::{FocusTicket, Verdict, focus_after_render, focus_by_id};
 use crate::graph::{ChainHead, ChainNode, Relations};
 use crate::library::{Library, use_library};
 use crate::revisions::EffectiveRevisions;
@@ -16,6 +16,7 @@ use leptos::prelude::*;
 use std::cell::OnceCell;
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicU32, Ordering};
+use wasm_bindgen::JsCast;
 
 fn title_of(library: &Library, id: &EntryId) -> String {
     library
@@ -202,6 +203,9 @@ impl Selection {
         let close = self.query.get_untracked().is_empty()
             && self.path.with_untracked(|old| old.first() == path.first());
         let next = if close { &[][..] } else { path };
+        if let Some(head) = next.first() {
+            route::forget_disclosures_under(head.as_str());
+        }
         route::replace(&Route::FeatChains {
             open: next.first().cloned(),
         });
@@ -209,14 +213,23 @@ impl Selection {
         if !self.query.get_untracked().is_empty() {
             self.query.set(String::new());
         }
-        focus_after_render(
-            match next.len() {
-                0 => "chain-find",
-                1 => "chain-title",
-                _ => "chain-hit",
+        match next.len() {
+            0 => focus_after_render("chain-find".into()),
+            1 => focus_after_render("chain-title".into()),
+            _ => {
+                // A search marker is transient. Leave the link's href as its
+                // identity for Back, which rebuilds the pane without a query.
+                let ticket = FocusTicket::take();
+                request_animation_frame(move || {
+                    if ticket.verdict() == Verdict::Proceed
+                        && let Ok(Some(hit)) = document().query_selector(".chain-hit")
+                        && let Some(row) = hit.dyn_ref::<web_sys::HtmlElement>()
+                    {
+                        let _ = row.focus();
+                    }
+                });
             }
-            .into(),
-        );
+        }
     }
 }
 
@@ -539,11 +552,11 @@ fn row(
         needs_line(&needs).map(|text| view! { <span class="muted chain-needs">{text}</span> });
     let name = view! { <span class="chain-name">{title.clone()}{needs}</span> };
     let selected = path.first() == Some(&node.id);
-    let hit = (selected && path.len() == 1).then_some("chain-hit");
+    let hit = selected && path.len() == 1;
     if node.next.is_empty() {
         return view! {
             <li>
-                <a class="chain-row" id=hit href=Route::entry(node.id.clone()).href()>{name}</a>
+                <a class="chain-row" class:chain-hit=hit href=Route::entry(node.id.clone()).href()>{name}</a>
                 {cycle(node)}
                 {cut(node)}
             </li>
@@ -567,7 +580,7 @@ fn row(
                         built.set(true);
                     }
                 }>
-                <summary class="chain-row" id=hit>
+                <summary class="chain-row" class:chain-hit=hit>
                     {icons::chevron_right("disclosure-chevron")}
                     {name}
                     {count(total)}

@@ -5757,7 +5757,7 @@ a.chain-row .chain-name {
 }
 
 .chain-row[aria-current],
-#chain-hit {
+.chain-hit {
   background: color-mix(in srgb, var(--accent) 14%, var(--surface));
   box-shadow: inset 3px 0 0 var(--accent);
   padding-inline-start: var(--space-2);
