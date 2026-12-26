@@ -165,5 +165,8 @@ largest_file_bytes = 30970000
 # together with the creature index (#1218), brought the build from 5,084,956 to 5,092,310 bytes.
 # Feat chains (#1183): the two-pane browser, follower search and the outline of mandatory steps
 # added 35,070 bytes to the 5,092,310 of main. Final artifact measured 5,127,380 bytes.
+# Summon Monster and Summon Nature’s Ally (#1225, #1231) add reviewed list links,
+# creature and template sheets, per-creature casting choices, variant rebuilds and
+# stat comparisons. Measured 5,248,090 bytes, up 120,710 from the final feat chains build.
 # Keep about 4 KB of room.
-wasm_bytes = 5130500
+wasm_bytes = 5252200
