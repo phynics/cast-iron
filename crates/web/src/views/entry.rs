@@ -23,6 +23,7 @@ use crate::race_sections;
 use crate::race_summary;
 use crate::revisions::{self, ActiveRevision, RevisionLabel};
 use crate::route::{self, Route};
+use crate::single_file::storage_off;
 use crate::spell_table;
 use crate::store::{self, Bookmark};
 use crate::views::archetype_list::{self, ArchetypeList};
@@ -1791,6 +1792,8 @@ fn EntryStar(id: EntryId, title: String, kind: EntryKind) -> impl IntoView {
             let matches = |stored: &EntryId| library.resolves_to(stored, &id);
             match store::bookmarks_matching(matches).await {
                 Ok(rows) => bookmark.set(store::combine_saved_rows(&rows)),
+                // The notice above the page already says that no star is kept.
+                Err(_) if storage_off() => {}
                 Err(e) => error.set(Some(e.to_string())),
             }
             loaded.set(true);

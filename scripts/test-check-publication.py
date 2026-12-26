@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Test publication license decisions and the library reader with synthetic inputs."""
+import base64
 import gzip
 import hashlib
 import importlib.util
@@ -200,6 +201,19 @@ class LibraryReaderTests(unittest.TestCase):
         library = library_reader.Library(self.library(gzipped=False))
         self.assertEqual(library.read_json("legal.json"), {"community_use_notice": "x"})
         self.assertEqual(library.verify(), [])
+
+    def test_the_library_inside_the_single_html_file_is_read_the_same_way(self):
+        root = self.library(gzipped=True)
+        block = '<script type="application/octet-stream" id="content/{}" data-embedded>{}</script>\n'
+        files = [file for file in sorted(root.rglob("*")) if file.is_file()]
+        page = root / "page.html"
+        text = [block.format(file.relative_to(root).as_posix(), base64.b64encode(file.read_bytes()).decode()) for file in files]
+        page.write_text("<!doctype html><script>run()</script>\n" + "".join(text))
+        library = library_reader.Library(page)
+        self.assertEqual(library.verify(), [])
+        self.assertEqual([e["id"] for e in library.entries()], ["ref/feat/b", "ref/spell/a"])
+        page.write_text("".join(text[:-1]))
+        self.assertIn("Manifest file is missing", "".join(library_reader.Library(page).verify()))
 
     def test_entry_shards_are_found_in_a_gz_only_tree(self):
         # `dist/content` holds only `.gz` files: a glob of `entries/*.json` finds nothing there.

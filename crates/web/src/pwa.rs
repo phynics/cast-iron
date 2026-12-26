@@ -6,6 +6,7 @@
 //! `js/bridge.js`, because it can fire before the app starts.
 
 use crate::js;
+use crate::single_file::SINGLE_FILE;
 use leptos::prelude::*;
 use leptos::task::spawn_local;
 
@@ -209,11 +210,13 @@ impl InstallCtx {
     }
 
     pub fn show_in_header(&self) -> bool {
-        show_header_install(InstallFacts {
-            standalone: self.standalone,
-            launches: self.launches,
-            capability: self.capability(),
-        })
+        // A browser cannot install a page from disk.
+        !SINGLE_FILE
+            && show_header_install(InstallFacts {
+                standalone: self.standalone,
+                launches: self.launches,
+                capability: self.capability(),
+            })
     }
 
     pub fn offer_in_settings(&self) -> bool {

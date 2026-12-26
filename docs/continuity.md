@@ -15,6 +15,7 @@ live site; the way to continue is a fork at another address (section 4).
 | App code, docs, release tags, the `release` branch | [phynics/cast-iron](https://github.com/phynics/cast-iron) | `git clone --mirror https://github.com/phynics/cast-iron.git` |
 | The rules text (the corpus) and its licenses | [phynics/cast-iron-data](https://github.com/phynics/cast-iron-data) | `git clone --mirror https://github.com/phynics/cast-iron-data.git` |
 | Each release as a built site, with its library | [Releases](https://github.com/phynics/cast-iron/releases): `cast-iron-site-vX.Y.Z.tar` and `.sha256` | Download both files |
+| Each release from 1.5.0 as one HTML file that opens from disk (Prepared Cast Iron) | [Releases](https://github.com/phynics/cast-iron/releases): `prepared-cast-iron-X.Y.Z.zip` and `.sha256` | Download both files |
 | The live site | <https://phynics.github.io/cast-iron/> | The newest release archive |
 | Rust dependencies and build tools | Outside services (section 3) | Save them while those services still answer |
 | Issues, pull requests, repository settings | GitHub only. A git clone does not hold them | Export them with the GitHub API |
@@ -24,7 +25,11 @@ Any clone or download that you keep is one.
 
 ## 2. Run a saved release without building it
 
-You need a web server and a current browser. For Python 3 and version 1.1.0:
+**The short way, from 1.5.0:** unpack `prepared-cast-iron-X.Y.Z.zip` and open the HTML file in a current
+browser. It needs no server, no network and no installation. It never updates, and stars stay in that
+browser ([limits](decisions/2026-12-25-prototype-of-one-html-file.md#limits)).
+
+**The website:** you need a web server and a current browser. For Python 3 and version 1.1.0:
 
 ```sh
 curl -fLO https://github.com/phynics/cast-iron/releases/download/v1.1.0/cast-iron-site-v1.1.0.tar
@@ -47,7 +52,7 @@ Open <http://localhost:8000/cast-iron/> and install the library. After that you 
 - Read `README.txt` in the archive. It also holds `LICENSE`, `LICENSES/` and `NOTICE.txt`.
 
 In a checkout with an authenticated [GitHub CLI](https://cli.github.com/),
-`python3 scripts/release-archive.py check 1.1.0` confirms that the release still holds both files. It
+`python3 scripts/release-archive.py check 1.1.0` confirms that the release still holds its files. It
 does not check their contents. `sha256sum` above does.
 
 ## 3. Build it again
@@ -104,7 +109,7 @@ has not been tried ([#1053](https://github.com/phynics/cast-iron/issues/1053)).
 2. Choose where the site will live. One build runs in any folder
    ([releasing.md](releasing.md#where-the-built-site-runs)).
 3. Change what still names the old project:
-   - the links in `crates/web/src/report.rs`, `app.rs` and `views/legal.rs`, and their tests. The legal
+   - the links in `crates/web/src/report.rs`, `app.rs`, `single_file.rs` and `views/legal.rs`, and their tests. The legal
      page must show **your** contact, and the corpus `LICENSES/community-use.md` too;
    - the repository name in `scripts/promote-release.py` and `scripts/release-archive.py`;
    - the `/cast-iron/` path of the browser tests in `tests/e2e/`, if you run them.

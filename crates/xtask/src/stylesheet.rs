@@ -19,7 +19,7 @@ use std::path::Path;
 ///
 /// What this reader could misread is an error: a comment, string or `url()` without an end, an
 /// unquoted `url()` that holds a quote or `/*`, and an escape outside a string.
-fn strip(css: &str) -> Result<String> {
+pub(crate) fn strip(css: &str) -> Result<String> {
     let mut out = String::with_capacity(css.len());
     let mut rest = css;
     while let Some(c) = rest.chars().next() {

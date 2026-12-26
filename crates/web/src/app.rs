@@ -10,6 +10,7 @@ use crate::library::{Library, use_library};
 use crate::pwa::InstallCtx;
 use crate::report;
 use crate::route::{self, Route, provide_route, replace, use_route};
+use crate::single_file::{APP_NAME, SINGLE_FILE, storage_notice};
 use crate::store::{self, ActiveLibrary};
 use crate::theme::{self, Theme};
 use crate::views::fresh::IntoFresh as _;
@@ -56,6 +57,9 @@ pub enum Boot {
         active: ActiveLibrary,
         message: String,
     },
+    /// The single file holds no complete library. Carries the technical text.
+    #[cfg(feature = "single-file")]
+    DamagedFile(String),
     /// The browser will not open its store, such as IndexedDB being unavailable. Carries the
     /// engine's own text only; the reader's words are the `STORAGE_*` constants.
     Fatal(String),
@@ -224,6 +228,10 @@ fn refresh_applies(shown: Option<&str>, stale: &str, loaded: &str) -> bool {
 
 /// Decides between installer and Reader. `active_library` is the only source of "ready".
 async fn boot_check() -> Boot {
+    #[cfg(feature = "single-file")]
+    if SINGLE_FILE {
+        return crate::single_file::boot().await;
+    }
     match store::active_library().await {
         // A browser without IndexedDB at all gets the install screen's reason (#1048).
         Err(_) if !js::browser_features().indexed_db => Boot::Install { notice: None },
@@ -290,9 +298,13 @@ fn normalize_location() {
 #[component]
 pub fn App() -> impl IntoView {
     crate::diagnostics::start();
-    normalize_location();
+    // The page is a file with a name of its own, and it has no `<base>`.
+    if !SINGLE_FILE {
+        normalize_location();
+    }
     provide_route();
-    let online = web_sys::window().is_none_or(|w| w.navigator().on_line());
+    // The single file never uses the network, so to its screens it is never offline.
+    let online = SINGLE_FILE || web_sys::window().is_none_or(|w| w.navigator().on_line());
     let app = AppCtx {
         boot: RwSignal::new(Boot::Starting),
         theme: RwSignal::new(theme::mirrored()),
@@ -309,7 +321,8 @@ pub fn App() -> impl IntoView {
     provide_context(InstallCtx::start());
 
     let online_handle = window_event_listener(leptos::ev::online, move |_| app.online.set(true));
-    let offline_handle = window_event_listener(leptos::ev::offline, move |_| app.online.set(false));
+    let offline_handle =
+        window_event_listener(leptos::ev::offline, move |_| app.online.set(SINGLE_FILE));
     // The event fires in the other tabs only: the tab that wrote the choice shows it already.
     let storage_handle = window_event_listener_untyped("storage", move |_| app.follow_appearance());
     on_cleanup(move || {
@@ -329,6 +342,9 @@ pub fn App() -> impl IntoView {
         recent::load_into(app.recents).await;
     });
     spawn_local(async move {
+        if SINGLE_FILE {
+            return;
+        }
         let result = js::register_service_worker(move || {
             spawn_local(async move {
                 app.shell_update.set(Some(ShellUpdate::read().await));
@@ -370,6 +386,8 @@ pub fn App() -> impl IntoView {
             Boot::OtherTab => view! { <OtherTabScreen /> }.into_any(),
             Boot::Ready(library) => view! { <Reader library /> }.into_any(),
             Boot::BookSelection { active, message } => view! { <BookSelectionRecovery active message /> }.into_any(),
+            #[cfg(feature = "single-file")]
+            Boot::DamagedFile(detail) => view! { <crate::single_file::DamagedFile detail /> }.into_any(),
             Boot::Fatal(engine) => view! { <StorageFailure engine /> }.into_any(),
         }}
     }
@@ -619,7 +637,7 @@ fn Reader(library: Library) -> impl IntoView {
             <header class="app-header">
                 <a class="brand" href=Route::Home.href()>
                     <span class="brand-mark" aria-hidden="true"></span>
-                    <span class="sr-only">"Cast Iron"</span>
+                    <span class="sr-only">{APP_NAME}</span>
                 </a>
                 <nav aria-label="Primary">
                     <NavLink label="Home" route=Route::Home />
@@ -640,6 +658,7 @@ fn Reader(library: Library) -> impl IntoView {
             <InstallGuide />
             <QuickSearchLayer />
             <main id="main" tabindex="-1">
+                {storage_notice()}
                 <RouteView />
             </main>
             <footer class="app-footer">

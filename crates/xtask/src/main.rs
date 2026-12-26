@@ -5,6 +5,7 @@ mod docs_index;
 mod feature_map;
 mod legacy_sections;
 mod notices;
+mod single_file;
 mod stylesheet;
 
 use base64::{Engine, engine::general_purpose::STANDARD};
@@ -48,6 +49,10 @@ cargo xtask <command>
   build-site                 Build dist/ from generated/content (dist/content gets the manifest
                              and the stored .gz files only). Every address in dist/ is
                              relative, so the site runs in any folder of a host
+  single-file                Build Prepared Cast Iron: the app and the library of generated/content
+                             as one HTML file that opens from disk,
+                             target/single-file/prepared-cast-iron-<version>.html. It does not
+                             touch dist/ (docs/releasing.md)
   search-golden              Regenerate crates/search/tests/golden/canonical-top50.txt (the top-50
                              ranking of 50 queries) from generated/content, for the pinned
                              corpus. Run it in every corpus-pin PR, after `content`, and read the
@@ -107,6 +112,7 @@ fn main() -> ExitCode {
         Some("aon-coverage") => aon_coverage::run(&args[1..]),
         Some("check-book-slots") => check_book_slots(&args[1..]),
         Some("build-site") => build_site(&args[1..]),
+        Some("single-file") => build_single_file(&args[1..]),
         Some("search-golden") => search_golden(&args[1..]),
         Some("size-budget") => size_budget(&args[1..]),
         Some("stamp-shell") => finish_shell(&root().join("dist")),
@@ -867,6 +873,16 @@ fn read_json(path: &Path) -> Result<serde_json::Value> {
     .map_err(|e| format!("{}: {e}", path.display()))
 }
 
+/// Trunk copies every snippet directory that wasm-bindgen ever wrote here. The name of one changes
+/// with the workspace version, so an earlier build would leave a second, dead bridge in the shell.
+fn clear_snippets() -> Result {
+    let bindgen = root().join("target/wasm-bindgen");
+    if bindgen.is_dir() {
+        fs::remove_dir_all(&bindgen).map_err(|e| format!("{}: {e}", bindgen.display()))?;
+    }
+    Ok(())
+}
+
 fn build_site(args: &[String]) -> Result {
     if !args.is_empty() {
         return Err("usage: build-site".into());
@@ -880,12 +896,7 @@ fn build_site(args: &[String]) -> Result {
     // library into place at once. This check refuses a library that is partly there or that
     // changed after the compile, whatever wrote it.
     verify_generated_content(&root().join(generated))?;
-    // Trunk copies every snippet directory that wasm-bindgen ever wrote here. The name of one changes
-    // with the workspace version, so an earlier build would leave a second, dead bridge in the shell.
-    let bindgen = root().join("target/wasm-bindgen");
-    if bindgen.is_dir() {
-        fs::remove_dir_all(&bindgen).map_err(|e| format!("{}: {e}", bindgen.display()))?;
-    }
+    clear_snippets()?;
     let trunk = trunk_program();
     run(&trunk, &["build", "--release", "--public-url", "./"])?;
     let dist = root().join("dist");
@@ -897,9 +908,36 @@ fn build_site(args: &[String]) -> Result {
     content_address_snippets(&dist)?;
     stylesheet::publish(&dist)?;
     // A shell file, so the worker stores it and the Legal page can show it offline.
-    let path = dist.join(cast_iron_schema::CRATE_LICENSES_FILE);
-    fs::write(&path, notices::generate()?).map_err(|e| format!("{}: {e}", path.display()))?;
+    write_licenses(&dist)?;
     finish_shell(&dist)
+}
+
+/// Builds the app with the feature `single-file` and packs it with the library of
+/// `generated/content` into one HTML file. It writes nothing into `dist/`.
+fn build_single_file(args: &[String]) -> Result {
+    if !args.is_empty() {
+        return Err("usage: single-file".into());
+    }
+    let content = root().join("generated/content");
+    verify_generated_content(&content)?;
+    let relative = "target/single-file/dist";
+    let dist = root().join(relative);
+    clear_snippets()?;
+    #[rustfmt::skip]
+    let options = [
+        "build", "--release", "--public-url", "./", "--dist", relative, "--features", "single-file",
+    ];
+    run(&trunk_program(), &options)?;
+    stylesheet::publish(&dist)?;
+    write_licenses(&dist)?;
+    write_app_notes(&dist)?;
+    let page = single_file::pack(&dist, &content, &root().join("web"))?;
+    let out = root().join(format!(
+        "target/single-file/prepared-cast-iron-{APP_VERSION}.html"
+    ));
+    fs::write(&out, page).map_err(|e| format!("{}: {e}", out.display()))?;
+    println!("wrote {}", out.display());
+    Ok(())
 }
 
 /// The version of the app: the workspace version, which this crate shares.
@@ -936,11 +974,20 @@ fn changelog_names_corpus(changelog: &Changelog, pinned: Option<&str>) -> Result
 /// Adds the app notes to the shell in `dist` and stamps `sw.js`. The notes come first: they are a
 /// shell file, so the shell hash and the file list of the worker must cover them.
 fn finish_shell(dist: &Path) -> Result {
+    write_app_notes(dist)?;
+    stamp_shell(dist, APP_VERSION, commit_date().as_deref())
+}
+
+fn write_app_notes(dist: &Path) -> Result {
     let changelog = read_changelog(&root().join("sources/changelog.toml"), APP_VERSION)?;
     let notes = serde_json::to_vec(&changelog.app_notes()).map_err(|e| e.to_string())?;
     let path = dist.join(cast_iron_schema::APP_NOTES_FILE);
-    fs::write(&path, notes).map_err(|e| format!("{}: {e}", path.display()))?;
-    stamp_shell(dist, APP_VERSION, commit_date().as_deref())
+    fs::write(&path, notes).map_err(|e| format!("{}: {e}", path.display()))
+}
+
+fn write_licenses(dist: &Path) -> Result {
+    let path = dist.join(cast_iron_schema::CRATE_LICENSES_FILE);
+    fs::write(&path, notices::generate()?).map_err(|e| format!("{}: {e}", path.display()))
 }
 
 /// Checks the library in `content` against its `manifest.json`: the manifest first, then every
@@ -1520,6 +1567,22 @@ fn check() -> Result {
             "cast-iron-web",
             "--target",
             "wasm32-unknown-unknown",
+            "--",
+            "-D",
+            "warnings",
+        ],
+    )?;
+    // The same for the build of the single HTML file, which nothing else here compiles.
+    run(
+        "cargo",
+        &[
+            "clippy",
+            "--package",
+            "cast-iron-web",
+            "--target",
+            "wasm32-unknown-unknown",
+            "--features",
+            "single-file",
             "--",
             "-D",
             "warnings",
