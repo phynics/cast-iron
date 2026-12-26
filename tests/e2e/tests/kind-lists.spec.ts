@@ -45,7 +45,7 @@ test("On a phone Creatures has three filter cells and More below the name, and r
   const controls = [
     type,
     main(page).getByRole("button", { name: "Terrain: Any" }),
-    main(page).getByRole("button", { name: "CR: All CRs", exact: true }),
+    main(page).getByRole("button", { name: "CR: Any", exact: true }),
     main(page).getByRole("button", { name: "More filters", exact: true }),
   ];
   const middles: number[] = [];
@@ -81,7 +81,7 @@ test("CR is chosen from a grid: two presses are a range, and the sheet applies i
   await installLibrary(page);
   const wanted = active("creature").filter((entry) => hasCr(entry, 5, 7));
   await page.goto("#/browse/kind/creature");
-  await main(page).getByRole("button", { name: "CR: All CRs", exact: true }).click();
+  await main(page).getByRole("button", { name: "CR: Any", exact: true }).click();
   const grid = sheet(page).getByRole("group", { name: "Challenge rating" });
   await expect(grid.getByRole("button")).toHaveCount(35);
   const cells = await grid.getByRole("button").evaluateAll((all) => all.map((el) => el.getBoundingClientRect()).map((box) => Math.min(box.width, box.height)));
@@ -99,6 +99,34 @@ test("CR is chosen from a grid: two presses are a range, and the sheet applies i
   await page.goBack();
   await expect.poll(() => hashOf(page)).toBe("#/browse/kind/creature");
   await expect(line(page)).toHaveText(`${count(active("creature").length)} creatures`);
+});
+
+test("Forced colors keep a CR range, the active tab and a size distinct from keyboard focus", async ({ page, browserName }) => {
+  test.skip(browserName !== "chromium", "Chromium emulates forced colors");
+  await page.setViewportSize(PHONE);
+  await page.emulateMedia({ forcedColors: "active" });
+  await installLibrary(page);
+  await page.goto("#/browse/kind/creature");
+  await main(page).getByRole("button", { name: "CR: Any", exact: true }).press("Enter");
+  const dialog = sheet(page);
+  const rating = (value: number) => dialog.getByRole("button", { name: new RegExp(`^CR ${value},`) });
+  await rating(5).press("Space");
+  await rating(7).press("Space");
+  await page.keyboard.press("Tab");
+  await expect(rating(8)).toBeFocused();
+  await expect(rating(8)).toHaveCSS("outline-style", "solid");
+  await expect(rating(8).locator("span").first()).toHaveCSS("text-decoration-line", "none");
+  for (const value of [5, 6, 7]) {
+    await expect(rating(value)).toHaveAttribute("aria-pressed", "true");
+    await expect(rating(value).locator("span").first()).toHaveCSS("text-decoration-line", "underline");
+  }
+  await expect(dialog.locator('.named-field[aria-pressed="true"] small')).toHaveCSS("text-decoration-line", "underline");
+  await page.keyboard.press("Escape");
+  await main(page).getByRole("button", { name: "More filters", exact: true }).click();
+  const size = dialog.getByRole("group", { name: "Size", exact: true });
+  await size.getByRole("button", { name: "Large", exact: true }).click();
+  await expect(size.getByRole("button", { name: "Large", exact: true })).toHaveCSS("text-decoration-line", "underline");
+  await expect(size.getByRole("button", { name: "Small", exact: true })).toHaveCSS("text-decoration-line", "none");
 });
 
 test("The Filter sheet holds the other filters, the order and the books, and Escape drops the draft", async ({ page }) => {
@@ -227,6 +255,9 @@ test("Wrapped fields clear keyboard focus and leave room to read at 200% text", 
   await page.goto("#/browse/kind/feat?facet=feat_type:Combat&facet=feat_type:Teamwork");
   const bar = main(page).locator(".named-fields");
   await expect(bar).toContainText("Combat or Teamwork");
+  // The two labels now fit on one line at the default size. Make them wrap
+  // while the measured bar still fits within a fifth of the viewport.
+  await page.evaluate(() => { document.documentElement.style.fontSize = "115%"; });
   const rows = main(page).locator(".entry-list a");
   await expect.poll(async () => {
     const height = (await bar.boundingBox())!.height;

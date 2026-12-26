@@ -13215,6 +13215,7 @@ button.cast-cell:enabled {
 
 .creature-bar {
   display: grid;
+  overflow: hidden;
   flex: 1 1 19rem;
   min-width: 0;
   grid-template-columns: minmax(0, .92fr) minmax(0, 1.15fr) minmax(0, 1.08fr) var(--touch);
@@ -13366,7 +13367,7 @@ button.cast-cell:enabled {
 
     .creature-cell + .creature-cell {
       border-inline-start: 0;
-      border-block-start: var(--border);
+      border-block-start: 1px solid var(--control-edge);
     }
   }
 }
@@ -13444,7 +13445,7 @@ button.cast-cell:enabled {
 
 .cr-grid {
   margin-block-end: var(--space-3);
-  border: solid var(--line);
+  border: solid var(--control-edge);
   border-width: 1px 0 0 1px;
 }
 
@@ -13456,7 +13457,7 @@ button.cast-cell:enabled {
   min-width: 0;
   min-height: var(--touch);
   padding: 0;
-  border: solid var(--line);
+  border: solid var(--control-edge);
   border-width: 0 1px 1px 0;
   background: var(--surface);
   color: var(--accent);
@@ -13529,6 +13530,18 @@ button.cast-cell:enabled {
 
 .sheet-chip[aria-pressed="true"] {
   font-weight: 600;
+}
+
+/* System colors can erase fills and inset shadows. Underline the selection
+   independently of the focus outline, without changing the size of a cell. */
+@media (forced-colors: active) {
+  .named-field[aria-pressed="true"] > small,
+  .cr-cell[aria-pressed="true"] > :first-child,
+  .sheet-chip[aria-pressed="true"],
+  .single-choices .jump[aria-current] {
+    text-decoration: underline 2px;
+    text-underline-offset: 0.12em;
+  }
 }
 
 /* A row with columns. On a phone the type and the rating share the end of the line with the name,
