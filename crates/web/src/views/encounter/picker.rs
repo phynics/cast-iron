@@ -4,6 +4,7 @@
 use cast_iron_schema::EntryStub;
 
 use super::*;
+use crate::habitat::PARTY;
 use crate::rating::SCALE;
 use crate::route::{self, GroupKey, ListSort};
 use crate::views::util::Shared;
@@ -15,12 +16,24 @@ const STEP: &str = "encounterStep";
 
 /// The list for an encounter: with a goal, the creatures that it has room for, the strongest first.
 fn list_for(result: &Outcome) -> Route {
-    let Some(top) = result.room() else {
+    if result.goal.is_none() || result.apl.is_none() {
         return Route::encounter_creatures(Vec::new());
-    };
-    let ratings = SCALE[..=top.place()].iter();
-    let ratings = ratings.map(|cr| ("cr".to_string(), cr.to_string()));
-    Route::encounter_creatures(ratings.collect()).with_sort(ListSort::RatingDown)
+    }
+    Route::encounter_creatures(limit(result.room())).with_sort(ListSort::RatingDown)
+}
+
+/// Keep the initial limit stable as quantities change. A manual choice
+/// has no marker, even if it happens to cover the same ratings.
+pub(crate) fn limit(room: Option<Cr>) -> Vec<(String, String)> {
+    let mut choices = vec![(PARTY.into(), room.map_or("spent", Cr::label).into())];
+    if let Some(top) = room {
+        choices.extend(
+            SCALE[..=top.place()]
+                .iter()
+                .map(|cr| ("cr".into(), cr.to_string())),
+        );
+    }
+    choices
 }
 
 /// Goes from the encounter to the list.
@@ -69,6 +82,10 @@ impl Adding {
             ready,
             step,
         }
+    }
+
+    pub(crate) fn result(self) -> Outcome {
+        self.session.result()
     }
 
     /// What stands beside a rating in its heading.
@@ -149,16 +166,28 @@ impl Adds {
         self.adding.heading(key)
     }
 
-    pub(crate) fn row(&self, at: usize, stub: &EntryStub) -> AnyView {
+    pub(crate) fn row(
+        &self,
+        at: usize,
+        stub: &EntryStub,
+        tag: Option<&crate::views::browse::RowTag>,
+    ) -> AnyView {
         let Listed { ratings, book } = &self.rows[at];
         let session = self.adding.session;
         let note = |rating: String| {
-            let parts = [Some(rating), book.clone()].into_iter().flatten();
+            let parts = [
+                Some(rating),
+                book.clone(),
+                tag.map(|t| t.environment.clone()),
+            ]
+            .into_iter()
+            .flatten();
             let parts: Vec<_> = parts.filter(|part| !part.is_empty()).collect();
             parts.join(" · ")
         };
-        if ratings.len() > 1 {
-            let count = format!("{} · {} stat sets", range_text(ratings), ratings.len());
+        let sets = tag.map_or(0, |t| t.rated_sets).max(ratings.len());
+        if sets > 1 {
+            let count = format!("{} · {sets} stat sets", range_text(ratings));
             return sets_row(session, stub, note(count));
         }
         let cr = ratings.first().copied();
@@ -261,9 +290,12 @@ mod tests {
         let rest = "facet=cr:1%2F8&facet=cr:1%2F6&facet=cr:1%2F4&facet=cr:1%2F3&facet=cr:1%2F2";
         assert_eq!(
             list(&saved),
-            format!("#/quick/encounter/creatures?{rest}&sort=cr-desc")
+            format!("#/quick/encounter/creatures?facet=party_xp:1%2F2&{rest}&sort=cr-desc")
         );
         saved.add_by_cr("", Cr::ONE, 1);
-        assert_eq!(list(&saved), "#/quick/encounter/creatures");
+        assert_eq!(
+            list(&saved),
+            "#/quick/encounter/creatures?facet=party_xp:spent&sort=cr-desc"
+        );
     }
 }

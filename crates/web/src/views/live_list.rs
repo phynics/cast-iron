@@ -11,6 +11,7 @@ use crate::class_options;
 use crate::encounter::Cr;
 use crate::facets::{facet_label, register_facet_titles, template_cr_text};
 use crate::fmt;
+use crate::habitat;
 use crate::library::{Library, LibraryError, use_library};
 use crate::list_filter::{FacetValue, Names, RowFacets, needle};
 use crate::membership::members;
@@ -38,7 +39,7 @@ use crate::views::tool::{Sheets, on};
 use crate::views::util::{Shared, local_resource, set_title};
 use cast_iron_schema::item_slots::{ITEM_SLOTS, OTHER_SLOT};
 use cast_iron_schema::{EntryId, EntryKind, EntryStub, FeatPrerequisites};
-use cast_iron_search::PRINTED_CR_FACET;
+use cast_iron_search::{HABITAT_FACET, PRINTED_CR_FACET, RATED_SETS_FACET};
 use leptos::prelude::*;
 use std::cell::OnceCell;
 use std::collections::HashMap;
@@ -243,7 +244,13 @@ fn page(
                     adds: routed_adds,
                     ..
                 } if routed == kind && routed_adds == adds && (unknown || source == raw_source) => {
-                    let mut facets = applied_facets(kind, &facets);
+                    let mut choices = applied_facets(kind, &facets);
+                    if kind == EntryKind::Creature {
+                        choices.extend(facets.into_iter().filter(|(k, _)| {
+                            habitat::FIELDS.contains(&k.as_str()) || adds && k == habitat::PARTY
+                        }));
+                    }
+                    let mut facets = choices;
                     if raw_source.is_some() {
                         facets.retain(|(field, _)| *field != categories::BOOK_MENU.field);
                     }
@@ -281,6 +288,9 @@ fn page(
         && !fields.contains(&field)
     {
         fields.push(field);
+    }
+    if kind == EntryKind::Creature {
+        fields.extend([HABITAT_FACET, RATED_SETS_FACET]);
     }
     if kind == EntryKind::Template {
         fields.push(PRINTED_CR_FACET);
@@ -355,7 +365,7 @@ fn page(
                 let names =
                     names.get_or_init(|| Names::new(all.iter().map(|stub| stub.title.as_str())));
                 // `air elemental` adds `Elemental, Air, Large` too.
-                if adds {
+                if kind == EntryKind::Creature {
                     names.matching_words(needle)
                 } else {
                     names.matching(needle)
@@ -449,7 +459,12 @@ fn page(
             },
         )
     };
-    let row = controls_row(&controls, filters, field);
+    let creatures = kind == EntryKind::Creature;
+    let row = if creatures {
+        crate::views::list_controls::creatures::bar(&controls, filters, field, adding)
+    } else {
+        controls_row(&controls, filters, field)
+    };
     let wide = super::util::at_least_64rem();
     let rail = strip.is_some();
     let strip = strip.map(|spec| {
@@ -461,7 +476,7 @@ fn page(
         };
         let controls = controls.clone();
         move || {
-            (kind == EntryKind::Creature || wide.get()).then(|| {
+            wide.get().then(|| {
                 let strip = field_strip(&controls, spec, ordered);
                 view! { <div class="list-side">{strip}{several(&controls, spec)}</div> }
             })
@@ -500,11 +515,22 @@ fn page(
     };
 
     // ---- the count line ----
-    let all_label = format!("Show all {}", kind.label().to_lowercase());
+    let all_label = if creatures {
+        "Reset filters".to_string()
+    } else {
+        format!("Show all {}", kind.label().to_lowercase())
+    };
     // The order is no filter, so it stays.
     let all_href = Signal::derive({
         let route_with = route_with.clone();
-        move || route_with(Vec::new(), String::new(), sort.get()).href()
+        move || {
+            route_with(
+                Vec::new(),
+                if creatures { name.get() } else { String::new() },
+                sort.get(),
+            )
+            .href()
+        }
     });
     let count_line = {
         let all_label = all_label.clone();
@@ -528,12 +554,12 @@ fn page(
             };
             // An empty result says `Show all` once, in the block below the line. The link leaves
             // with the filters it clears, so focus goes to the title.
-            let show_all = (narrowed && count > 0).then(|| {
+            let show_all = (if creatures { applied.with(|a| !a.is_empty()) } else {narrowed && count > 0}).then(|| {
                 view! {
                     " · "
                     <a class="count-action" href=all_href.get() aria-label=all_label.clone()
                         on:click=focus_heading_later>
-                        {if companions.get() { "All class options" } else { "Show all" }}
+                        {if creatures { "Reset filters" } else if companions.get() { "All class options" } else { "Show all" }}
                     </a>
                 }
             });
@@ -646,6 +672,17 @@ fn page(
             };
             let stubs: Vec<EntryStub> = rows.iter().map(|&i| all[i].clone()).collect();
             if stubs.is_empty() {
+                if let Some(scope) = stats
+                    && total > 0
+                {
+                    return crate::views::list_controls::creatures::empty(
+                        &controls,
+                        &applied,
+                        &name,
+                        book.as_deref(),
+                        scope,
+                    );
+                }
                 return empty_view(
                     kind,
                     total,
@@ -653,7 +690,6 @@ fn page(
                     &empty_line(kind, &applied, &name, book.as_deref()),
                     &all_label,
                     &all_href.get(),
-                    stats.and_then(|s| s.suggestion()),
                 );
             }
             // The order and the letter sections follow the titles that are left: a modifier title
@@ -704,7 +740,15 @@ fn page(
                 });
             }
             let tags = facets
-                .with(|loaded| Some(tags(kind, loaded.as_ref()?.as_ref().ok()?, &all, &stubs)))
+                .with(|loaded| {
+                    Some(tags(
+                        kind,
+                        loaded.as_ref()?.as_ref().ok()?,
+                        &all,
+                        &stubs,
+                        &applied,
+                    ))
+                })
                 .flatten()
                 .map(Shared::new);
             let adds = adding.zip(ratings).map(|(adding, mut ratings)| {
@@ -850,10 +894,10 @@ fn page(
             .map(|(id, title)| vec![Crumb::new(title, book_route(library, id))])
             .unwrap_or_default()
     };
-    let has_strip = move || rail && (kind == EntryKind::Creature || wide.get());
+    let has_strip = move || rail && wide.get();
     let is_narrowed = Memo::new(move |_| narrowed());
     view! {
-        <div class="wide list-page" class:encounter-list=adds>
+        <div class="wide list-page" class:encounter-list=adds class:creature-list=creatures>
             <Crumbs items=crumbs />
             <div class="list-head">
                 <h1 id=TITLE_ID tabindex="-1">{title}</h1>
@@ -867,7 +911,7 @@ fn page(
                 {strip}
                 <div class="list-main">
                     {row}
-                    <p class="muted list-count" class:sr-only=move || !is_narrowed.get() && (kind == EntryKind::Creature || wide.get())
+                    <p class="muted list-count" class:sr-only=move || !creatures && wide.get() && !is_narrowed.get()
                         role="status" aria-live="polite">{count_line}</p>
                     <p class="muted list-note" role="status">{left_out}</p>
                     {body}
@@ -943,6 +987,7 @@ fn tags(
     facets: &RowFacets,
     all: &[EntryStub],
     stubs: &[EntryStub],
+    applied: &Facets,
 ) -> Option<Vec<RowTag>> {
     if !tagged(kind) {
         return None;
@@ -966,6 +1011,19 @@ fn tags(
         }
     }
     if kind == EntryKind::Creature {
+        if habitat::active(applied) {
+            for value in facets.values(HABITAT_FACET) {
+                let text = habitat::evidence(&value.value, applied);
+                for &row in &value.rows {
+                    rows[row].environment.clone_from(&text);
+                }
+            }
+        }
+        for value in facets.values(RATED_SETS_FACET) {
+            for &row in &value.rows {
+                rows[row].rated_sets = value.value.parse().unwrap_or_default();
+            }
+        }
         for value in facets.values("size") {
             for &row in &value.rows {
                 rows[row].size = facet_label("size", &value.value);
@@ -1114,7 +1172,6 @@ fn empty_view(
     line: &str,
     all_label: &str,
     all_href: &str,
-    suggestion: Option<AnyView>,
 ) -> AnyView {
     if let Some(book) = book.filter(|_| total == 0) {
         return view! {
@@ -1129,7 +1186,6 @@ fn empty_view(
     }
     view! {
         <p>{line.to_string()}</p>
-        {suggestion}
         <p class="empty-actions">
             <a class="count-action" href=all_href.to_string() on:click=focus_heading_later>
                 {all_label.to_string()}

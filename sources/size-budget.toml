@@ -179,5 +179,7 @@ largest_file_bytes = 30970000
 # The combined build measures 5,387,512 bytes, up 57,671 from 5,329,841.
 # Named fields and draft filters, Search and book pickers, spell level jumps and keyboard
 # clearance for wrapped controls (#1230) add 50,252 bytes over the class cart build.
-# Measured 5,437,764 bytes. Keep about 4 KB of room.
-wasm_bytes = 5441800
+# Measured 5,437,764 bytes.
+# Terrain and climate filters (#1229), printed habitats, recovery counts and the party XP
+# limit add 33,984 bytes. Measured 5,471,748 bytes. Keep about 4 KB of room.
+wasm_bytes = 5475800

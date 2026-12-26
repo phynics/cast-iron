@@ -7,6 +7,8 @@
 //! `Show N`: a choice of three values is then one history entry, and the list does not move behind
 //! the sheet.
 
+pub(super) mod creatures;
+
 use crate::facets::{facet_label, sort_facet_pairs};
 use crate::fmt;
 use crate::list_filter::RowFacets;
@@ -529,6 +531,15 @@ struct Draft {
     sort: RwSignal<ListSort>,
 }
 
+impl Draft {
+    fn new() -> Self {
+        Self {
+            choices: RwSignal::new(Facets::new()),
+            sort: RwSignal::new(ListSort::Name),
+        }
+    }
+}
+
 /// A part of the sheet that belongs to one list alone, such as the rows of a spell list.
 pub(crate) type Extra = Shared<Box<dyn Fn() -> AnyView>>;
 
@@ -551,18 +562,13 @@ pub(crate) fn controls_row(controls: &Controls, filters: Filters, field: AnyView
     let wide = crate::views::util::at_least_64rem();
     // The dialog stays mounted when a resize replaces the phone controls with wide menus.
     // Its draft and the selected field must live as long as the list.
-    let draft = Draft {
-        choices: RwSignal::new(Facets::new()),
-        sort: RwSignal::new(ListSort::Name),
-    };
+    let draft = Draft::new();
     let tab = RwSignal::new(0);
     let rest = {
         let controls = controls.clone();
         move || {
             if wide.get() {
                 wide_filters(&controls, &filters)
-            } else if filters.strip == Some(categories::CREATURE_TYPE_MENU) {
-                phone_filters(&controls, &filters, draft)
             } else {
                 named_filters(&controls, &filters, draft, tab)
             }
@@ -810,118 +816,13 @@ impl Fields {
     }
 }
 
-fn phone_filters(controls: &Controls, filters: &Filters, draft: Draft) -> AnyView {
-    let sheets = filters.sheets;
-    let start = {
-        let (applied, sort) = (controls.applied, controls.sort);
-        move || {
-            draft.choices.set(applied.get_untracked());
-            draft.sort.set(sort.get_untracked());
-        }
-    };
-    let facets = controls.facets;
-    let waits = move || !facets.with(|loaded| matches!(loaded, Some(Ok(_))));
-    let gone = move || facets.with(|loaded| matches!(loaded, Some(Err(_))));
-    let cr = filters
-        .menus
-        .iter()
-        .find(|spec| spec.field == "cr")
-        .copied();
-    let rest: Vec<MenuSpec> = filters
-        .menus
-        .iter()
-        .filter(|spec| spec.field != "cr")
-        .copied()
-        .collect();
-    let applied = controls.applied;
-    let cr_button = cr.map(|spec| {
-        let text = {
-            Memo::new(move |_| {
-                let chosen = applied.with(|applied| chosen_in(applied, "cr"));
-                multi_trigger_text(&spec, &chosen)
-            })
-        };
-        let on = Memo::new(move |_| applied.with(|applied| !chosen_in(applied, "cr").is_empty()));
-        let shown = {
-            let controls = controls.fields();
-            move || !gone() && (waits() || controls.holds("cr"))
-        };
-        let controls = controls.clone();
-        let open = move |event: web_sys::MouseEvent| {
-            start();
-            let controls = controls.clone();
-            let sheet = Sheet::new(move || cr_sheet(&controls, draft, sheets));
-            sheets.open(sheet, pressed(&event));
-        };
-        let open = Shared::new(open);
-        move || {
-            let open = open.clone();
-            shown().then(|| {
-                view! {
-                    <button type="button" class="filter-btn" class:filter-btn-on=move || on.get()
-                        id=button_id(&spec) aria-haspopup="dialog" disabled=waits
-                        aria-label=move || text.get() on:click=move |event| (*open)(event)>
-                        <span class="filter-btn-text"><span>
-                            {move || if on.get() { text.get().replace(": ", " ") } else { "CR".into() }}
-                        </span></span>
-                        {icons::chevron_down("filter-btn-chevron")}
-                    </button>
-                }
-            })
-        }
-    });
-    let filter_button = {
-        let filters = filters.clone();
-        let fields: Vec<&'static str> = rest.iter().map(|spec| spec.field).collect();
-        // The field of the strip counts only for several values: one is in sight on the strip.
-        let strip = filters.strip.map(|spec| spec.field);
-        let sort = controls.sort;
-        let used = Memo::new(move |_| {
-            applied.with(|applied| {
-                let used = fields.iter().filter(|f| !chosen_in(applied, f).is_empty());
-                let several = strip.is_some_and(|field| chosen_in(applied, field).len() > 1);
-                used.count() + usize::from(several) + usize::from(sort.get() != ListSort::Name)
-            })
-        });
-        let controls = controls.clone();
-        let open = Shared::new(move |event: web_sys::MouseEvent| {
-            start();
-            let (controls, filters, rest) = (controls.clone(), filters.clone(), rest.clone());
-            let sheet = Sheet::new({
-                let parts = Shared::new((controls, filters, rest));
-                move || filter_sheet(&parts.0, &parts.1, &parts.2, draft)
-            });
-            sheets.open(sheet, pressed(&event));
-        });
-        view! {
-            <button type="button" class="filter-btn filter-open" aria-haspopup="dialog"
-                class:filter-btn-on=move || used.get() != 0 disabled=waits hidden=gone
-                aria-label=move || match used.get() {
-                    0 => "Filter".to_string(),
-                    n => format!("Filter, {n} in use"),
-                }
-                on:click=move |event| (*open)(event)>
-                <span class="filter-btn-text"><span>
-                    "Filter"{move || (used.get() > 0).then(|| format!(" {}", used.get()))}
-                </span></span>
-                {icons::filter()}
-            </button>
-        }
-    };
-    let has_sheet = !filters.menus.iter().all(|spec| spec.field == "cr")
-        || filters.strip.is_some()
-        || filters.order.is_some()
-        || filters.extra.is_some();
-    view! { <div class="filter-row">{cr_button}{has_sheet.then_some(filter_button)}</div> }
-        .into_fresh()
-}
-
 /// The last line of a sheet: `Clear` for the fields that it shows, and the button that applies the
 /// draft and says how many rows it leaves.
 fn foot(
     controls: &Controls,
     draft: Draft,
     sheets: Sheets,
+    reset_order: bool,
     fields: Vec<&'static str>,
 ) -> Vec<AnyView> {
     let clear = {
@@ -930,7 +831,7 @@ fn foot(
             draft
                 .choices
                 .update(|c| c.retain(|(field, _)| !fields.contains(&field.as_str())));
-            if fields.len() > 1 {
+            if reset_order {
                 draft.sort.set(ListSort::Name);
             }
         })
@@ -1000,16 +901,6 @@ fn cr_body(controls: &Controls, draft: Draft) -> AnyView {
     cr_grid(chosen, counts, set_field(draft, "cr"), controls.noun)
 }
 
-fn cr_sheet(controls: &Controls, draft: Draft, sheets: Sheets) -> AnyView {
-    let grid = cr_body(controls, draft);
-    sheets.frame(
-        "Challenge rating".into_any(),
-        ().into_any(),
-        vec![grid],
-        foot(controls, draft, sheets, vec!["cr"]),
-    )
-}
-
 fn set_field(draft: Draft, field: &'static str) -> Callback<Vec<String>> {
     Callback::new(move |next: Vec<String>| {
         draft
@@ -1051,7 +942,7 @@ fn filter_sheet(
         title.into_any(),
         ().into_any(),
         body,
-        foot(controls, draft, sheets, fields),
+        foot(controls, draft, sheets, true, fields),
     )
 }
 
