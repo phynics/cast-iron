@@ -472,7 +472,7 @@ mod tests {
     }
 
     fn revisions() -> EffectiveRevisions {
-        let relations = Relations::new(RelationIndex {
+        let relations = Rc::new(Relations::new(RelationIndex {
             counts: BTreeMap::new(),
             edges: vec![RelationEdge(
                 EntryId::parse(REVISION).unwrap(),
@@ -480,14 +480,14 @@ mod tests {
                 EntryId::parse(BASE).unwrap(),
                 None,
             )],
-        });
-        let ids = eligible();
+        }));
+        let ids = Rc::new(eligible());
         EffectiveRevisions::build(
-            &relations,
+            relations,
             |id| ids.contains(id.as_str()),
             |_| None,
             |_| None,
-            |id| ids.contains(id.as_str()),
+            Rc::clone(&ids),
         )
     }
 
