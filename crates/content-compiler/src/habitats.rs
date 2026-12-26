@@ -60,7 +60,7 @@ fn alternatives(text: &str) -> (Option<String>, bool) {
         return (Some(all), false);
     }
     if !text.contains('(')
-        && let Some((a, b)) = text.split_once(" or ")
+        && let Some((a, b)) = text.split_once(" or ").or_else(|| text.split_once(" and "))
     {
         let known = match (a, b) {
             ("any volcano" | "any volcanoes", _) => parse(b),
@@ -168,6 +168,10 @@ mod tests {
         assert_eq!(
             alternatives("cold forests or vacuum"),
             (Some("forest:cold".into()), true)
+        );
+        assert_eq!(
+            alternatives("cold deserts and glaciers"),
+            (Some("desert:cold".into()), true)
         );
         assert_eq!(
             alternatives("any desert or elemental plane"),
