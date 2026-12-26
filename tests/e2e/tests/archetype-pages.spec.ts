@@ -164,10 +164,29 @@ test("Any entry of four headings has the index, and one of three keeps its side 
   await expect(last).toHaveText(/^Archetypes \d+$/);
   await expect(last).toHaveAttribute("href", /\?s=archetypes$/);
   await expect(last).toHaveAttribute("aria-current", "true");
-  // A creature keeps its page.
-  const creature = corpus.catalog.entries.find((stub: any) => stub.kind === "creature")!;
-  await open(page, creature.id, creature.title);
-  await expect(panel(page)).toHaveCount(0);
+});
+
+test("A long creature has a page index alongside its rated stat sets", async ({ page }) => {
+  await installLibrary(page);
+  for (const width of [390, 1280]) {
+    await page.setViewportSize({ width, height: 844 });
+    await open(page, "ref/monster/giant-cockroach-exoskeleton", "Giant Cockroach Exoskeleton");
+    await expect(panel(page)).toHaveCount(0);
+    await open(page, "ref/monster/aether-elemental", "Aether Elemental");
+    await expect(page.locator(".article-contents")).toHaveCount(0);
+    await expect(page.locator(".stat-sets a")).toHaveCount(6);
+    await expect(page.locator(".stat-sets a").nth(2)).toContainText("CR 5");
+    if (width === 390) await button(page).click();
+    const row = panel(page).getByRole("link", { name: "Large Aether Elemental", exact: true });
+    await expect(row).toHaveAttribute("href", /[?]a=stat-large$/);
+    await row.click();
+    await expectAtTop(page, "h-stat-large");
+    await expect(page.locator("#h-stat-large")).toBeFocused();
+    if (width === 390) await expect(button(page)).toContainText("Large Aether Elemental");
+    else await expect(row).toHaveAttribute("aria-current", "true");
+    await expect(page.locator(".entry-refs details[open]")).toHaveCount(0);
+    expect(await overflow(page)).toBeLessThanOrEqual(0);
+  }
 });
 
 test("The card fits 320 px and large text", async ({ page }) => {

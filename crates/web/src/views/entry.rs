@@ -1242,9 +1242,8 @@ fn EntryView(
             (head, rendered_body, None)
         }
     };
-    // Every other kind but a creature has the index from four headings on, and an archetype its card
-    // (#1185). A creature keeps its contents list.
-    let has_own_head = is_class || matches!(kind, EntryKind::Race | EntryKind::Creature);
+    // Classes and races build their own index. Every other kind uses the visible headings.
+    let has_own_head = is_class || kind == EntryKind::Race;
     let page_head = match page_head {
         None if !has_own_head && !hide_body => {
             let list = class_sections
