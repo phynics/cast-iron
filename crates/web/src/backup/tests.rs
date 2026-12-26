@@ -269,7 +269,10 @@ fn a_backup_holds_every_encounter() {
 #[test]
 fn a_backup_holds_the_alternate_traits_of_every_race() {
     let mut saved = crate::picks::Picks::default();
-    saved.set("ref/race/elf", vec!["ref/racial-trait/elf/fleet-footed".into()]);
+    saved.set(
+        "ref/race/elf",
+        vec!["ref/racial-trait/elf/fleet-footed".into()],
+    );
     saved.set("ref/race/human", vec!["ref/racial-trait/human/gone".into()]);
     let old = device(&[], &[(store::KEY_RACIAL_TRAITS, to_json(&saved.text()))]);
     let empty = Device::default();
