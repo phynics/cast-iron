@@ -13851,6 +13851,7 @@ button.cast-cell:enabled {
 }
 
 .summon-limits summary {
+  min-block-size: var(--touch);
   padding-block: var(--space-2);
   cursor: pointer;
 }
