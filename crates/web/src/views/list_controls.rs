@@ -546,6 +546,7 @@ pub(crate) type Extra = Shared<Box<dyn Fn() -> AnyView>>;
 /// The filters of a list.
 #[derive(Clone)]
 pub(crate) struct Filters {
+    pub(super) edit: super::name_filter::NameEdit,
     /// The menus of the row. The ratings have a button of their own.
     pub menus: Vec<MenuSpec>,
     /// The field of the strip, which the sheet offers for several values.
@@ -733,6 +734,7 @@ impl Fields {
                     if editing {
                         return;
                     }
+                    fields.filters.edit.flush();
                     fields
                         .draft
                         .choices

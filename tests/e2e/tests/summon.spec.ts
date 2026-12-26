@@ -341,7 +341,10 @@ test("Back and Forward keep edits made since opening the printed entry", async (
   await page.goBack();
   await expect(name).toHaveValue("dog");
   await name.fill("do");
-  await page.evaluate(() => history.go(2));
+  await page.goForward();
+  await expect(stats(page)).toContainText("Str 13, Dex 13, Con 19");
+  await expect(stats(page)).toContainText("smite evil");
+  await page.goForward();
   await expect(page.getByTestId("entry-title")).toHaveText(printed.title);
   await page.goBack();
   await expect(sheet.getByRole("heading", { name: "Dog", exact: true })).toBeVisible();

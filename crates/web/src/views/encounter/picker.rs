@@ -224,11 +224,46 @@ fn sets_row(session: Session, stub: &EntryStub, note: String) -> AnyView {
         }
         let entry = id.get_value();
         let page = Route::entry(entry.clone()).href();
+        // Before 1.6 a creature with several sets at the same CR was saved
+        // without an anchor. Keep each such row editable without guessing
+        // which printed set the reader meant, including a custom CR.
+        let key = entry.clone();
+        let unspecified = memo(move || {
+            session.saved.with(|saved| {
+                saved
+                    .open()
+                    .creatures()
+                    .iter()
+                    .filter(|row| row.set.is_none() && row.entry.as_ref() == Some(&key))
+                    .map(|row| row.id)
+                    .collect::<Vec<_>>()
+            })
+        });
+        let legacy = live(move || {
+            unspecified
+                .get()
+                .into_iter()
+                .map(|row| {
+                    let label = session.of_creature(row, |c| {
+                        format!("No stat set chosen · {}", rating_text(c.cr))
+                    });
+                    step(
+                        label,
+                        session.of_creature(row, Creature::number),
+                        session.change_creature(row, Creature::set_number),
+                    )
+                    .count(1, MAX_NUMBER.into())
+                    .below(on(move |()| session.remove(row)))
+                    .view()
+                })
+                .collect_view()
+                .into_any()
+        });
         let sets = creature::with_sets(library.get_value(), entry, move |found| {
             let note = rating_text(found.cr);
             found_row(session, found, note, None)
         });
-        view! { {sets}{Row::link("Open the page", page).view()} }.into_any()
+        view! { {legacy}{sets}{Row::link("Open the page", page).view()} }.into_any()
     });
     let toggle = move |event: web_sys::Event| {
         let fold: web_sys::HtmlDetailsElement = event_target(&event);

@@ -388,6 +388,7 @@ fn editor(
             .into_any()
         };
         let toggle = move |event: web_sys::MouseEvent| {
+            filters.edit.flush();
             if !wide {
                 open(&controls, &filters, key, adding, draft, pressed(&event));
             } else if active.get_untracked() == key {
