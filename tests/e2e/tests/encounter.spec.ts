@@ -513,9 +513,14 @@ test("Cold forest wolves, party XP, Back and Reset filters work together offline
   await expect(button(page, "CR, party XP: Up to 3")).toBeVisible();
   await coldForest(page);
   await button(page, "Type: Any").click();
+  const typeQuery = sheet(page).getByRole("searchbox", { name: "Find a type" });
   for (const kind of ["Animal", "Magical Beast"]) {
+    await typeQuery.fill(kind.toLowerCase());
+    await expect(sheet(page).getByRole("checkbox")).toHaveCount(1);
     await sheet(page).getByRole("checkbox", { name: new RegExp(`^Type ${kind},`) }).check();
   }
+  await typeQuery.fill("");
+  await expect(sheet(page).getByRole("checkbox", { checked: true })).toHaveCount(2);
   await applyChoices(page);
   await expect(button(page, "Type: 2 types")).toBeVisible();
   await expect(found(page, "Wolf")).toContainText(wolf);
@@ -586,9 +591,17 @@ test("Printed alternatives, planes and missing environments stay distinct on des
   const tick = (name: string) => panel.getByRole("checkbox", { name: new RegExp(`^Terrain ${name},`) });
   const row = main.locator(".kind-row");
   await button(panel, "Warm").click();
+  const terrainQuery = panel.getByRole("searchbox", { name: "Find a terrain" });
+  await terrainQuery.fill("ground");
   await tick("Underground").check();
   await expect(row).toHaveCount(0);
+  await terrainQuery.fill("nowhere");
+  await expect(panel).toContainText('No terrains match "nowhere".');
+  await terrainQuery.fill("des");
+  await expect(tick("Underground")).toHaveCount(0);
   await tick("Desert").check();
+  await terrainQuery.fill("");
+  await expect(tick("Underground")).toBeChecked();
   await expect(row).toContainText(kyrana);
   await page.goBack();
   await expect(row).toHaveCount(0);
@@ -613,6 +626,26 @@ test("Printed alternatives, planes and missing environments stay distinct on des
   await expect(row).toHaveCount(0);
   await query.fill("Wolf");
   await expect(row.filter({ has: page.getByText("Wolf", { exact: true }) })).toContainText(environment("Wolf"));
+});
+
+test("Empty creature results let the reader lift just one More filter", async ({ page }) => {
+  const main = page.locator("main");
+  const yeti = main.locator(".kind-row").filter({ has: page.getByText("Yeti", { exact: true }) });
+  for (const [facet, action] of [
+    ["alignment:lawful%20good", "Any alignment"],
+    ["creature_subtype:fire", "Any subtype"],
+    ["book:bestiary-2", "Any book"],
+    ["creature_group:npc", "Monsters and NPCs"],
+  ]) {
+    await page.goto(`#/browse/kind/creature?facet=terrain:mountains&facet=${facet}&name=Yeti`);
+    const relax = main.getByRole("link", { name: new RegExp(`^${action}`) });
+    await expect(relax).toBeVisible();
+    await expect(yeti).toHaveCount(0);
+    await relax.click();
+    await expect(yeti).toHaveCount(1);
+    await expect(main.getByRole("searchbox", { name: "Find by name" })).toHaveValue("Yeti");
+    await expect(button(main, "Terrain: Mountains")).toBeVisible();
+  }
 });
 
 test("A broad forest print keeps individual stat sets and their XP", async ({ page }) => {
