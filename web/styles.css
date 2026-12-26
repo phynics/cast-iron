@@ -12878,8 +12878,16 @@ button.cast-cell:enabled {
     margin-top: var(--space-2);
   }
 
-  .list-main:has(.named-fields) :is(a, button, input, select, summary, .letter-group),
-  .results-region :is(a, button, input, summary) {
+  :root:not([data-short="bars"]) :is(
+    .list-page:not(.spell-list-page) .list-main:has(.named-fields),
+    .search-parts:has(.part-choice) .results-region,
+    .book-parts:has(.part-choice)
+  ) :is(a, button, input, select, summary, .letter-group) {
+    scroll-margin-top: calc(var(--fields-h, 0px) + var(--space-1));
+  }
+
+  /* The heading of a spell level takes the place of the fields while scrolling. */
+  :root:not([data-short="bars"]) .spell-list-page .list-main .spell-row :is(a, button) {
     scroll-margin-top: 5rem;
   }
 
@@ -12904,6 +12912,7 @@ button.cast-cell:enabled {
   }
 
   .spell-list-page .named-fields,
+  :is(.named-fields, .part-choice)[data-unpinned],
   :root[data-short="bars"] :is(.part-choice, .named-fields, .level-head) {
     position: static;
   }

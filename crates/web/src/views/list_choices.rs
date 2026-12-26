@@ -7,6 +7,48 @@ use crate::views::icons;
 use crate::views::list_controls::on_page_entry;
 use crate::views::tool::{Close, Opener, Sheet, Sheets, button, on, pressed};
 use leptos::prelude::*;
+use send_wrapper::SendWrapper;
+use wasm_bindgen::{JsCast, closure::Closure};
+
+/// A long selection or larger text can wrap the fields. Leave them in the flow if they
+/// would cover over a fifth of the view. Otherwise clear their actual height on Shift+Tab.
+pub(crate) fn measure_bar(node: impl Fn() -> Option<web_sys::HtmlElement> + 'static) {
+    super::util::effect(move || {
+        let Some(bar) = node() else { return };
+        let Ok(Some(page)) = bar.closest(".list-main, .book-parts, .search-parts") else {
+            return;
+        };
+        let Ok(Some(probe)) = document().query_selector(".view-probe") else {
+            return;
+        };
+        let watched = (bar.clone(), probe.clone());
+        let measure = move || {
+            let (bar, probe) = &watched;
+            let height = bar.offset_height();
+            let tall = height * 5 > probe.client_height();
+            if tall {
+                let _ = bar.set_attribute("data-unpinned", "");
+            } else {
+                let _ = bar.remove_attribute("data-unpinned");
+            }
+            let height = if tall { 0 } else { height };
+            if let Some(page) = page.dyn_ref::<web_sys::HtmlElement>() {
+                let _ = page
+                    .style()
+                    .set_property("--fields-h", &format!("{height}px"));
+            }
+        };
+        measure();
+        let changed = Closure::<dyn FnMut()>::new(measure);
+        let Ok(observer) = web_sys::ResizeObserver::new(changed.as_ref().unchecked_ref()) else {
+            return;
+        };
+        observer.observe(&bar);
+        observer.observe(&probe);
+        let held = SendWrapper::new((observer, changed));
+        on_cleanup(move || held.0.disconnect());
+    });
+}
 
 pub(crate) fn field(
     name: &'static str,
@@ -32,6 +74,7 @@ pub(crate) fn single(
     name: &'static str,
     title: &'static str,
     value: Signal<String>,
+    before_open: impl Fn() + Send + Sync + 'static,
     links: impl Fn() -> AnyView + Send + Sync + 'static,
 ) -> AnyView {
     let sheets = Sheets::new("part-choice", on(|()| {}));
@@ -59,9 +102,14 @@ pub(crate) fn single(
         let list = view! { <ul class="single-choices" on:click=choose>{links()}</ul> }.into_any();
         sheets.frame(title.into_any(), ().into_any(), vec![list], close(sheets))
     });
-    let open = on(move |opener| sheets.open(sheet.clone(), opener));
+    let open = on(move |opener| {
+        before_open();
+        sheets.open(sheet.clone(), opener);
+    });
+    let bar = NodeRef::<leptos::html::Nav>::new();
+    measure_bar(move || bar.get());
     view! {
-        <nav class="part-choice" id="part-choice" tabindex="-1" aria-label=title>
+        <nav class="part-choice" node_ref=bar id="part-choice" tabindex="-1" aria-label=title>
             {field(name, value, Signal::derive(|| false), None, open)}
         </nav>
         {sheets.dialog(|| false)}

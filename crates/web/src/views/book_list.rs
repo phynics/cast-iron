@@ -269,6 +269,7 @@ fn strip(book: &Book, parts: &[(Part, usize)], open: Memo<Part>, state: State) -
                 "Section",
                 "Parts of this book",
                 value,
+                || {},
                 links.clone(),
             );
         }

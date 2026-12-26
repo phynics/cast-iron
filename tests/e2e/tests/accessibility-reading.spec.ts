@@ -417,7 +417,7 @@ test("Keyboard users get a fixed star name, 3:1 control edges and an answer to t
     await page.goto("#/spells/Wizard/3");
     await expect(page.locator(".named-field").first()).toBeVisible();
     await expect(page.locator(".level-pick").first()).toBeVisible();
-    const controls: Record<string, string> = { "school field": ".named-field", "level picker": ".level-pick" };
+    const controls: Record<string, string> = { "school field": ".named-fields > .field-row", "level picker": ".level-pick" };
     for (const [name, selector] of Object.entries(controls)) {
       const { border, width } = await edge(selector);
       expect(width, `${name} has a border`).not.toBe("0px");

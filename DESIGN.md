@@ -315,7 +315,7 @@ From the top, at 390 px (`views/list_controls.rs`, #1182):
 2. A breadcrumb, only when a real parent page exists (see Breadcrumbs).
 3. The `h1` (the kind's plural label) with a `.page-link` beside it. From 64rem the total stands beside the title.
 4. Notices.
-5. The name field (`views/name_filter.rs`) and the named fields (see Filter menu). The name is route state (`?name=`) and typing replaces the history entry. The fields stay below the masthead as the rows scroll. A short view lets both bars scroll away.
+5. The name field (`views/name_filter.rs`) and the named fields (see Filter menu). The name is route state (`?name=`) and typing replaces the history entry. The fields stay below the masthead as the rows scroll. Keyboard focus clears the measured height of the fields. They scroll away when they cover more than a fifth of the view or when the short view releases both bars.
 6. The count line is a live region. It names the kind (`3,583 feats`) and shows what a filter leaves (`191 of 3,583 feats · Show all`). A wide screen hides an unfiltered count visually when the column shows the total. A name that leaves no row reads `No Combat feats match "xyz".` with `Show all feats`, which clears the name and filters.
 7. The heading of the group with its number, then the rows. Above 200 entries one group is open at a time. On a phone the heading of the open group opens a sheet with the letters. The heading of a closed group is one link to it, with a chevron at the right end.
 

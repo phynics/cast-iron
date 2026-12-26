@@ -1330,6 +1330,11 @@ pub fn Search() -> impl IntoView {
             write(next, false);
         }
     };
+    // Commit typing on the Search entry before a picker pushes its own history entry.
+    let flush_now = move || {
+        typing_gen.update_untracked(|g| *g += 1);
+        flush();
+    };
     let schedule = move || {
         route::forget_restore();
         let id = typing_gen.get_untracked() + 1;
@@ -1805,7 +1810,7 @@ pub fn Search() -> impl IntoView {
                     None => label,
                 }
             });
-            return super::list_choices::single("Kind", "Kinds", value, links);
+            return super::list_choices::single("Kind", "Kinds", value, flush_now, links);
         }
         let items = links();
         let track = Signal::derive(move || {
@@ -2270,13 +2275,9 @@ pub fn Search() -> impl IntoView {
     };
     field.wire(Wired {
         typed: Callback::new(move |()| schedule()),
-        flush: Callback::new(move |()| {
-            typing_gen.update_untracked(|g| *g += 1);
-            flush();
-        }),
+        flush: Callback::new(move |()| flush_now()),
         submit: Callback::new(move |()| {
-            typing_gen.update_untracked(|g| *g += 1);
-            flush();
+            flush_now();
             remember.run(());
             if pointer_is_fine() {
                 // Enter ends the typing: the next Tab stop after the count is the first result.

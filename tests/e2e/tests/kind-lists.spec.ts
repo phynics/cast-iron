@@ -182,6 +182,86 @@ test("Named fields keep a draft across tabs, count a union once and apply one st
   await expect(field).toBeFocused();
 });
 
+test("A draft survives a resize to the wide column and applies once", async ({ page }) => {
+  await page.setViewportSize(PHONE);
+  await installLibrary(page);
+  await page.goto("#/browse/kind/feat");
+  await page.getByRole("button", { name: "Type Any" }).click();
+  const combat = sheet(page).getByRole("checkbox", { name: /^Type Combat, / });
+  await combat.check();
+  await page.setViewportSize(WIDE);
+  await expect(listStrip(page)).toBeVisible();
+  await expect(combat).toBeChecked();
+  await sheet(page).getByRole("button", { name: "Book Any" }).click();
+  await sheet(page).getByRole("button", { name: "Type Combat" }).click();
+  await expect(combat).toBeChecked();
+  expect(hashOf(page)).toBe("#/browse/kind/feat");
+  await sheet(page).getByRole("button", { name: /^Show [\d,]+ feats$/ }).click();
+  await expect(sheet(page)).toHaveCount(0);
+  await expectOnStrip(page, "Combat");
+  await expect(page).toHaveURL(/facet=feat_type:Combat$/);
+  await page.goBack();
+  await expectOnStrip(page, "All");
+});
+
+test("Opening Kind before the typing delay keeps the new query after dismissal", async ({ page }) => {
+  await page.setViewportSize(PHONE);
+  await installLibrary(page);
+  await page.goto("#/search");
+  const kind = main(page).locator(".part-choice button");
+  // Type and open in the same turn so the 250 ms timer cannot win on a busy runner.
+  await kind.evaluate((button: HTMLButtonElement) => {
+    const input = document.querySelector<HTMLInputElement>("#search-input")!;
+    input.value = "f";
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+    button.click();
+  });
+  await expect(sheet(page)).toBeVisible();
+  await waitResults(page, "f");
+  await sheet(page).getByRole("button", { name: "Close" }).click();
+  await expect(sheet(page)).toHaveCount(0);
+  await expect(kind).toBeFocused();
+  await expect(page).toHaveURL(/#\/search\?q=f$/);
+  await expect(page.locator("#search-input")).toHaveValue("f");
+  await waitResults(page, "f");
+});
+
+test("Wrapped fields clear keyboard focus and leave room to read at 200% text", async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 844 });
+  await installLibrary(page);
+  await page.goto("#/browse/kind/feat?facet=feat_type:Combat&facet=feat_type:Teamwork");
+  const bar = main(page).locator(".named-fields");
+  await expect(bar).toContainText("Combat or Teamwork");
+  const rows = main(page).locator(".entry-list a");
+  await expect.poll(async () => {
+    const height = (await bar.boundingBox())!.height;
+    const margin = await rows.first().evaluate(el => parseFloat(getComputedStyle(el).scrollMarginTop));
+    return height > 80 && margin >= height - 1;
+  }).toBe(true);
+  await rows.nth(14).focus();
+  for (let step = 0; step < 10; step++) {
+    await page.keyboard.press("Shift+Tab");
+    const bottom = (await bar.boundingBox())!;
+    expect(await page.evaluate(() => document.activeElement!.getBoundingClientRect().top))
+      .toBeGreaterThanOrEqual(bottom.y + bottom.height - 1);
+  }
+  await page.setViewportSize({ width: 320, height: 640 });
+  await page.evaluate(() => { document.documentElement.style.fontSize = "200%"; });
+  for (const kind of ["feat", "spell"]) {
+    if (kind === "spell") await page.goto("#/browse/kind/spell");
+    await expect(bar).toContainText(kind === "spell" ? "School" : "Combat or Teamwork");
+    await expect.poll(() => page.evaluate(() => {
+      scrollTo(0, 3000);
+      const covered = ["header.app-header", ".named-fields", "header.app-header nav"].map(selector => {
+        const box = document.querySelector(selector)!.getBoundingClientRect();
+        return Math.max(0, Math.min(box.bottom, innerHeight) - Math.max(box.top, 0));
+      });
+      return 1 - covered.reduce((sum, height) => sum + height, 0) / innerHeight;
+    })).toBeGreaterThanOrEqual(0.6);
+    await expect(bar).not.toBeInViewport();
+  }
+});
+
 test("Phone pickers switch Search kinds and book sections immediately and keep their addresses", async ({ page }) => {
   await page.setViewportSize(PHONE);
   await installLibrary(page);

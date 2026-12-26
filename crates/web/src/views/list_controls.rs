@@ -523,15 +523,22 @@ pub(crate) struct Filters {
 /// The row under the strip. The name field stays the same element when the screen gets wider.
 pub(crate) fn controls_row(controls: &Controls, filters: Filters, field: AnyView) -> AnyView {
     let wide = crate::views::util::at_least_64rem();
+    // The dialog stays mounted when a resize replaces the phone controls with wide menus.
+    // Its draft and the selected field must live as long as the list.
+    let draft = Draft {
+        choices: RwSignal::new(Facets::new()),
+        sort: RwSignal::new(ListSort::Name),
+    };
+    let tab = RwSignal::new(0);
     let rest = {
         let controls = controls.clone();
         move || {
             if wide.get() {
                 wide_filters(&controls, &filters)
             } else if filters.strip == Some(categories::CREATURE_TYPE_MENU) {
-                phone_filters(&controls, &filters)
+                phone_filters(&controls, &filters, draft)
             } else {
-                named_filters(&controls, &filters)
+                named_filters(&controls, &filters, draft, tab)
             }
         }
     };
@@ -589,7 +596,12 @@ struct Fields {
     tab: RwSignal<usize>,
 }
 
-fn named_filters(controls: &Controls, filters: &Filters) -> AnyView {
+fn named_filters(
+    controls: &Controls,
+    filters: &Filters,
+    draft: Draft,
+    tab: RwSignal<usize>,
+) -> AnyView {
     let facets = controls.facets;
     let (controls, filters) = (controls.clone(), filters.clone());
     let fields = move || {
@@ -627,16 +639,15 @@ fn named_filters(controls: &Controls, filters: &Filters) -> AnyView {
             controls: controls.clone(),
             filters,
             direct,
-            draft: Draft {
-                choices: RwSignal::new(Facets::new()),
-                sort: RwSignal::new(ListSort::Name),
-            },
-            tab: RwSignal::new(0),
+            draft,
+            tab,
         });
         Fields::buttons(&fields, false)
     };
+    let bar = NodeRef::<leptos::html::Div>::new();
+    list_choices::measure_bar(move || bar.get().map(Into::into));
     view! {
-        <div class="named-fields" aria-busy=move || facets.with(Option::is_none).to_string()>
+        <div class="named-fields" node_ref=bar aria-busy=move || facets.with(Option::is_none).to_string()>
             {fields}
         </div>
     }
@@ -770,11 +781,7 @@ impl Fields {
     }
 }
 
-fn phone_filters(controls: &Controls, filters: &Filters) -> AnyView {
-    let draft = Draft {
-        choices: RwSignal::new(Facets::new()),
-        sort: RwSignal::new(ListSort::Name),
-    };
+fn phone_filters(controls: &Controls, filters: &Filters, draft: Draft) -> AnyView {
     let sheets = filters.sheets;
     let start = {
         let (applied, sort) = (controls.applied, controls.sort);

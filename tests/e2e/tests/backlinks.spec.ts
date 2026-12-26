@@ -149,7 +149,7 @@ installedTest("Refers to opens a long kind as a search, and Back returns to the 
   const left = await offset();
   await row.click();
   await expect(limit(page)).toHaveText("Mentioned in Domains");
-  await expect(current(page)).toHaveText("Deities");
+  await expect(searchStrip(page).getByRole("button")).toHaveAccessibleName(`Kind Deities ${count.toLocaleString("en-US")}`);
   await expect.poll(() => results(page)).toBe(count);
   await page.goBack();
   await expect(panel).toHaveJSProperty("open", true);
