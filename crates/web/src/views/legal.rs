@@ -7,9 +7,12 @@
 
 use crate::fmt;
 use crate::library::use_library;
-use crate::route::Route;
+use crate::page_index::Row;
+use crate::route::{Route, Stop};
 use crate::views::fresh::IntoFresh as _;
 use crate::views::icons;
+use crate::views::page_index::PageIndex;
+use crate::views::settings::way_back;
 use crate::views::util::{Shared, local_resource};
 use cast_iron_schema::{
     CRATE_LICENSES_FILE, CoverageReport, EntryId, Exclusion, LegalNotices, PublicationLicense,
@@ -28,11 +31,9 @@ pub fn Legal() -> impl IntoView {
     });
     let coverage = local_resource(async move { library.coverage().await });
     view! {
+        <div class="wide legal-page">
+        {way_back(Route::Settings, "Settings")}
         <h1>"Legal and attribution"</h1>
-        <p>
-            <a href="https://github.com/phynics/cast-iron/issues">"Contact the maintainer"</a>
-            " through GitHub Issues for questions, corrections, or licensing concerns."
-        </p>
         {move || legal.with(|state| match state {
             None => view! { <p class="status" role="status">"Loading…"</p> }.into_fresh(),
             Some(Err(error)) => view! {
@@ -79,6 +80,11 @@ pub fn Legal() -> impl IntoView {
             // Both files have settled, so the disclosure is built once and keeps its state.
             datasets.zip(report).and_then(|(datasets, report)| maintainer_details(datasets, report))
         }}
+        <p>
+            "Questions, corrections and licensing concerns: "
+            <a href="https://github.com/phynics/cast-iron/issues">"GitHub Issues"</a>"."
+        </p>
+        </div>
     }
 }
 
@@ -98,47 +104,12 @@ fn CrateLicenses() -> impl IntoView {
     }
 }
 
-/// The `h2` anchors of the page, in page order, for the `On this page` list.
-fn contents_links(links: Vec<(&'static str, &'static str)>) -> impl IntoView {
-    let items = links
-        .into_iter()
-        .map(|(id, label)| {
-            view! {
-                <li>
-                    <a class="jump" href=Route::Legal.href() on:click=move |event: leptos::ev::MouseEvent| {
-                        if event.button() == 0 && !event.ctrl_key() && !event.meta_key() && !event.shift_key() && !event.alt_key() {
-                            event.prevent_default();
-                            jump_to_heading(id);
-                        }
-                    }>{label}</a>
-                </li>
-            }
-        })
-        .collect_view();
-    view! {
-        <nav aria-label="On this page">
-            <h2 class="sub-head">"On this page"</h2>
-            <ul class="jump-list">{items}</ul>
-        </nav>
-    }
-}
-
-/// Scrolls to a heading of this page and puts focus on it, so that the next Tab enters its section
-/// and a screen reader reads it. The hash holds the route, so the link cannot be a plain anchor.
-fn jump_to_heading(id: &str) {
-    use wasm_bindgen::JsCast;
-    let Some(target) = web_sys::window()
-        .and_then(|w| w.document())
-        .and_then(|d| d.get_element_by_id(id))
-    else {
-        return;
-    };
-    target.scroll_into_view();
-    if let Ok(target) = target.dyn_into::<web_sys::HtmlElement>() {
-        let options = web_sys::FocusOptions::new();
-        options.set_prevent_scroll(true);
-        let _ = target.focus_with_options(&options);
-    }
+/// Text with addresses, which may break after a slash and nowhere in a word.
+fn breakable(text: &str) -> AnyView {
+    text.split_inclusive('/')
+        .map(|part| view! { {part.to_string()}<wbr /> })
+        .collect_view()
+        .into_any()
 }
 
 fn legal_view(legal: &Rc<LegalNotices>) -> impl IntoView + use<> {
@@ -149,7 +120,7 @@ fn legal_view(legal: &Rc<LegalNotices>) -> impl IntoView + use<> {
             view! {
                 <details class="legal-license">
                     <summary>{icons::chevron_right("disclosure-chevron")}{license.title.clone()}</summary>
-                    <pre class="legal-text">{license.text.clone()}</pre>
+                    <pre class="legal-text">{breakable(&license.text)}</pre>
                 </details>
             }
         })
@@ -217,7 +188,7 @@ fn legal_view(legal: &Rc<LegalNotices>) -> impl IntoView + use<> {
             view! {
                 <li>
                     <strong>{dataset.id.clone()}</strong>
-                    {format!(" ({}). {}", dataset.repository, dataset.note)}
+                    " ("{breakable(&dataset.repository)}"). "{breakable(&dataset.note)}
                 </li>
             }
         })
@@ -238,16 +209,20 @@ fn legal_view(legal: &Rc<LegalNotices>) -> impl IntoView + use<> {
     links.push(("dataset", "Dataset"));
     links.push(("software", "App libraries"));
     links.push(("coverage", "Coverage"));
+    let index = links
+        .into_iter()
+        .map(|(id, name)| Row::part(Some(Stop::Anchor(id.to_string())), name, None))
+        .collect::<Vec<_>>();
     view! {
-        {contents_links(links)}
+        <PageIndex id=None book=None rows=index out=None />
         <section aria-labelledby="community-use">
             <h2 id="community-use" tabindex="-1">"Community Use notice"</h2>
-            <pre class="legal-text">{legal.community_use_notice.clone()}</pre>
+            <pre class="legal-text">{breakable(&legal.community_use_notice)}</pre>
         </section>
         {community_use_sources_section}
         <section aria-labelledby="product-identity">
             <h2 id="product-identity" tabindex="-1">"Product Identity declaration"</h2>
-            <pre class="legal-text">{legal.product_identity.clone()}</pre>
+            <pre class="legal-text">{breakable(&legal.product_identity)}</pre>
         </section>
         <section aria-labelledby="licenses">
             <h2 id="licenses" tabindex="-1">"Open Game License"</h2>
@@ -532,13 +507,15 @@ fn reasons_table(caption: &'static str, rows: Vec<ReasonSummary>) -> AnyView {
         })
         .collect_view();
     view! {
-        <table class="data-table">
-            <caption>{caption}</caption>
-            <thead>
-                <tr><th scope="col">"Reason"</th><th scope="col" class="num">"Paths"</th><th scope="col" class="num">"Records"</th></tr>
-            </thead>
-            <tbody>{rows}</tbody>
-        </table>
+        <div class="table-wrap" role="region" tabindex="0" aria-label=caption>
+            <table class="data-table">
+                <caption>{caption}</caption>
+                <thead>
+                    <tr><th scope="col">"Reason"</th><th scope="col" class="num">"Paths"</th><th scope="col" class="num">"Records"</th></tr>
+                </thead>
+                <tbody>{rows}</tbody>
+            </table>
+        </div>
     }
     .into_fresh()
 }

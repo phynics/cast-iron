@@ -1,4 +1,4 @@
-//! The index of a long entry page (#1083): every part and every feature, each a link to its place.
+//! The index of a long page (#1083): every part and every feature, each a link to its place.
 //!
 //! On a phone it is the panel of a bar that sticks under the masthead. The bar names the part and
 //! the feature on screen, and a tap opens the index. From 64rem the index is a column beside the
@@ -215,7 +215,8 @@ fn reveal_current(list: &web_sys::HtmlElement) {
 /// the current row and closes on a choice, Escape, a tap beside it or when the focus leaves it.
 #[component]
 pub fn PageIndex(
-    id: EntryId,
+    /// The entry of the page. `None` is the legal page, whose places have no address.
+    id: Option<EntryId>,
     book: Option<String>,
     rows: Vec<Row>,
     out: Option<OutLink>,
@@ -327,18 +328,21 @@ pub fn PageIndex(
             // the filters of the archetypes or the options.
             let target = {
                 let (id, book, stop) = (id.clone(), book.clone(), stop.clone());
-                move || Route::Entry {
-                    id: id.clone(),
-                    anchor: match &stop {
-                        Some(Stop::Anchor(anchor)) => Some(anchor.clone()),
-                        _ => None,
+                move || match &id {
+                    None => Route::Legal,
+                    Some(id) => Route::Entry {
+                        id: id.clone(),
+                        anchor: match &stop {
+                            Some(Stop::Anchor(anchor)) => Some(anchor.clone()),
+                            _ => None,
+                        },
+                        book: book.clone(),
+                        section: match stop {
+                            Some(Stop::Section(section)) => Some(section),
+                            _ => None,
+                        },
+                        arch: current.with(Route::arch),
                     },
-                    book: book.clone(),
-                    section: match stop {
-                        Some(Stop::Section(section)) => Some(section),
-                        _ => None,
-                    },
-                    arch: current.with(Route::arch),
                 }
             };
             let href = {
