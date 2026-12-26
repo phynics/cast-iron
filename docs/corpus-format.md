@@ -1830,6 +1830,14 @@ summary = { text = "CMB is added to maneuver rolls. CMD is the DC against them."
 `summary`. For the other lists `summary` is optional. It has the same shape and checks as a
 [spell summary line](#spell-summary-line).
 
+For a named ability in a stat block, put the `stat_term` row on one shared rule entry
+(`ref/ability/evasion`, for example). Cite the printed rule in `[[sources]]` and link the relevant
+class features from the body. Write the summary for what the versions have in common. A class
+that grants the ability keeps its own wording and level. The compiler matches the entry title
+on ability lines. A creature's own description or an explicit link takes precedence. Channel
+Positive Energy and Channel Negative Energy both use Channel Energy. The four value notes
+for AC, space, combat maneuvers and critical hits still match by statistic.
+
 The other values are read from the printed text, so nothing is typed twice:
 
 - A ritual prints `**School** <school> (…) […]; **Level** <1-9>` at the start of a paragraph. The

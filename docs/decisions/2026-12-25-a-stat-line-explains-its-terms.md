@@ -1,8 +1,8 @@
 ---
 title: "The label of a stat line opens a note with its terms"
 date: 2026-12-25
-status: current
-superseded_by: []
+status: partly-superseded
+superseded_by: ["2026-12-26-shared-ability-stat-terms"]
 issues: [1155]
 prs: []
 area: ui
