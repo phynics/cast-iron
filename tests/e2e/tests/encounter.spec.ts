@@ -1,5 +1,6 @@
 import type { Locator, Request } from "@playwright/test";
 import { installedTest as test, expect, type Page } from "./fixtures";
+import { withFailureTimeline } from "./failure-timeline";
 import { installLibrary, storedMeta, stripLink, waitControlled, writeMeta } from "./helpers";
 
 const encounter = "#/quick/encounter";
@@ -295,13 +296,15 @@ test("A party with mixed levels, small and large text, and a record that cannot 
   await added(page);
   await expect(names(page).filter({ hasText: /^Troll$/ })).toHaveCount(1);
   // The longest budgets there are: seven characters of level 20.
-  await page.getByRole("button", { name: /^Party/ }).click();
-  await button(sheet(page), "Another level").click();
-  await button(sheet(page), "Level 20").click();
-  await number(sheet(page), "Level 20").fill("7");
-  await number(sheet(page), "Level 6").fill("0");
-  await done(page);
-  await expect(goal(page, "Epic")).toHaveText("Epic 1,228,800");
+  await withFailureTimeline(page, "mixed-party", async () => {
+    await page.getByRole("button", { name: /^Party/ }).click();
+    await button(sheet(page), "Another level").click();
+    await button(sheet(page), "Level 20").click();
+    await number(sheet(page), "Level 20").fill("7");
+    await number(sheet(page), "Level 6").fill("0");
+    await done(page);
+    await expect(goal(page, "Epic")).toHaveText("Epic 1,228,800");
+  });
   await goal(page, "Epic").click();
   await expect(result(page).locator("span").last()).toHaveText(/ over Epic$/);
   await button(page, /^Saved encounters/).click();
