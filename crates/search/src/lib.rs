@@ -44,9 +44,18 @@ pub const ORDER_FACET: &str = "price_cp";
 /// A facet that only a row shows (#1171): the CR change of a template as printed.
 pub const PRINTED_CR_FACET: &str = "template_cr_printed";
 
+/// Printed environment and paired alternatives for the two creature lists.
+pub const HABITAT_FACET: &str = "creature_habitat";
+
+/// Number of separately addable stat sets, even when their ratings coincide.
+pub const RATED_SETS_FACET: &str = "rated_sets";
+
 /// Whether results are counted by `field`. No filter offers the values of the others.
 pub(crate) fn is_counted(field: &str) -> bool {
-    field != ORDER_FACET && field != PRINTED_CR_FACET
+    !matches!(
+        field,
+        ORDER_FACET | PRINTED_CR_FACET | HABITAT_FACET | RATED_SETS_FACET
+    )
 }
 
 /// The kind of a book-section document: a node of a book's contents tree. Its id is not an

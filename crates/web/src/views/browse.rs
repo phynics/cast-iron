@@ -127,6 +127,8 @@ pub struct RowTag {
     /// The size of a creature, which a phone shows in place of a type that all rows have.
     pub size: String,
     pub cr: String,
+    pub environment: String,
+    pub rated_sets: usize,
 }
 
 /// A row in columns: the name, what it is, and its book. The order in the markup is the one that a
@@ -162,6 +164,7 @@ fn tagged_row(
             {text("row-cr", &tag.cr)}
             {needs}
             {text("row-source", book.as_deref().unwrap_or_default())}
+            {text("row-environment", &tag.environment)}
             {evidence}
         </li>
     }
@@ -1222,11 +1225,11 @@ fn wait_for_filter(address: String, ticket: crate::focus_guard::FocusTicket, tri
             .filter_map(|n| found.item(n)?.dyn_into::<web_sys::HtmlElement>().ok())
             .find(|control| control.offset_width() > 0)
     };
-    if let Some(control) = drawn(".filter-btn:not([disabled]), .named-field") {
+    if let Some(control) = drawn(":is(.filter-btn, .creature-cell, .named-field):not([disabled])") {
         focus_element(&control);
         return;
     }
-    let pending = drawn(".filter-btn, .named-fields[aria-busy=true]").is_some();
+    let pending = drawn(".filter-btn, .creature-cell, .named-fields[aria-busy=true]").is_some();
     if pending && tries > 0 {
         request_animation_frame(move || wait_for_filter(address, ticket, tries - 1));
         return;
@@ -1420,8 +1423,10 @@ pub(crate) fn AzList(
             let evidence = |i: usize| matches.as_ref().map(|m| m.lines(&stubs[i].id));
             if let Some(adds) = &adds {
                 let rows = indices.iter();
-                let rows = rows
-                    .map(|&i| view! { <li>{adds.row(i, &stubs[i])}{evidence(i)}</li> }.into_any());
+                let rows = rows.map(|&i| {
+                    let row = adds.row(i, &stubs[i], tags.as_ref().map(|tags| &tags[i]));
+                    view! { <li>{row}{evidence(i)}</li> }.into_any()
+                });
                 return rows.collect();
             }
             // Every printing can match a different line. Keep its own name and book beside it.
@@ -1526,7 +1531,13 @@ pub(crate) fn AzList(
                 let group = variant_group_by_id
                     .get(&stub.id)
                     .and_then(|group_index| presentation_groups.get(*group_index));
-                if let Some(group) = group.filter(|g| g.variants.len() > 1) {
+                // Each printing must show its own Environment.
+                if let Some(group) = group.filter(|g| {
+                    g.variants.len() > 1
+                        && tags
+                            .as_ref()
+                            .is_none_or(|tags| tags[i].environment.is_empty())
+                }) {
                     for variant in &group.variants {
                         if let Some(index) = entry_index_by_id.get(&variant.id) {
                             consumed.insert(*index);
