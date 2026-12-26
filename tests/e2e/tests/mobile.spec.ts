@@ -1,7 +1,7 @@
 import type { Locator, Page } from "@playwright/test";
 import { test, installedTest, expect, loadCorpus } from "./fixtures";
 import { differingPixels } from "./png-diff";
-import { allSpellRows, bookTrees, firstEntry, hasBlock, headingAnchors, installLibrary, openBookGroups, openQuickSearch, quickField, quickGroup, searchIcon, seedHome, waitResults, bookStrip, chapterLinks } from "./helpers";
+import { allSpellRows, bookTrees, firstEntry, hasBlock, headingAnchors, installLibrary, openBookGroups, openQuickSearch, quickField, quickGroup, searchIcon, seedHome, waitResults, bookStrip, chapterLinks, expectOnStrip, listStrip, stripLink } from "./helpers";
 
 // Runs in the mobile-chromium project (390 px wide). Layout rules live in docs/decisions.md.
 // Every screen names a target the compiled corpus actually holds; the two libraries differ
@@ -107,7 +107,7 @@ installedTest("The mobile tab bar stays at the visible bottom as long pages scro
   }
 
   await scrollTo(0);
-  const field = page.getByRole("searchbox", { name: "Filter this list by name" });
+  const field = page.getByRole("searchbox", { name: "Find by name" });
   await field.tap();
   await expect(field).toBeFocused();
   await page.setViewportSize({ width: 390, height: 544 });
@@ -664,14 +664,15 @@ installedTest("Spell lists at 390 px: Wizard is one tap from the hub, and rows s
   expect(await overflow()).toBeLessThanOrEqual(0);
   await wizard.click();
   await expect(page.getByRole("heading", { level: 1, name: "Wizard spells" })).toBeVisible();
-  // The class page is a related-page link in the filter row, beside the school menu.
+  // The class page is a related-page link beside the title.
   const classPage = page.getByRole("link", { name: "Wizard class page" });
   await expect(classPage).toHaveClass(/page-link/);
   expect((await classPage.boundingBox())!.height).toBeGreaterThanOrEqual(44);
 
   // Level 5: rows with the school, the book, the summary and the save. Expectations come from the corpus.
   await page.goto("#/spells/Wizard/5");
-  const rows = page.locator(".spell-rows .spell-row:not(.mythic-row)");
+  const five = page.locator(".level-group:has(> #level-5)");
+  const rows = five.locator(".spell-row:not(.mythic-row)");
   await expect(rows.first()).toBeVisible();
   await expect(page.locator(".spell-list")).toHaveAttribute("data-density", "wide");
   await allSpellRows(page);
@@ -684,8 +685,7 @@ installedTest("Spell lists at 390 px: Wizard is one tap from the hub, and rows s
   }
   const cone = rows.filter({ has: page.getByRole("link", { name: "Cone of Cold", exact: true }) }).first();
   await expect(cone.locator(".spell-school")).toHaveText("Evocation");
-  // The usual casting time is left out, and the line above the rows says so (#1031).
-  await expect(page.locator(".spell-list .list-note")).toContainText("Casting time is 1 standard action unless shown.");
+  // The usual casting time is left out (#1031).
   await expect(cone.locator(".spell-cast")).toHaveCount(0);
   await expect(cone.locator(".spell-row-meta")).toContainText("1d6/level cold damage");
   // A screen reader hears the whole school name and the parts in the order of a wide row, whatever a
@@ -722,7 +722,7 @@ installedTest("Spell lists at 390 px: Wizard is one tap from the hub, and rows s
   const adventure = wizardFive.find((entry) =>
     ["Adventure Path", "Module"].includes(category.get(stubs.get(entry.id)!.source) ?? ""));
   expect(adventure, "an adventure-only Wizard 5 spell in the corpus").toBeTruthy();
-  const order = await page.locator(".spell-rows a.spell-name").evaluateAll((nodes) => nodes.map((n) => (n as HTMLAnchorElement).hash));
+  const order = await five.locator("a.spell-name").evaluateAll((nodes) => nodes.map((n) => (n as HTMLAnchorElement).hash));
   const at = (id: string) => order.indexOf(`#/entry/${id}`);
   expect(at("ref/spell/cone-of-cold")).toBeGreaterThanOrEqual(0);
   expect(at(adventure!.id)).toBeGreaterThanOrEqual(0);
@@ -730,30 +730,17 @@ installedTest("Spell lists at 390 px: Wizard is one tap from the hub, and rows s
   if (expectedAfterCone) expect(at(adventure!.id)).toBeGreaterThan(at("ref/spell/cone-of-cold"));
   else expect(at(adventure!.id)).toBeLessThan(at("ref/spell/cone-of-cold"));
 
-  // The school menu narrows the list in place; its panel opens in the page flow under the row.
-  const menu = page.getByRole("button", { name: "School: All schools", exact: true });
-  await menu.click();
-  const panel = page.locator(`#${await menu.getAttribute("aria-controls")}`);
-  await expect(panel).toBeVisible();
-  // The counts are this level's: together they add up to the rows on the page, and the chosen
-  // school's count is the number of rows left. Every row is a 44 px target.
-  const counts = (await panel.locator("input[type=checkbox] ~ .choice-count").allInnerTexts()).map(Number);
-  expect(counts.reduce((a, b) => a + b, 0)).toBe(total);
-  const rowHeights = await panel.locator(".choice-row").evaluateAll((els) => els.map((el) => el.getBoundingClientRect().height));
-  expect(rowHeights.filter((height) => height < 43.5)).toEqual([]);
-  const box390 = (await panel.boundingBox())!;
-  expect(box390.x).toBeGreaterThanOrEqual(0);
-  expect(box390.x + box390.width).toBeLessThanOrEqual(390);
-  const evocation = panel.getByRole("checkbox", { name: /^School Evocation, / });
-  const evocationCount = Number((await evocation.getAttribute("aria-label"))!.match(/(\d+) spells?$/)![1]);
-  await evocation.check();
-  await expect(page.getByRole("button", { name: "School: Evocation", exact: true })).toBeVisible();
-  await expect(rows.first()).toBeVisible();
-  const schools = await page.locator(".spell-school").allInnerTexts();
-  expect(schools.length).toBe(evocationCount);
-  expect(new Set(schools)).toEqual(new Set(["Evocation"]));
-  await page.getByRole("checkbox", { name: /^School Conjuration, / }).check();
-  await expect(page.getByRole("button", { name: "School: 2 chosen", exact: true })).toBeVisible();
+  // The schools stand in the sheet of the filters, which applies them to every level.
+  await page.getByRole("button", { name: "Filter", exact: true }).click();
+  const sheet = page.locator("dialog[open]");
+  for (const school of ["Evocation", "Conjuration"]) {
+    const chip = sheet.getByRole("group", { name: "School" }).getByRole("button", { name: school });
+    expect(Math.round((await chip.boundingBox())!.height)).toBeGreaterThanOrEqual(44);
+    await chip.click();
+  }
+  await sheet.getByRole("button", { name: /^Show [\d,]+ spells$/ }).click();
+  await expect(page.getByRole("button", { name: "Filter, 1 in use", exact: true })).toBeVisible();
+  await allSpellRows(page);
   expect(new Set(await page.locator(".spell-school").allInnerTexts())).toEqual(new Set(["Evocation", "Conjuration"]));
   expect(await overflow()).toBeLessThanOrEqual(0);
 });
@@ -770,22 +757,24 @@ installedTest("Spell list density at 390 px: Compact is two lines, toggles witho
   const lineHeight = await meta.evaluate((el) => parseFloat(getComputedStyle(el).lineHeight));
   expect((await meta.boundingBox())!.height).toBeGreaterThan(lineHeight * 1.5);
 
-  // The choice is one quiet text button at the end of the level bar's row (#595): no Filter pills
-  // and no radio group on the list, and the button is a 44 px target.
+  // The choice stands in the sheet of the filters, as two 44 px chips.
   await expect(page.locator(".density-toggle .chip")).toHaveCount(0);
   await expect(page.getByRole("radio", { name: /Compact|Expanded/ })).toHaveCount(0);
-  const toggle = page.locator(".level-nav").getByRole("button", { name: "Compact rows" });
-  await expect(toggle).toBeVisible();
-  await expect(toggle).toHaveClass(/text-btn/);
-  expect((await toggle.boundingBox())!.height).toBeGreaterThanOrEqual(44);
-  // The toggle also shows on an empty narrowed list, and the spell hub has none.
+  const sheet = page.locator("dialog[open]");
+  const compact = sheet.getByRole("group", { name: "Rows" }).getByRole("button", { name: "Compact" });
+  const openSheet = () => page.getByRole("button", { name: /^Filter/ }).click();
+  await openSheet();
+  await expect(compact).toHaveAttribute("aria-pressed", "false");
+  expect((await compact.boundingBox())!.height).toBeGreaterThanOrEqual(43.9);
+  await page.keyboard.press("Escape");
+  // It is there on an empty narrowed list too, and the spell hub has none.
   await page.goto(`#/spells/${encodeURIComponent(listClass)}/${listLevel}?name=${encodeURIComponent("no-such-spell")}`);
   await expect(page.locator(".empty")).toBeVisible();
   await expect(page.locator(".spell-row")).toHaveCount(0);
-  await expect(page.locator(".level-nav").getByRole("button", { name: "Compact rows" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Filter", exact: true })).toBeVisible();
   await page.goto("#/spells");
   await expect(page.getByRole("heading", { level: 1, name: "Spell lists" })).toBeVisible();
-  await expect(page.getByRole("button", { name: /^(Compact|Expanded) rows$/ })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: /^Filter/ })).toHaveCount(0);
   await page.goto(`#/spells/${encodeURIComponent(listClass)}/${listLevel}`);
   await expect(list).toBeVisible();
   // With Expanded rows, two rows fit in the first screen.
@@ -796,10 +785,12 @@ installedTest("Spell list density at 390 px: Compact is two lines, toggles witho
   await page.evaluate(() => ((window as any).__densityMarker = "kept"));
   const address = page.url();
 
-  await toggle.click();
+  await openSheet();
+  await compact.click();
   await expect(list).toHaveAttribute("data-density", "compact");
-  await expect(page.locator(".level-nav").getByRole("button", { name: "Expanded rows" })).toBeFocused();
-  await expect(page.getByRole("status").filter({ hasText: /^Compact rows$/ })).toHaveCount(1);
+  await expect(compact).toHaveAttribute("aria-pressed", "true");
+  await page.keyboard.press("Escape");
+  await expect(sheet).toHaveCount(0);
   expect(page.url()).toBe(address);
   expect((await meta.boundingBox())!.height).toBeLessThan(lineHeight * 1.5);
   expect(await page.evaluate(() => (window as any).__densityMarker)).toBe("kept");
@@ -872,7 +863,7 @@ installedTest("Quick search at 390 px: twelve recents take five rows and a Show 
   expect(overflow).toBeLessThanOrEqual(0);
 });
 
-installedTest("Feats list at 390 px: title, count, filters and a sticky 48 px letter bar, with rows after them", async ({ page }) => {
+installedTest("Feats list at 390 px: the strip of types sticks under the masthead, and nothing else does", async ({ page }) => {
   await installLibrary(page);
   await page.goto("#/browse/kind/feat");
   const main = page.locator("main");
@@ -880,25 +871,20 @@ installedTest("Feats list at 390 px: title, count, filters and a sticky 48 px le
   await expect(main.locator(".list-count")).toHaveText(/^[\d,]+ feats$/);
   await expect(main.locator("nav.crumbs")).toHaveCount(0);
   await expect(main.locator(".lede-line")).toHaveCount(0);
-  const nav = main.getByRole("navigation", { name: "Jump to letter" });
-  await expect(nav).toBeVisible();
-  expect(Math.round((await nav.boundingBox())!.height)).toBe(48);
-  // The bar sticks under the 60 px masthead once the page scrolls past it, and nothing else
-  // below the masthead sticks.
+  await expect(listStrip(page)).toBeVisible();
+  // The strip sits at 60 px, under the rule of the masthead.
   await page.evaluate(() => window.scrollTo(0, 1200));
   const header = (await page.locator("header.app-header").boundingBox())!;
-  // (The masthead is 60 px plus its 1 px rule; the bar sits at 60 px, under the rule.)
-  await expect.poll(async () => Math.abs((await nav.boundingBox())!.y - (header.y + header.height))).toBeLessThanOrEqual(1);
+  await expect.poll(async () => Math.abs((await listStrip(page).boundingBox())!.y - (header.y + header.height))).toBeLessThanOrEqual(1);
   const overflow = await page.evaluate(() => Math.max(document.documentElement.scrollWidth, document.body.scrollWidth) - window.innerWidth);
   expect(overflow).toBeLessThanOrEqual(0);
 });
 
-installedTest("Feats at 390 px: the first feat row is in the first viewport, and the type menu works beside an open panel", async ({ page }) => {
+installedTest("Feats at 390 px: the first feat row is in the first viewport, and the strip filters", async ({ page }) => {
   await installLibrary(page);
   await page.goto("#/browse/kind/feat");
   const main = page.locator("main");
-  const button = main.getByRole("button", { name: /^Type: / });
-  await expect(button).toBeEnabled();
+  await expect(stripLink(page, "Combat")).toBeVisible();
   const viewport = page.viewportSize()!;
   const tabBar = (await page.getByRole("navigation", { name: "Primary" }).boundingBox())!;
   const first = main.locator(".letter-group .entry-list a").first();
@@ -907,32 +893,17 @@ installedTest("Feats at 390 px: the first feat row is in the first viewport, and
   console.log(`first feat row y at 390 px: ${Math.round(y)}`);
   expect(y).toBeLessThan(tabBar.y - 44);
   expect(y).toBeLessThan(viewport.height / 2);
-  // The filter row is one row: the menu and the Feat chains link share a line, inside the width.
-  const link = main.locator(".filter-row").getByRole("link", { name: "Feat chains" });
-  const menu = (await button.boundingBox())!;
+  // The title and the Feat chains link share a line, inside the width.
+  const link = main.locator(".list-head").getByRole("link", { name: "Feat chains" });
+  const title = (await main.getByRole("heading", { level: 1 }).boundingBox())!;
   const chains = (await link.boundingBox())!;
-  expect(Math.abs(menu.y - chains.y)).toBeLessThan(8);
+  expect(chains.y).toBeLessThan(title.y + title.height);
   expect(chains.x + chains.width).toBeLessThanOrEqual(viewport.width);
-  expect(Math.round(menu.height)).toBeGreaterThanOrEqual(44);
-
-  // The open panel is in the page, at most half the viewport, and its rows are 44 px.
-  await button.click();
-  const panel = page.locator(`#${await button.getAttribute("aria-controls")}`);
-  await expect(panel).toBeVisible();
-  const box = (await panel.boundingBox())!;
-  expect(box.height).toBeLessThanOrEqual(viewport.height * 0.5 + 1);
-  expect(box.x).toBeGreaterThanOrEqual(0);
-  expect(box.x + box.width).toBeLessThanOrEqual(viewport.width);
-  const rows = await panel.locator(".choice-row").evaluateAll((els) => els.slice(0, 8).map((el) => el.getBoundingClientRect().height));
-  expect(rows.filter((height) => height < 43.5)).toEqual([]);
+  await stripLink(page, "Combat").click();
+  await expect.poll(() => new URL(page.url()).hash).toBe("#/browse/kind/feat?facet=feat_type:Combat");
+  await expectOnStrip(page, "Combat");
   const overflow = await page.evaluate(() => Math.max(document.documentElement.scrollWidth, document.body.scrollWidth) - window.innerWidth);
   expect(overflow).toBeLessThanOrEqual(0);
-  // Choosing a type filters behind the panel, which stays open for another (#919).
-  await panel.getByRole("searchbox").fill("comb");
-  await panel.getByText("Combat", { exact: true }).click();
-  await expect.poll(() => new URL(page.url()).hash).toBe("#/browse/kind/feat?facet=feat_type:Combat");
-  await expect(panel.getByRole("checkbox", { name: /^Type Combat, / })).toBeFocused();
-  await expect(main.getByRole("button", { name: "Type: Combat" })).toHaveAttribute("aria-expanded", "true");
 });
 
 installedTest("Scoped Quick search at 390 px: the scope pill is a 44 px target and fits, also for a long kind name", async ({ page }) => {
@@ -974,8 +945,7 @@ installedTest("Every other kind page at 390 px shows its first row in the first 
     await page.goto(`#/browse/kind/${kind}`);
     await expect(main.getByRole("heading", { level: 1, name: title })).toBeVisible();
     const menu = main.locator(".filter-btn").first();
-    if (kind !== "class") await expect(menu).toBeEnabled();
-    else await expect(menu).toHaveCount(0);
+    await expect(menu).toBeEnabled();
     const first = main.locator(".entry-list a").first();
     await expect(first).toBeVisible();
     const tabBar = (await page.getByRole("navigation", { name: "Primary" }).boundingBox())!;
@@ -985,51 +955,9 @@ installedTest("Every other kind page at 390 px shows its first row in the first 
     expect(y, `${kind} first row`).toBeLessThan(viewport.height / 2);
     const overflow = await page.evaluate(() => Math.max(document.documentElement.scrollWidth, document.body.scrollWidth) - window.innerWidth);
     expect(overflow, `${kind} overflow`).toBeLessThanOrEqual(0);
-    // A menu is one 44 px button; the pages beside it share its line.
-    if (kind !== "class") expect(Math.round((await menu.boundingBox())!.height)).toBeGreaterThanOrEqual(44);
+    expect(Math.round((await menu.boundingBox())!.height)).toBeGreaterThanOrEqual(44);
   }
   console.log(`first row y at 390 px: ${report.join(", ")}`);
-});
-
-installedTest("Items at 390 px: the category menu opens in the page, filters, and Back and Escape return", async ({ page }) => {
-  await installLibrary(page);
-  const viewport = page.viewportSize()!;
-  await page.goto("#/browse/kind/item");
-  const main = page.locator("main");
-  const button = main.getByRole("button", { name: /^Category: / });
-  await expect(button).toBeEnabled();
-  await button.click();
-  const panel = page.locator(`#${await button.getAttribute("aria-controls")}`);
-  await expect(panel).toBeVisible();
-  const box = (await panel.boundingBox())!;
-  expect(box.height).toBeLessThanOrEqual(viewport.height * 0.5 + 1);
-  expect(box.x).toBeGreaterThanOrEqual(0);
-  expect(box.x + box.width).toBeLessThanOrEqual(viewport.width);
-  const rows = await panel.locator(".choice-row").evaluateAll((els) => els.slice(0, 8).map((el) => el.getBoundingClientRect().height));
-  expect(rows.filter((height) => height < 43.5)).toEqual([]);
-  // Escape closes it and returns focus to the button.
-  await page.keyboard.press("Escape");
-  await expect(panel).toBeHidden();
-  await expect(button).toBeFocused();
-  expect(new URL(page.url()).hash).toBe("#/browse/kind/item");
-  // A choice filters, and Back undoes it.
-  await button.click();
-  await panel.getByRole("searchbox").fill("rods");
-  await panel.getByRole("checkbox", { name: /^Category Rods, / }).check();
-  await expect.poll(() => new URL(page.url()).hash).toBe("#/browse/kind/item?facet=item_category:Rods");
-  await expect(main.getByRole("button", { name: "Category: Rods" })).toBeVisible();
-  await page.keyboard.press("Escape");
-  await expect(panel).toBeHidden();
-  const first = main.locator(".entry-list a").first();
-  await expect(first).toBeVisible();
-  const tabBar = (await page.getByRole("navigation", { name: "Primary" }).boundingBox())!;
-  const y = (await first.boundingBox())!.y;
-  console.log(`first item row y at 390 px, filtered to Rods: ${Math.round(y)}`);
-  expect(y).toBeLessThan(tabBar.y - 44);
-  await page.goBack();
-  await expect(main.getByRole("button", { name: "Category: All categories" })).toBeVisible();
-  const overflow = await page.evaluate(() => Math.max(document.documentElement.scrollWidth, document.body.scrollWidth) - window.innerWidth);
-  expect(overflow).toBeLessThanOrEqual(0);
 });
 
 installedTest("Classes at 390 px: the group headings are one line and the last group is reachable by scrolling", async ({ page }) => {
@@ -1100,55 +1028,6 @@ installedTest("The kinds of a chapter stay rectangles at 390 px and become plain
     () => Math.max(document.documentElement.scrollWidth, document.body.scrollWidth) - window.innerWidth,
   );
   expect(overflow).toBeLessThanOrEqual(0);
-});
-
-installedTest("Creatures at 390 px: Type and CR, then More filters and Sort, and the first row in the first viewport", async ({ page }) => {
-  await installLibrary(page);
-  await page.goto("#/browse/kind/creature");
-  const main = page.locator("main");
-  await expect(main.getByRole("heading", { level: 1, name: "Creatures" })).toBeVisible();
-  const typeButton = main.getByRole("button", { name: /^Type: / });
-  const crButton = main.getByRole("button", { name: /^CR: / });
-  await expect(typeButton).toBeEnabled();
-  await expect(crButton).toBeEnabled();
-  const moreButton = main.getByRole("button", { name: "More filters", exact: true });
-  const sort = main.getByRole("combobox", { name: "Sort", exact: true });
-  // Two rows of two controls, each a full touch target inside the screen. The other menus wait
-  // behind `More filters`.
-  await expect(main.getByRole("button", { name: /^Size: / })).toBeHidden();
-  for (const button of [typeButton, crButton, moreButton, sort]) {
-    const box = (await button.boundingBox())!;
-    expect(Math.round(box.height)).toBeGreaterThanOrEqual(44);
-    expect(box.x).toBeGreaterThanOrEqual(0);
-    expect(box.x + box.width).toBeLessThanOrEqual(390);
-  }
-  expect(Math.abs((await typeButton.boundingBox())!.y - (await crButton.boundingBox())!.y)).toBeLessThan(8);
-  expect(Math.abs((await moreButton.boundingBox())!.y - (await sort.boundingBox())!.y)).toBeLessThan(8);
-
-  const first = main.locator(".letter-group .entry-list > li").first();
-  await expect(first).toBeVisible();
-  const viewport = page.viewportSize()!;
-  const tabBar = (await page.getByRole("navigation", { name: "Primary" }).boundingBox())!;
-  const y = (await first.boundingBox())!.y;
-  console.log(`first creature row y at 390 px: ${Math.round(y)}`);
-  expect(y).toBeLessThan(tabBar.y - 44);
-  expect(y).toBeLessThan(viewport.height / 2);
-  const overflow = await page.evaluate(() => Math.max(document.documentElement.scrollWidth, document.body.scrollWidth) - window.innerWidth);
-  expect(overflow).toBeLessThanOrEqual(0);
-
-  // The type panel opens in the page and its rows are 44 px targets.
-  await typeButton.click();
-  const panel = page.locator(`#${await typeButton.getAttribute("aria-controls")}`);
-  await expect(panel).toBeVisible();
-  const box = (await panel.boundingBox())!;
-  expect(box.height).toBeLessThanOrEqual(viewport.height * 0.5 + 1);
-  expect(box.x).toBeGreaterThanOrEqual(0);
-  expect(box.x + box.width).toBeLessThanOrEqual(viewport.width);
-  const rows = await panel.locator(".choice-row").evaluateAll((els) => els.slice(0, 8).map((el) => el.getBoundingClientRect().height));
-  expect(rows.filter((height) => height < 43.5)).toEqual([]);
-  await page.keyboard.press("Escape");
-  await expect(panel).toBeHidden();
-  await expect(typeButton).toBeFocused();
 });
 
 /** A table that fits may differ in a few fringe pixels; a table that scrolls differs by thousands. */
@@ -1356,20 +1235,9 @@ installedTest("Class progression at 1280 px: the spells table has the core table
   }
 });
 
-installedTest("Spell list at 390 px: the name field clears the filter row, and a long scope wraps in the Quick search pill", async ({ page }) => {
+installedTest("Spell list at 390 px: a long scope wraps in the Quick search pill", async ({ page }) => {
   await installLibrary(page);
   const viewport = page.viewportSize()!;
-  await page.goto("#/spells/Wizard/3");
-  // The measurement reads both boxes at once, so the list must be rendered first.
-  await expect(page.locator("main .filter-row")).toBeVisible();
-  await expect(page.locator("main .list-filter")).toBeVisible();
-  const gap = await page.evaluate(() => {
-    const row = document.querySelector("main .filter-row")!.getBoundingClientRect();
-    const field = document.querySelector("main .list-filter")!.getBoundingClientRect();
-    return field.top - row.bottom;
-  });
-  expect(gap).toBeGreaterThanOrEqual(11.5);
-
   // Four schools: the scope is long. The pill shows all of it, on two lines or more, and the
   // cross at the right is still one 44 px target with the text.
   await page.goto("#/spells/Wizard/3?school=evocation&school=conjuration&school=illusion&school=necromancy");

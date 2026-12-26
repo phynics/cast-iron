@@ -4,12 +4,14 @@ import { GENERATED, installedTest as test, expect, loadCorpus } from "./fixtures
 import {
   count,
   corpusEntry,
+  expectOnStrip,
   installLibrary,
   offNotice,
   openBookGroups,
   openQuickSearch,
   quickOptions,
   seedHome,
+  stripLink,
   visibleWithout,
   waitControlled,
   waitHomeIdle,
@@ -71,8 +73,7 @@ test("The Wizard page offers its class-option groups and opens the filtered list
     `#/browse/kind/class_option?facet=group:${discoveries.slug}`,
   );
   await expect(page.getByRole("heading", { level: 1, name: "Class options" })).toBeVisible();
-  const menu = page.getByRole("button", { name: `Group: ${discoveries.label}`, exact: true });
-  await expect(menu).toBeVisible();
+  await expectOnStrip(page, discoveries.label);
   await expect(page.locator(".list-count")).toContainText(
     `${count(discoveries.entries.length)} of ${count(allOptions.length)} class options`,
   );
@@ -82,7 +83,7 @@ test("The Wizard page offers its class-option groups and opens the filtered list
   await expect(firstRow.locator(".row-source")).toHaveText(/^(?!.* · )/);
 
   // 44 px targets, and the list never scrolls sideways at 390 px.
-  expect((await menu.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+  expect((await stripLink(page, discoveries.label).boundingBox())!.height).toBeGreaterThanOrEqual(44);
   expect(
     await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),
   ).toBe(true);
@@ -169,7 +170,10 @@ test("Letter navigation keeps a shared group's class scope", async ({ page }) =>
   await groupLink(page, shared.label).click();
   await expect(page.locator(".scope-pill")).toHaveText(classEntry.title);
 
-  const next = page.locator('.letter-btn:not([aria-current="true"])').first();
+  // A phone has the letters in a sheet, and a wide screen in a line.
+  const jump = page.locator(".group-jump");
+  if (await jump.isVisible()) await jump.click();
+  const next = page.locator('.letter-btn:not([aria-current="true"]):visible').first();
   await expect(next).toBeVisible();
   expect(await next.getAttribute("href")).toContain(
     `facet=class_scope:${encodeURIComponent(classId)}`,
@@ -179,35 +183,24 @@ test("Letter navigation keeps a shared group's class scope", async ({ page }) =>
   await expect(page.locator(".scope-pill")).toHaveText(classEntry.title);
 });
 
-test("The group menu filters the class-option list in place", async ({ page }) => {
+test("The strip of groups filters the class-option list in place", async ({ page }) => {
   await installLibrary(page);
   await page.goto(`#/browse/kind/class_option?facet=group:${discoveries.slug}`);
   const total = count(allOptions.length);
   await expect(page.locator(".list-count")).toContainText(
     `${count(discoveries.entries.length)} of ${total} class options`,
   );
-
-  const menu = page.getByRole("button", { name: `Group: ${discoveries.label}`, exact: true });
-  await menu.click();
-  const panel = page.locator(`#${await menu.getAttribute("aria-controls")}`);
-  await expect(panel).toBeVisible();
-  const find = panel.getByRole("searchbox", { name: "Find a group" });
-  await expect(find).toBeFocused();
-  await find.fill("Arcane schools");
-  const choice = panel.getByRole("link", { name: `Arcane schools, ${count(schools.entries.length)}` });
-  await expect(choice).toBeVisible();
-  await choice.click();
-
+  await expectOnStrip(page, discoveries.label);
+  await stripLink(page, schools.label).click();
   await expect.poll(() => new URL(page.url()).hash).toBe(
     `#/browse/kind/class_option?facet=group:${schools.slug}`,
   );
-  await expect(page.getByRole("button", { name: `Group: ${schools.label}`, exact: true })).toBeFocused();
+  await expectOnStrip(page, schools.label);
   await expect(page.locator(".list-count")).toContainText(
     `${count(schools.entries.length)} of ${total} class options`,
   );
-  // Rows in the whole list name their group before the book; the filter names it already.
-  await page.getByRole("button", { name: `Group: ${schools.label}`, exact: true }).click();
-  await page.locator(`#filter-panel-group`).getByRole("link", { name: "All groups" }).click();
+  // Rows in the whole list name their group before the book; the strip names it already.
+  await stripLink(page, "All").click();
   await expect(page.locator(".list-count")).toContainText(`${total} class options`);
   // A single row's line (a direct child of its item), not a fold's, which names the group alone.
   await expect(page.locator(".entry-list > li > .row-source").first()).toContainText(" · ");
@@ -249,10 +242,7 @@ test("Animal companion rules lead to comparable options and anchored stat sheets
   await browse.focus();
   await page.keyboard.press("Enter");
   await expect(page.getByRole("heading", { name: group.label, level: 1 })).toBeVisible();
-  const filterLabel = page.getByRole("button", { name: `Group: ${group.label}`, exact: true })
-    .locator(".filter-btn-text");
-  await expect(filterLabel).toBeVisible();
-  expect(await filterLabel.evaluate((label) => label.scrollWidth <= label.clientWidth)).toBe(true);
+  await expectOnStrip(page, group.label);
   await expect(page.getByRole("link", { name: "Companion rules", exact: true }))
     .toHaveAttribute("href", `#/entry/${overview.id}`);
   const row = page.locator(".entry-list > li").filter({

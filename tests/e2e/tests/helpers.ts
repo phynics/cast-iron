@@ -14,6 +14,22 @@ export async function allSpellRows(page: Page) {
   await expect.poll(missing).toBe(0);
 }
 
+/** The strip of a list of one kind or of a spell list: a row on a phone, a column from 64rem. */
+export const listStrip = (page: Page) => page.locator("main .list-strip");
+
+/** One link of the strip, by its label: `Combat`, `All`, `Level 3`. */
+export const stripLink = (page: Page, label: string) =>
+  listStrip(page).getByRole("link", { name: new RegExp(`^${label.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")} [\\d,]+ `) });
+
+/** Waits until exactly these values of the strip are current. No label: the value has no link. */
+export async function expectOnStrip(page: Page, ...labels: string[]) {
+  const current = () => listStrip(page).locator("a[aria-current] > span:first-child").allInnerTexts();
+  await expect.poll(async () => (await current()).map((text) => text.trim()).sort()).toEqual([...labels].sort());
+}
+
+/** The heading of a level on a spell list. */
+export const levelHead = (page: Page, level: number) => page.locator(`main #level-${level}`);
+
 /** The browse A to Z group of a title: an ASCII letter, else `#` for digits and symbols. */
 export function groupLetter(title: string): string {
   const first = [...title].find((char) => /[\p{L}\p{N}]/u.test(char))?.toUpperCase();
