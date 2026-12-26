@@ -700,6 +700,14 @@ Printed statistics read as in the books: run-in lines between two accent rules, 
 
 **Creatures and NPCs.** The top block holds CR and XP, what the creature is, senses with Perception, and aura. Its strip has armor class with touch and flat-footed, hit points with Hit Dice, initiative and the three saves: one row from 34 rem, two rows of three below. A note on the saves takes a whole row under them. Defense, Offense, Statistics and Ecology follow as lines under accent headings, outside the two accent rules. A hairline stands above each heading, but not above the first one after the lower accent rule, which divides already; a creature whose statistics the corpus keeps in one block gets the same section names as text (`.stat-section`), which are no headings and have no anchor. The ability scores are a strip of six, and a missing score is a dash. A spell list has one line for each level or use. Each stat set has its own strip; a creature without an armor class has none.
 
+**Notes on a line.** On a creature, a label is a button (`.term`) when its line has a term with a short text ([decision](docs/decisions/2026-12-25-a-stat-line-explains-its-terms.md)). A press opens one note with every such term of the line.
+
+- **What gets a note.** Universal monster rules, spells, feats, the creature's own abilities, and the values AC, space and reach, CMB and critical range. A name that no entry or more than one entry has gets no text. A line without a text keeps a plain label. Only creatures have notes.
+- **Mark.** A dotted underline in `--control-edge`, in `--accent` under a pointer and while the note is open. A solid underline stays the sign of a link, and the words of the line get no new links. Paper shows no mark.
+- **Note** (`.term-note`). The surface, border and shadow of the link preview, at most 30 rem wide and 480 px high, with its own scroll. A row has the name as a link to the entry, the book with its page, and one sentence. An ability of the creature says `Below` and leads down the page. A term without a sentence is its name alone.
+- **Behaviour.** A second press, a press elsewhere or Escape closes it. The focus stays on the label, and Tab goes into the note. It opens under the line, or above it when there is more room, and moves with the page. Nothing on the page moves.
+- **Press area.** It reaches past the word; in the strip it is the whole cell, under any link in it.
+
 #### Class summary card
 
 A class page opens with `section.class-card.stat-block`, directly under the metadata line: a stat block

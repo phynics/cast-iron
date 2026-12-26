@@ -5,6 +5,7 @@ use super::util::{kind_and_book, kind_name};
 use crate::library::{Library, Resolution};
 use crate::route::Route;
 use cast_iron_schema::headings::plain_text;
+use cast_iron_schema::stat_terms::first_sentence;
 use cast_iron_schema::{Block, EntryId, EntryKind, Inline, ParagraphStyle, RuleEntry};
 use leptos::prelude::*;
 use leptos::task::spawn_local;
@@ -13,10 +14,10 @@ use std::time::Duration;
 use wasm_bindgen::{JsCast, closure::Closure};
 use web_sys::{Element, Event, EventTarget, HtmlElement, KeyboardEvent, PointerEvent};
 
+const GAP: f64 = 8.0;
 const NOTE_ID: &str = "rule-link-preview";
 const HOVER_DELAY: Duration = Duration::from_millis(350);
 const LEAVE_DELAY: Duration = Duration::from_millis(180);
-const EXCERPT_LIMIT: usize = 200;
 
 struct Note {
     title: String,
@@ -93,46 +94,7 @@ fn opening_sentence(entry: &RuleEntry) -> Option<String> {
     {
         return None;
     }
-    let body = plain_text(content);
-    let mut sentence = String::new();
-    let mut length = 0;
-    for (index, word) in body.split_whitespace().enumerate() {
-        if index == 0 && matches!(word.to_ascii_lowercase().as_str(), "see" | "also" | "refer") {
-            return None;
-        }
-        length += word.chars().count() + usize::from(index > 0);
-        if length > EXCERPT_LIMIT {
-            return None;
-        }
-        if index > 0 {
-            sentence.push(' ');
-        }
-        sentence.push_str(word);
-        let end = word.trim_end_matches(['"', '”', '’']);
-        if end.ends_with("...") || end.ends_with('…') {
-            return None;
-        }
-        if end.ends_with(['.', '!', '?']) && !abbreviation(end) {
-            return (index >= 3).then_some(sentence);
-        }
-    }
-    None
-}
-
-fn abbreviation(word: &str) -> bool {
-    let Some(stem) = word.strip_suffix('.') else {
-        return false;
-    };
-    let stem = stem
-        .trim_start_matches(['(', '"', '“'])
-        .rsplit('-')
-        .next()
-        .unwrap_or(stem);
-    stem.len() == 1
-        || matches!(
-            stem,
-            "e.g" | "i.e" | "ft" | "in" | "lb" | "lbs" | "p" | "pp" | "vs" | "etc"
-        )
+    first_sentence(&plain_text(content))
 }
 
 #[derive(Default)]
@@ -419,19 +381,12 @@ fn rule_target(link: &Element, library: &Library) -> Option<EntryId> {
     (paragraph.trim() != link.text_content()?.trim()).then_some(id)
 }
 
-fn position(link: &Element, note: &HtmlElement) -> bool {
-    const GAP: f64 = 8.0;
-    // A wrapped link's bounding box includes unrelated prose. Bridging that box
-    // would intercept clicks on the intervening text or leave a gap on slow hover.
-    if link.get_client_rects().length() != 1 {
-        return false;
-    }
+/// The band of the view that no bar of the app covers, less a small gap at both ends.
+pub(super) fn visible_band() -> (f64, f64) {
     let document = leptos::prelude::document();
-    let Some(root) = document.document_element() else {
-        return false;
-    };
-    let viewport_width = f64::from(root.client_width());
-    let viewport_height = f64::from(root.client_height());
+    let viewport_height = document
+        .document_element()
+        .map_or(0.0, |root| f64::from(root.client_height()));
     let mut top = GAP;
     let mut bottom = viewport_height - GAP;
     if let Ok(Some(header)) = document.query_selector(".app-header") {
@@ -447,6 +402,21 @@ fn position(link: &Element, note: &HtmlElement) -> bool {
     if let Ok(Some(bar)) = document.query_selector(".page-index-bar") {
         top = top.max(bar.get_bounding_client_rect().bottom() + GAP);
     }
+    (top, bottom)
+}
+
+fn position(link: &Element, note: &HtmlElement) -> bool {
+    // A wrapped link's bounding box includes unrelated prose. Bridging that box
+    // would intercept clicks on the intervening text or leave a gap on slow hover.
+    if link.get_client_rects().length() != 1 {
+        return false;
+    }
+    let document = leptos::prelude::document();
+    let Some(root) = document.document_element() else {
+        return false;
+    };
+    let viewport_width = f64::from(root.client_width());
+    let (top, bottom) = visible_band();
     let link = link.get_bounding_client_rect();
     let note_rect = note.get_bounding_client_rect();
     let right = viewport_width - GAP;

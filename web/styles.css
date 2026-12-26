@@ -2935,6 +2935,139 @@ mark {
 
 }
 
+/* A label that explains its line (#1155). The underline is dotted, because the label is no link. A
+   browser without popovers shows the plain label. */
+.term {
+  display: inline;
+  position: relative;
+  min-width: 0;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 2px;
+  background: none;
+  color: inherit;
+  font: inherit;
+  letter-spacing: inherit;
+  text-align: inherit;
+  text-indent: 0;
+  text-decoration: underline dotted var(--control-edge) 2px;
+  text-underline-offset: 0.22em;
+  cursor: pointer;
+}
+
+.term:hover,
+.term:has(+ .term-note:popover-open) {
+  text-decoration-color: var(--accent);
+}
+
+/* The press area reaches past the word without moving the text. In the strip it is the whole cell;
+   a link in the cell stays above it. */
+.term::after {
+  content: "";
+  position: absolute;
+  inset: -0.35em -0.3em;
+}
+
+.stat-cell:has(.term) {
+  position: relative;
+}
+
+.stat-cell .term {
+  position: static;
+}
+
+.stat-cell .term::after {
+  inset: 0;
+}
+
+.stat-cell dd a {
+  position: relative;
+  z-index: 1;
+}
+
+.term-note {
+  position: absolute;
+  inset: auto;
+  box-sizing: border-box;
+  width: min(30rem, calc(100% - 16px));
+  margin: 0;
+  padding: 0 var(--space-4);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  border: var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+  color: var(--ink);
+  box-shadow: 0 var(--space-1) var(--space-3) var(--shadow-edge);
+  font: 400 0.9375rem/1.4 var(--font-text);
+  text-align: left;
+  text-indent: 0;
+}
+
+/* It takes its place before it shows. */
+.term-note:not([data-placed]) {
+  visibility: hidden;
+}
+
+.term-note ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.term-note li {
+  position: relative;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  column-gap: var(--space-3);
+  min-height: var(--touch);
+  margin: 0;
+  padding: 0.55rem 0;
+}
+
+.term-note li + li {
+  border-top: 1px solid var(--line);
+}
+
+.term-note a {
+  font-size: var(--step-0);
+  font-weight: 600;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 0.2em;
+}
+
+/* The whole row leads to the entry. */
+.term-note a::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+}
+
+.term-note small {
+  color: var(--ink-muted);
+  font-size: 0.8125rem;
+}
+
+.term-note p {
+  flex: 1 0 100%;
+  margin: 0;
+}
+
+@supports not selector(:popover-open) {
+  .term {
+    pointer-events: none;
+    text-decoration: none;
+  }
+
+  .term-note {
+    display: none;
+  }
+}
+
 /* The printed sections of a creature, whether the corpus gives them a heading or keeps them in one
    block. A block that holds its sections leaves the headings after it alone: they name abilities.
    Orange belongs to rules, section headings and links. */
@@ -4205,6 +4338,7 @@ mark {
   .entry-title-row .bookmark-control,
   .entry-use,
   .link-preview,
+  .term-note,
   .letter-nav,
   .page-index,
   .view-probe {
@@ -4218,6 +4352,10 @@ mark {
 
   .head-again {
     display: none;
+  }
+
+  .term {
+    text-decoration: none;
   }
 }
 

@@ -534,7 +534,10 @@ fn Reader(library: Library) -> impl IntoView {
         // `?a=` address. The page scrolls, and focus moves to the heading of the place, not to
         // <main>.
         let section_jump = previous.as_ref().is_some_and(|p| {
-            p.is_section_jump(&route) || p.anchor_jump(&route).is_some_and(views::page_index::shows)
+            p.is_section_jump(&route)
+                || p.anchor_jump(&route).is_some_and(|anchor| {
+                    views::stat_note::takes_jump() || views::page_index::shows(anchor)
+                })
         });
         // Another part or order of the book that is on screen is a new entry of the history. The
         // page goes back to the start of the list when the reader is past it, and focus stays on

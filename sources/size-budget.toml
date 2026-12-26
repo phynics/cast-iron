@@ -140,4 +140,6 @@ largest_file_bytes = 30970000
 # their file, the mythic rows of the spell lists, the Slot menu, and the template list that now filters in
 # place. Added 60,055 bytes to the 4,724,700 with the Encounter tool above; the two together measured
 # 4,784,755 bytes.
-wasm_bytes = 4790000
+# The note on the lines of a creature's stat block (#1155): the match of a line to its terms, the reader of
+# their texts, and the note with its place. Added 34,810 bytes; measured 4,819,565 bytes.
+wasm_bytes = 4825000
