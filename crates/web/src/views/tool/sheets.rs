@@ -150,7 +150,8 @@ impl Sheets {
         }
         self.after.run(());
         request_animation_frame(move || {
-            if !opener.is_some_and(|opener| opener.focus()) {
+            // The reader can already be typing in the sheet that just came back.
+            if !focus_in_sheet() && !opener.is_some_and(|opener| opener.focus()) {
                 self.focus_title();
             }
         });
@@ -487,14 +488,17 @@ pub(crate) fn focus_id(id: &str) -> bool {
     element.is_some_and(|element| focus_still(&element))
 }
 
+fn focus_in_sheet() -> bool {
+    document().active_element().is_some_and(|node| {
+        node.closest(".tool-sheet:not([hidden])")
+            .is_ok_and(|sheet| sheet.is_some())
+    })
+}
+
 /// The focus goes to the field that asks for it, else to the title. It stays where it is inside
 /// the sheet, so that a row keeps it when the sheet that it opened closes.
 fn focus_into(id: u32) {
-    let inside = document().active_element().is_some_and(|node| {
-        node.closest(".tool-sheet:not([hidden])")
-            .is_ok_and(|sheet| sheet.is_some())
-    });
-    if !inside && !focus_field(".tool-sheet:not([hidden]) [autofocus]") {
+    if !focus_in_sheet() && !focus_field(".tool-sheet:not([hidden]) [autofocus]") {
         focus_id(&title_id(id));
     }
 }

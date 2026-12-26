@@ -30,6 +30,7 @@ app = [
   "On phones, choose creature types, terrain and a CR range together, then apply them in one step.",
   "When you filter by CR, you can open the creatures left out because they have no rating.",
   "In Creatures and Add creatures, search stat blocks and see which line matched in each set.",
+  "When you add a level in Encounter and start typing right away, the new count keeps the focus.",
   "Pick archetypes on a class page to see what changes in the table, features and index.",
   "On phones, choose filters, search kinds and book sections without scrolling sideways.",
   "Tap a spell level to jump to another, or use the arrows.",
