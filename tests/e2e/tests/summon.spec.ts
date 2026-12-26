@@ -1,5 +1,5 @@
 import { installedTest as test, expect, loadCorpus, type Page } from "./fixtures";
-import { installLibrary, waitControlled } from "./helpers";
+import { installLibrary, openManagedGroup, waitControlled } from "./helpers";
 
 const corpus = loadCorpus();
 const top = (page: Page) => page.locator("dialog[open] .tool-sheet:not([hidden])");
@@ -150,11 +150,120 @@ test("Monster III keeps quantity, filters, place and only eligible choices", asy
   }
   await button(page, /^Dolphin/).click();
   await expect(top(page)).toContainText("Fiery skipped");
+  const member = top(page).getByRole("combobox", { name: /^Creature/ });
+  await expect(member.locator("option:checked")).toHaveText("1 · No template");
   await expect(stats(page)).not.toContainText("vulnerable to cold");
   await button(page, /^Template/).click();
   await expect(button(page, /^Fiery/)).toBeDisabled();
+  await expect(button(page, /^Fiery/)).toHaveAttribute("aria-pressed", "false");
+  await button(page, /^Cancel$/).click();
+  await page.goBack();
+  await dog.click();
+  await expect(member.locator("option:checked")).toHaveText("1 · Fiery");
+  await expect(stats(page)).toContainText("vulnerable to cold");
+  await page.goBack();
+  await button(page, /^Dolphin/).click();
+  await button(page, /^Template/).click();
   await button(page, /^No template/).click();
   await expect(top(page).getByRole("switch")).toBeChecked();
+});
+
+test("A backdrop press and reference links keep the casting until Done", async ({ page }) => {
+  await choose(page, "monster", 3);
+  const sheet = top(page);
+  const restrictions = sheet.getByText("Summoning restrictions", { exact: true });
+  expect((await restrictions.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+  const name = sheet.getByRole("searchbox", { name: "Find by name" });
+  await name.fill("o");
+  await button(page, /^Type:/).click();
+  await sheet.getByRole("checkbox", { name: /^Type Animal,/ }).check();
+  await page.keyboard.press("Escape");
+  const dog = button(page, /^Dog\*/);
+  await dog.scrollIntoViewIfNeeded();
+  const body = sheet.locator(".tool-sheet-body");
+  const offset = await body.evaluate(el => el.scrollTop);
+  expect(offset).toBeGreaterThan(0);
+  await dog.click();
+  const slot = sheet.getByRole("combobox", { name: /^Creature/ });
+  await slot.selectOption("1");
+  await sheet.getByRole("switch").check();
+  const bonuses = sheet.getByText("Existing enhancement bonuses", { exact: true });
+  expect((await bonuses.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+  await bonuses.click();
+  await sheet.getByRole("combobox", { name: "Str", exact: true }).selectOption("4");
+
+  await button(page, /^Template/).click();
+  const picker = sheet.getByRole("heading", { name: "Template for Dog" });
+  await expect(picker).toBeVisible();
+  expect((await page.getByRole("dialog").boundingBox())!.y).toBeGreaterThan(1);
+  await page.mouse.click(1, 1);
+  await expect(picker).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(sheet.getByRole("switch")).toBeChecked();
+
+  async function reference(label: string, id: string) {
+    const entry = corpus.entries.get(id)!;
+    const link = sheet.getByRole("link", { name: label, exact: true });
+    await expect(link).toHaveAttribute("href", "#/entry/" + entry.id);
+    await link.click();
+    await expect(page.getByTestId("entry-title")).toHaveText(entry.title);
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+    await page.goBack();
+  }
+  await button(page, /^Template/).click();
+  await reference("Summon Monster I", "ref/spell/summon-monster-1");
+  await expect(picker).toBeVisible();
+  await button(page, /^Celestial/).click();
+  const changed = sheet.locator(".tool-fold summary", { hasText: "What changed" });
+  await expect(changed.locator(".disclosure-chevron")).toBeVisible();
+  await changed.click();
+  await expect(sheet.getByRole("table")).toContainText("Ability scores");
+  for (const [label, path] of [["Printed entry", "ref/monster/dog"], ["Augment Summoning", "ref/feat/augment-summoning"]]) {
+    await reference(label, path);
+    await expect(sheet.getByRole("heading", { name: "Dog", exact: true })).toBeVisible();
+    await expect(slot).toHaveValue("1");
+    await expect(slot.locator("option:checked")).toHaveText("2 · Celestial");
+    await expect(sheet.getByRole("switch")).toBeChecked();
+    await expect(stats(page)).toContainText("smite evil");
+    await expect(stats(page)).toContainText("Str 13, Dex 13, Con 19");
+  }
+  await page.goBack();
+  await expect(dog).toBeFocused();
+  await expect.poll(() => body.evaluate(el => el.scrollTop)).toBeCloseTo(offset, 0);
+  await expect(name).toHaveValue("o");
+  await expect(button(page, /^Type:/)).toHaveAccessibleName(/Animal/);
+  await dog.click();
+  await expect(slot).toHaveValue("1");
+  await expect(stats(page)).toContainText("smite evil");
+  await page.goBack();
+  await button(page, /^Done$/).click();
+  await expect(page.locator("#summon-open")).toBeFocused();
+  await page.locator("#summon-open").click();
+  await expect(name).toHaveValue("");
+  await dog.click();
+  await expect(slot).toHaveValue("0");
+  await expect(sheet.getByRole("switch")).not.toBeChecked();
+  await expect(stats(page)).not.toContainText("smite evil");
+});
+
+test("A change of active books while reading a reference ends the casting", async ({ page }) => {
+  await choose(page, "monster", 3);
+  await button(page, /^Dog\*/).click();
+  await top(page).getByRole("switch").check();
+  await top(page).getByRole("link", { name: "Printed entry" }).click();
+  const dog = corpus.entries.get("ref/monster/dog")!;
+  await expect(page.getByTestId("entry-title")).toHaveText(dog.title);
+  const book = dog.source_ids[0];
+  await openManagedGroup(page, book);
+  const toggle = page.locator(`.book-directory-item[data-book-id="${book}"]`).getByRole("checkbox");
+  await toggle.uncheck();
+  await expect(toggle).toBeEnabled();
+  await page.goBack();
+  await expect(page.getByTestId("entry-title")).toHaveText(dog.title);
+  await page.goBack();
+  await expect(page.locator("#summon-open")).toBeVisible();
+  await expect.poll(() => page.evaluate(() => history.state?.dialog)).toBeFalsy();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
 });
 
 test("Nature’s Ally combines choices, counts alternatives and clears only the selected field", async ({ page }) => {

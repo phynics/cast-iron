@@ -14,49 +14,51 @@ fn blocked(cast: Casting, row: &Row, stats: &Stats, t: Template) -> Option<&'sta
     t.blocked(cast.spell, row.marked(), &row.subtype, stats)
 }
 
-pub(super) fn view(
-    cast: Casting,
-    member: Member,
-    row: &Row,
-    printed: &Stats,
-    id: &EntryId,
-) -> AnyView {
+pub(super) fn view(cast: Casting, member: &Selected) -> AnyView {
+    let Selected {
+        row,
+        stats: printed,
+        id,
+        ..
+    } = member;
+    let key = member.key;
     let printed = StoredValue::new(printed.clone());
     let marked = row.marked();
     let spell = cast.spell;
-    let applied = RwSignal::new(true);
-    let slot = member.slot;
-    let existing = derive(move || cast.plan.with(|p| p.existing((member.key, slot.get()))));
+    let applied = cast.applied;
+    let slot = cast.slot;
+    let existing = derive(move || cast.plan.with(|p| p.existing((key, slot.get()))));
     let selected = derive(move || cast.plan.with(|p| p.choice(slot.get())));
     let count = spell.slots(row);
+    let context = StoredValue::new(row.clone());
+    let reason = move |t| printed.with_value(|p| context.with_value(|r| blocked(cast, r, p, t)));
+    let template = move |i| {
+        cast.plan
+            .with(|p| p.choice(i).template.filter(|t| reason(*t).is_none()))
+    };
     let which = (count>1).then(|| {
         let options = (0..count).map(|i| view! {
-            <option value=i.to_string()>{move || cast.plan.with(|p| format!("{} · {}",i+1,p.choice(i).template.map_or("No template",Template::name)))}</option>
+            <option value=i.to_string()>{move || format!("{} · {}",i+1,template(i).map_or("No template",Template::name))}</option>
         }).collect_view();
         view! {<div class="summon-fields">
             <label>"Creature · use the number rolled"
                 <select prop:value=move ||slot.get().to_string() on:change=move |ev| {
                     if let Ok(i) = event_target_value(&ev).parse::<usize>() && i<count {
                         slot.set(i);
+                        cast.slots.update_value(|slots| slots[key] = i);
                         applied.set(true);
                     }
                 }>{options}</select>
             </label>
         </div>}
     });
-    let context = StoredValue::new(row.clone());
-    let active = derive(move || {
-        let mut chosen = selected.get();
-        chosen.template = chosen.template.filter(|t| {
-            printed.with_value(|p| context.with_value(|r| blocked(cast, r, p, *t).is_none()))
-        });
-        chosen
+    let active = derive(move || Choice {
+        template: template(slot.get()),
+        augment: selected.get().augment,
     });
     let hint = derive(move || {
         if let Some(t) = selected.get().template {
-            if let Some(why) =
-                printed.with_value(|p| context.with_value(|r| blocked(cast, r, p, t)))
-            {
+            if let Some(why) = reason(t) {
                 return format!("{} skipped. {why}", t.name());
             }
             return if spell.nature {
@@ -75,28 +77,16 @@ pub(super) fn view(
         }
         .into()
     });
-    let pick = tool::Row::open(
-        "Template",
-        on(move |opener| {
-            cast.sheets.open(
-                Sheet::new(move || {
-                    printed.with_value(|p| {
-                        context.with_value(|r| picker(cast, r, p, slot.get_untracked(), applied))
-                    })
-                }),
-                opener,
-            );
-        }),
-    )
-    .note(hint)
-    .value(derive(move || {
-        active
-            .get()
-            .template
-            .map_or("None", Template::name)
-            .to_string()
-    }))
-    .view();
+    let pick = tool::Row::open("Template", on(move |opener| cast.open_picker(opener)))
+        .note(hint)
+        .value(derive(move || {
+            active
+                .get()
+                .template
+                .map_or("None", Template::name)
+                .to_string()
+        }))
+        .view();
     let augment = if cast.active(AUGMENT) {
         let note = if spell.nature {
             "Feat. Replaces a Versatile template."
@@ -129,6 +119,7 @@ pub(super) fn view(
         "Printed entry",
         Route::entry_at(id.clone(), printed.with_value(|p| p.anchor.clone())).href(),
     )
+    .click(on(move |event| cast.leave(event)))
     .view();
     let controls = tool::rows(vec![
         pick,
@@ -139,7 +130,7 @@ pub(super) fn view(
         ),
         entry,
     ]);
-    let shown = move || {
+    let shown = tool::live(move || {
         let selected = active.get();
         let choice = if applied.get() {
             selected
@@ -147,7 +138,7 @@ pub(super) fn view(
             Choice::default()
         };
         printed.with_value(|p| stats_view(cast, p, choice, selected, existing.get()))
-    };
+    });
     let note = format!(
         "{} · List {} · {} · {}",
         row.label,
@@ -164,7 +155,7 @@ pub(super) fn view(
         <label>{label}
             <select prop:value=move ||existing.get()[i].to_string() on:change=move |ev|{
                 let value = event_target_value(&ev).parse().unwrap_or(0);
-                cast.change(|plan|plan.record((member.key,slot.get_untracked()),i,value));
+                cast.change(|plan|plan.record((key,slot.get_untracked()),i,value));
                 applied.set(true);
             }>
                 <option value="0">"None"</option><option value="1">"+1"</option><option value="2">"+2"</option>
@@ -208,7 +199,7 @@ pub(super) fn view(
     )
 }
 
-fn picker(
+pub(super) fn picker(
     cast: Casting,
     row: &Row,
     stats: &Stats,
@@ -225,12 +216,13 @@ fn picker(
             applied.set(true);
             cast.sheets.close(Close::Done);
         };
+        let pressed = current.template == t && why.is_none();
         view!{
-            <button type="button" class="tool-row" aria-pressed=(current.template==t).to_string() disabled=why.is_some() on:click=action>
+            <button type="button" class="tool-row" aria-pressed=pressed.to_string() disabled=why.is_some() on:click=action>
                 <span class="tool-row-name">{label}<small>{why.unwrap_or(hint)}</small></span>
-                {(current.template==t).then_some("✓")}
+                {pressed.then_some("✓")}
             </button>
-        }.into_any()
+        }.into_fresh()
     };
     let mut parts=vec![
         view!{<p class="tool-note">"Apply one option your spell or feat grants. Check your own feats and alignment."</p>}.into_any(),
@@ -281,14 +273,14 @@ fn picker(
                 <h3>{title}</h3><small>{page}</small><p class="tool-note">{explain}</p>
                 {tool::rows(options)}
             </section>}
-            .into_any(),
+            .into_fresh(),
         );
     }
     if !spell.nature {
         parts.push(view!{<section class="summon-source">
             <h3>{cast.link("ref/feat/skeleton-summoner")}</h3><small>"Feat · Ultimate Magic p. 155"</small>
             <p class="tool-note">"Once per day. Apply "{cast.link("ref/template/skeleton")}" by hand. Check the creature’s anatomy and whether other templates apply."</p>
-        </section>}.into_any());
+        </section>}.into_fresh());
     }
     let foot = vec![tool::button(
         "btn tool-sheet-end",
@@ -351,16 +343,15 @@ fn stats_view(
         }
         view!{<div class:summon-changed=changed><dt>{key}</dt><dd>{value}</dd></div>}
     }).collect_view();
-    let diff=(!changes.is_empty()).then(||view!{
-        <details class="tool-fold"><summary>{format!("What changed ({})",changes.len())}</summary>
-            <table><thead><tr><th>"Value"</th><th>"Printed"</th><th>"Applied"</th></tr></thead><tbody>{changes}</tbody></table>
-        </details>
-    });
+    let diff = (!changes.is_empty()).then(|| tool::fold(
+        format!("What changed ({})", changes.len()), "", false,
+        vec![view! {<table><thead><tr><th>"Value"</th><th>"Printed"</th><th>"Applied"</th></tr></thead><tbody>{changes}</tbody></table>}.into_fresh()],
+    ));
     view! {<div class="summon-stats">
         {source}
         <dl>{values}</dl>
         {checks}
         {diff}
     </div>}
-    .into_any()
+    .into_fresh()
 }

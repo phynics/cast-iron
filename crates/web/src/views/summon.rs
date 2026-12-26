@@ -13,7 +13,7 @@ use super::tool::{self, Close, Sheet, Sheets, derive, on};
 use super::util::{Shared, local_resource};
 use crate::library::{Library, use_library};
 use crate::list_filter::{FacetValue, RowFacets};
-use crate::route::Route;
+use crate::route::{self, Route};
 use crate::summon::{self, Choice, Plan, Row, Spell, Stats};
 use cast_iron_schema::{EntryId, RuleEntry};
 use leptos::prelude::*;
@@ -34,9 +34,73 @@ struct Casting {
     sheets: Sheets,
     plan: RwSignal<Plan>,
     undo: RwSignal<Option<Plan>>,
+    name: RwSignal<String>,
+    level: RwSignal<String>,
+    choices: RwSignal<Facets>,
+    slot: RwSignal<usize>,
+    slots: StoredValue<Vec<usize>>,
+    applied: RwSignal<bool>,
+    current: StoredValue<Option<Selected>>,
+}
+
+// A link can replace the whole spell page. Only keep the data needed to
+// rebuild it, never a DOM node or a signal owned by the departing page.
+#[derive(Clone)]
+struct Selected {
+    key: usize,
+    row: Row,
+    stats: Stats,
+    id: EntryId,
+    offset: i32,
+}
+
+#[derive(Default)]
+struct Return {
+    entry: Option<u32>,
+    revision: u64,
+    plan: Plan,
+    undo: Option<Plan>,
+    name: String,
+    level: String,
+    choices: Facets,
+    slot: usize,
+    slots: Vec<usize>,
+    applied: bool,
+    current: Option<Selected>,
+}
+
+thread_local! {
+    static RETURN: std::cell::Cell<Option<Return>> = const { std::cell::Cell::new(None) };
+}
+
+fn list_body() -> Option<web_sys::Element> {
+    document()
+        .query_selector(".tool-sheet-body:has(.summon-list)")
+        .ok()
+        .flatten()
 }
 
 impl Casting {
+    fn leave(self, event: web_sys::MouseEvent) {
+        if super::spellcasting::plain_click(&event) {
+            RETURN.set(Some(Return {
+                entry: route::browser_entry(),
+                revision: self
+                    .library
+                    .with_value(|lib| lib.selection_revision().get_untracked()),
+                plan: self.plan.get_untracked(),
+                undo: self.undo.get_untracked(),
+                name: self.name.get_untracked(),
+                level: self.level.get_untracked(),
+                choices: self.choices.get_untracked(),
+                slot: self.slot.get_untracked(),
+                slots: self.slots.get_value(),
+                applied: self.applied.get_untracked(),
+                current: self.current.get_value(),
+            }));
+        }
+    }
+
     fn change(self, edit: impl FnOnce(&mut Plan)) {
         let old = self.plan.get_untracked();
         let mut next = old.clone();
@@ -84,7 +148,7 @@ impl Casting {
         if !self.active(path) {
             return format!("{title} (book off)").into_any();
         }
-        view! { <a href=Route::entry(id).href()>{title}</a> }.into_any()
+        view! { <a href=Route::entry(id).href() on:click=move |event| self.leave(event)>{title}</a> }.into_fresh()
     }
 }
 
@@ -95,74 +159,103 @@ pub(crate) fn opener(entry: &RuleEntry) -> Option<AnyView> {
         return None;
     }
     let sheets = Sheets::new("summon-open", on(|_| {}));
-    let title = entry.title.clone();
+    let page = route::browser_entry();
+    let revision = library.selection_revision().get_untracked();
+    let saved = sheets
+        .come_back()
+        .then(|| RETURN.take())
+        .flatten()
+        .filter(|s| s.entry == page && s.revision == revision);
+    let resume = saved.is_some();
+    let saved = saved.unwrap_or_default();
     let library = StoredValue::new_local(library);
-    let start = move |event| {
-        let title = title.clone();
-        sheets.open(
-            Sheet::new(move || {
-                let cast = Casting {
-                    spell,
-                    library,
-                    sheets,
-                    plan: RwSignal::new(Plan::default()),
-                    undo: RwSignal::new(None),
-                };
-                let lib = library.get_value();
-                let revision = lib.selection_revision();
-                let opened = revision.get_untracked();
-                super::util::effect(move || {
-                    if revision.get() != opened {
-                        sheets.close_all(Close::Done);
-                    }
-                });
-                let loaded = local_resource(load(lib, spell));
-                let menus = FILTERS.map(|_| MenuState::new());
-                one_open(&menus);
-                let list = move || {
-                    loaded.with(|result| match result {
-                        None => view! {<p role="status">"Reading summon lists…"</p>}.into_any(),
-                        Some(Err(message)) => view! {<p role="alert">{*message}</p>}.into_any(),
-                        Some(Ok(items)) => list(cast, items.clone(), menus),
-                    })
-                };
-                let frame = sheets.frame(
-                    title.clone().into_any(),
-                    ().into_any(),
-                    vec![list.into_any()],
-                    sheets.done(),
-                );
-                let escape = move |event: web_sys::KeyboardEvent| {
-                    if event.key() != "Escape" {
-                        return;
-                    }
-                    // The panel handles Escape itself unless Tab took focus outside it.
-                    if !event.default_prevented() {
-                        let Some(index) = menus.iter().position(|menu| menu.open.get_untracked())
-                        else {
-                            return;
-                        };
-                        event.prevent_default();
-                        menus[index].dismiss(&FILTERS[index]);
-                    }
-                    // Either path can return focus to a button above the visible rows.
-                    if let Some(button) = document().active_element() {
-                        super::util::scroll_nearest(&button);
-                    }
-                };
-                view! { <div class="tool-sheet-form" on:keydown=escape>{frame}</div> }.into_fresh()
-            })
-            .asks(),
-            tool::pressed(&event),
-        );
+    let cast = Casting {
+        spell,
+        library,
+        sheets,
+        plan: RwSignal::new(saved.plan),
+        undo: RwSignal::new(saved.undo),
+        name: RwSignal::new(saved.name),
+        level: RwSignal::new(saved.level),
+        choices: RwSignal::new(saved.choices),
+        slot: RwSignal::new(saved.slot),
+        slots: StoredValue::new(saved.slots),
+        applied: RwSignal::new(saved.applied),
+        current: StoredValue::new(saved.current),
     };
+    let title = entry.title.clone();
+    let chooser = Sheet::new(move || {
+        let lib = library.get_value();
+        let revision = lib.selection_revision();
+        let opened = revision.get_untracked();
+        super::util::effect(move || {
+            if revision.get() != opened {
+                sheets.close_all(Close::Done);
+            }
+        });
+        let loaded = local_resource(load(lib, spell));
+        let menus = FILTERS.map(|_| MenuState::new());
+        one_open(&menus);
+        let list = tool::live(move || {
+            loaded.with(|result| match result {
+                None => view! {<p role="status">"Reading summon lists…"</p>}.into_any(),
+                Some(Err(message)) => view! {<p role="alert">{*message}</p>}.into_any(),
+                Some(Ok(items)) => list(cast, items.clone(), menus),
+            })
+        });
+        let frame = sheets.frame(
+            title.clone().into_any(),
+            ().into_any(),
+            vec![list],
+            sheets.done(),
+        );
+        let escape = move |event: web_sys::KeyboardEvent| {
+            if event.key() != "Escape" {
+                return;
+            }
+            // The panel handles Escape itself unless Tab took focus outside it.
+            if !event.default_prevented() {
+                let Some(index) = menus.iter().position(|menu| menu.open.get_untracked()) else {
+                    return;
+                };
+                event.prevent_default();
+                menus[index].dismiss(&FILTERS[index]);
+            }
+            // Either path can return focus to a button above the visible rows.
+            if let Some(button) = document().active_element() {
+                super::util::scroll_nearest(&button);
+            }
+        };
+        view! { <div class="tool-sheet-form" on:keydown=escape>{frame}</div> }.into_fresh()
+    })
+    .asks()
+    .closed(move |_| {
+        let _ = RETURN.take();
+        cast.plan.set(Plan::default());
+        cast.undo.set(None);
+        cast.name.set(String::new());
+        cast.level.set(String::new());
+        cast.choices.set(vec![]);
+        cast.current.set_value(None);
+        cast.slots.set_value(vec![]);
+    });
+    if resume {
+        if cast.current.with_value(Option::is_some) {
+            sheets.push(chooser.clone(), None);
+            cast.open_creature(None, route::layer_level(route::DIALOG_FIELD) == 3);
+        } else {
+            sheets.open(chooser.clone(), None);
+        }
+    }
+    let start = move |event| sheets.open(chooser.clone(), tool::pressed(&event));
     Some(view! {
         <p class="opt-link entry-use">
             <button type="button" class="page-link text-btn" id="summon-open" aria-haspopup="dialog" on:click=start>
                 <span>"Choose a creature"</span>{super::icons::chevron_right_large()}
             </button>
         </p>
-        {sheets.dialog(||false)}
+        // Back from the level I spell can belong to another spell’s picker.
+        {sheets.dialog(move || route::browser_entry() != page)}
     }.into_fresh())
 }
 
@@ -297,9 +390,12 @@ fn facets(items: &[Item]) -> RowFacets {
 fn list(cast: Casting, items: Vec<Item>, menus: [MenuState; 3]) -> AnyView {
     let spell = cast.spell;
     let total = items.len();
-    let name = RwSignal::new(String::new());
-    let level = RwSignal::new(String::new());
-    let choices = RwSignal::new(Facets::new());
+    let Casting {
+        name,
+        level,
+        choices,
+        ..
+    } = cast;
     let names = items
         .iter()
         .map(|item| {
@@ -368,15 +464,7 @@ fn list(cast: Casting, items: Vec<Item>, menus: [MenuState; 3]) -> AnyView {
             crate::fmt::pluralize(total, "creature", "creatures")
         }
     };
-    // Allocate once for the unfiltered list, outside the row render effect.
-    let slots = items
-        .iter()
-        .enumerate()
-        .map(|(key, _)| Member {
-            key,
-            slot: RwSignal::new(0),
-        })
-        .collect::<Vec<_>>();
+    cast.slots.update_value(|slots| slots.resize(total, 0));
     let rows = move || {
         let visible = shown.get();
         let chosen = choices.get();
@@ -386,13 +474,13 @@ fn list(cast: Casting, items: Vec<Item>, menus: [MenuState; 3]) -> AnyView {
                 .iter()
                 .copied()
                 .filter(|&key| items[key].row.level == level)
-                .map(|key| item_view(cast, slots[key], &items[key], &chosen))
+                .map(|key| item_view(cast, key, &items[key], &chosen))
                 .collect::<Vec<_>>();
             if !rows.is_empty() {
                 groups.push(view!{<section class="summon-group">
                     <h3 class="letter-head"><span>{format!("List {level}")}</span><span>{spell.quantity(level)}</span></h3>
                     {tool::rows(rows)}
-                </section>}.into_any());
+                </section>}.into_fresh());
             }
         }
         if groups.is_empty() {
@@ -434,13 +522,7 @@ fn list(cast: Casting, items: Vec<Item>, menus: [MenuState; 3]) -> AnyView {
     </div> }.into_fresh()
 }
 
-#[derive(Clone, Copy)]
-struct Member {
-    key: usize,
-    slot: RwSignal<usize>,
-}
-
-fn item_view(cast: Casting, member: Member, item: &Item, choices: &Facets) -> AnyView {
+fn item_view(cast: Casting, key: usize, item: &Item, choices: &Facets) -> AnyView {
     let (Some(stats), Some(id)) = (&item.stats, &item.id) else {
         return tool::unusable(
             item.row.label.clone(),
@@ -476,13 +558,77 @@ fn item_view(cast: Casting, member: Member, item: &Item, choices: &Facets) -> An
     if !note.is_empty() {
         notes.push(note);
     }
-    let (stats, row, id) = (stats.clone(), item.row.clone(), id.clone());
+    let selected = Selected {
+        key,
+        row: item.row.clone(),
+        stats: stats.clone(),
+        id: id.clone(),
+        offset: 0,
+    };
     let show = on(move |opener| {
-        let (stats, row, id) = (stats.clone(), row.clone(), id.clone());
-        cast.sheets.open(
-            Sheet::new(move || creature::view(cast, member, &row, &stats, &id)).asks(),
+        let mut selected = selected.clone();
+        selected.offset = list_body().map_or(0, |el| el.scroll_top());
+        cast.current.set_value(Some(selected));
+        cast.slot.set(cast.slots.with_value(|slots| slots[key]));
+        cast.applied.set(true);
+        cast.open_creature(opener, false);
+    });
+    tool::Row::open(label, show)
+        .id(row_id(key))
+        .note(notes.join(" · "))
+        .view()
+}
+
+fn row_id(key: usize) -> String {
+    format!("summon-row-{key}")
+}
+
+impl Casting {
+    fn open_creature(self, opener: tool::Opener, picker: bool) {
+        let sheet = Sheet::new(move || {
+            self.current
+                .with_value(|current| creature::view(self, current.as_ref().unwrap()))
+        })
+        .asks()
+        .closed(move |_| {
+            if let Some(selected) = self.current.try_update_value(Option::take).flatten() {
+                // After a trip to a reference there is no original opener.
+                // Let the dialog focus its fallback title before the new row.
+                request_animation_frame(move || {
+                    request_animation_frame(move || {
+                        if let Some(body) = list_body()
+                            && tool::focus_id(&row_id(selected.key))
+                        {
+                            body.set_scroll_top(selected.offset);
+                        }
+                    })
+                });
+            }
+        });
+        if picker {
+            self.sheets.push(sheet, opener);
+            self.open_picker(None);
+        } else {
+            self.sheets.open(sheet, opener);
+        }
+    }
+
+    fn open_picker(self, opener: tool::Opener) {
+        self.sheets.open(
+            Sheet::new(move || {
+                self.current.with_value(|current| {
+                    let selected = current.as_ref().unwrap();
+                    creature::picker(
+                        self,
+                        &selected.row,
+                        &selected.stats,
+                        self.slot.get_untracked(),
+                        self.applied,
+                    )
+                })
+            })
+            .asks(),
             opener,
         );
-    });
-    tool::Row::open(label, show).note(notes.join(" · ")).view()
+    }
 }
