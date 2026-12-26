@@ -403,7 +403,7 @@ fn publication_page(
 ) -> PublicationPage {
     let filter = normalize(filter);
     let selected_set: BTreeSet<&str> = cast_iron_sort::set_of(selected.iter().map(String::as_str));
-    let mut with_results = 0;
+    let mut with_results = 0usize;
     let mut matches = 0;
     let mut tiers = BTreeSet::new();
     let mut candidates = Vec::new();
@@ -422,7 +422,7 @@ fn publication_page(
             matches += usize::from(matched);
         }
         if pinned || matched {
-            candidates.push((tier, source, count, pinned));
+            candidates.push((tier, source, count, pinned, matched));
         }
     }
     let only_tier = tiers.first().copied().filter(|_| tiers.len() == 1);
@@ -442,7 +442,7 @@ fn publication_page(
     let takes_budget = |tier: Tier| !tier.collapsed_by_default() || Some(tier) == one_tier_default;
 
     // Within each tier, pinned selections come first, then count, then title.
-    cast_iron_sort::sort_by_cached_key(&mut candidates, |&(tier, source, count, pinned)| {
+    cast_iron_sort::sort_by_cached_key(&mut candidates, |&(tier, source, count, pinned, _)| {
         (
             tier,
             !pinned,
@@ -458,11 +458,11 @@ fn publication_page(
     let mut budget = PUBLICATION_TOP.saturating_sub(
         candidates
             .iter()
-            .filter(|(tier, _, count, pinned)| *pinned && *count > 0 && !expanded(*tier))
+            .filter(|(tier, _, count, pinned, _)| *pinned && *count > 0 && !expanded(*tier))
             .count(),
     );
     let mut groups: Vec<PublicationGroup> = Vec::new();
-    for (tier, source, count, pinned) in candidates {
+    for (tier, source, _, pinned, counted) in candidates {
         if groups.last().is_none_or(|group| group.tier != tier) {
             groups.push(PublicationGroup {
                 tier,
@@ -475,7 +475,6 @@ fn publication_page(
             });
         }
         let group = groups.last_mut().expect("a group was just pushed");
-        let counted = count > 0 && name_matches(source);
         let listed = if pinned || expanded(tier) {
             true
         } else if takes_budget(tier) && budget > 0 {
