@@ -177,22 +177,26 @@ installedTest("Opening Size leaves focus on a checkbox reached before the next f
   await expect(page.getByRole("button", { name: "Size: Medium" })).toBeFocused();
 });
 
-installedTest("A pending name edit lets Size focus its first choice", async ({ page }) => {
-  await choose(page, "Beast Shape I");
-  // Schedule the name replacement and the menu opening in the same frame.
-  await page.getByRole("searchbox", { name: "Find by name" }).evaluate((input: HTMLInputElement) => {
-    input.focus();
-    input.value = "wolf";
-    input.dispatchEvent(new Event("input", { bubbles: true }));
-    const size = document.getElementById("filter-btn-size")!;
-    size.focus();
-    size.click();
+for (const mode of ["keyboard", "tap"] as const) {
+  installedTest(`A pending name edit lets Size focus its first choice (${mode})`, async ({ page }) => {
+    await choose(page, "Beast Shape I");
+    // Schedule the name replacement and the menu opening in the same frame.
+    await page.getByRole("searchbox", { name: "Find by name" }).evaluate((input: HTMLInputElement, mode) => {
+      input.focus();
+      input.value = "wolf";
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+      const size = document.getElementById("filter-btn-size")!;
+      // Safari can leave focus on the body when a reader taps the button.
+      if (mode === "keyboard") size.focus();
+      else input.blur();
+      size.click();
+    }, mode);
+    await expect(page).toHaveURL(/name=wolf/);
+    const all = page.getByRole("link", { name: "All sizes", exact: true });
+    await expect(all).toBeFocused();
+    await expect(all).toBeInViewport();
+    await page.keyboard.press("Escape");
+    await expect(page.locator("#filter-btn-size")).toBeFocused();
+    await expect(result(page, wolf.title)).toBeVisible();
   });
-  await expect(page).toHaveURL(/name=wolf/);
-  const all = page.getByRole("link", { name: "All sizes", exact: true });
-  await expect(all).toBeFocused();
-  await expect(all).toBeInViewport();
-  await page.keyboard.press("Escape");
-  await expect(page.locator("#filter-btn-size")).toBeFocused();
-  await expect(result(page, wolf.title)).toBeVisible();
-});
+}

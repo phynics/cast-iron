@@ -624,20 +624,14 @@ pub fn MultiFilterMenuPanel(
         let all_id = all_id.clone();
         move || {
             if state.open.get() {
-                // The reader may reach or toggle a checkbox before the opening frame runs.
-                let ticket = crate::focus_guard::FocusTicket::take();
+                // A pending name edit may replace the URL without closing this panel.
+                // Compare focus directly: a tap can leave it on the body in Safari.
+                let before = document().active_element();
                 let all_id = all_id.clone();
                 request_animation_frame(move || {
-                    if state.open.try_get_untracked() != Some(true) {
-                        return;
-                    }
-                    // A pending name edit replaces the URL on this same page. Even if that
-                    // invalidated the ticket, the original button can still own focus.
-                    if ticket.verdict() != crate::focus_guard::Verdict::Proceed
-                        && (ticket.reader_moved_focus()
-                            || !document()
-                                .active_element()
-                                .is_some_and(|el| el.id() == button_id(&spec)))
+                    // A reader who already reached a checkbox keeps it.
+                    if state.open.try_get_untracked() != Some(true)
+                        || document().active_element() != before
                     {
                         return;
                     }
