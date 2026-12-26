@@ -654,7 +654,7 @@ fn ListPage(lists: Shared<SpellLists>, class: String, library: Library) -> impl 
                     view! {
                         <p class="empty-actions">
                             <a class="count-action" href=empty_href.clone()
-                                on:click=|_| focus_heading_later()>
+                                on:click=focus_heading_later>
                                 "Show all spells"
                             </a>
                         </p>
@@ -718,7 +718,7 @@ fn ListPage(lists: Shared<SpellLists>, class: String, library: Library) -> impl 
             view! {
                 " · "
                 <a class="count-action" href=show_all_href.clone() aria-label="Show all spells"
-                    on:click=|_| focus_heading_later()>
+                    on:click=focus_heading_later>
                     "Show all"
                 </a>
             }

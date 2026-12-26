@@ -241,7 +241,7 @@ fn page(library: &Library, lists: &RuleLists, list: RuleListPage) -> AnyView {
     let show_all = move || {
         view! {
             <a class="count-action" href=Route::rule_list(list).href()
-                aria-label=format!("Show all {many}") on:click=|_| focus_heading_later()>
+                aria-label=format!("Show all {many}") on:click=focus_heading_later>
                 "Show all"
             </a>
         }

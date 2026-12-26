@@ -14,8 +14,8 @@ use crate::rating;
 use crate::route::{self, GroupKey, ListSort, Route, push};
 use crate::views::categories;
 use crate::views::filter_menu::{
-    MenuSpec, MenuState, MultiFilterMenuPanel, MultiOption, button_id, focus_by_id, menu_button,
-    multi_trigger_text, needs_find, one_open, panel_id, row_name, toggled_choice,
+    MenuSpec, MenuState, MultiFilterMenuPanel, MultiOption, button_id, focus_without_scroll,
+    menu_button, multi_trigger_text, needs_find, one_open, panel_id, row_name, toggled_choice,
 };
 use crate::views::fresh::IntoFresh as _;
 use crate::views::icons;
@@ -454,7 +454,7 @@ fn cr_panel(
             <button type="button" class="text-btn" disabled=move || chosen.with(Vec::is_empty)
                 on:click=move |_| {
                     on_change.run(Vec::new());
-                    focus_by_id(&button_id(&spec));
+                    focus_without_scroll(&button_id(&spec));
                 }>"Clear"</button>
         </div>
     }

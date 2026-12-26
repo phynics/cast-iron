@@ -37,6 +37,7 @@
 
 // Tests do not ship in the WASM, so `clippy.toml` does not bind them.
 #![cfg_attr(test, allow(clippy::disallowed_methods))]
+#![cfg_attr(not(test), deny(clippy::unwrap_used))]
 
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -1151,23 +1152,6 @@ pub fn printed_trades(trades: &[Trade], op: TradeOp) -> Vec<String> {
         .collect()
 }
 
-/// The heading anchors that a corpus-format-1 `replaces_features` or `alters_features` list
-/// held when it did not line up one to one with the printed list. The format-1 reader keeps
-/// them so that `fmt` writes the file back unchanged; the lowering to [`Trade`]s cannot say
-/// which printed name each anchor belongs to. They are never serialized, and the compiler drops
-/// them.
-#[derive(Debug, Clone, PartialEq, Eq, Default)]
-pub struct LegacyFeatureLists {
-    pub replaces: Vec<String>,
-    pub alters: Vec<String>,
-}
-
-impl LegacyFeatureLists {
-    pub fn is_empty(&self) -> bool {
-        self.replaces.is_empty() && self.alters.is_empty()
-    }
-}
-
 /// Fields of an archetype: the printed class features it replaces and alters, in print order.
 /// An empty `trades` is omitted from the serialized form.
 ///
@@ -1181,9 +1165,6 @@ pub struct ArchetypeFields {
     /// The features the body prints under their own heading (corpus format 4, #540).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub features: Vec<FeatureFact>,
-    /// Corpus format 1 only; see [`LegacyFeatureLists`].
-    #[serde(skip)]
-    pub legacy_features: LegacyFeatureLists,
 }
 
 /// Fields of a class option: the option group it belongs to and the printed features it
@@ -1204,9 +1185,6 @@ pub struct ClassOptionFields {
     /// The features the body prints under their own heading (corpus format 4, #540).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub features: Vec<FeatureFact>,
-    /// Corpus format 1 only; see [`LegacyFeatureLists`].
-    #[serde(skip)]
-    pub legacy_features: LegacyFeatureLists,
 }
 
 impl TypedFields {
@@ -2647,10 +2625,6 @@ mod tests {
                 },
                 Trade::unresolved(TradeOp::Alters, "Arcane school"),
             ],
-            legacy_features: LegacyFeatureLists {
-                replaces: vec!["kept-out".into()],
-                alters: vec![],
-            },
         });
         let json = serde_json::to_string(&option).unwrap();
         assert_eq!(
@@ -2659,10 +2633,7 @@ mod tests {
         );
         let back: TypedFields = serde_json::from_str(&json).unwrap();
         assert_eq!(back.trades().len(), 2);
-        assert!(match &back {
-            TypedFields::ClassOption(fields) => fields.legacy_features.is_empty(),
-            _ => false,
-        });
+        assert_eq!(back, option);
         // A schema-5 shard still names the old lists; the reader ignores them.
         let old = r#"{"kind":"archetype","replaces":["Bravery"],"replaces_features":["bravery"]}"#;
         let old: TypedFields = serde_json::from_str(old).unwrap();

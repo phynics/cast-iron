@@ -22,8 +22,8 @@ use crate::views::browse::{
     AzList, CHAIN_MARK_MIN, ChainMarks, FeatRowInfo, FeatRows, GROUP_THRESHOLD, LetterNav, RowTag,
     arranged, book_count_line, book_empty_line, browse_all_label, focus_first_filter,
     focus_heading_later, group_by_letter, group_by_value, kind_count_line, narrowed_count_line,
-    price_key, rating_key, request_filter_focus, row_parents_of, sections_by_group, sorted_of_kind,
-    sorted_of_kind_in_source, take_filter_focus, unknown_source_notice,
+    price_key, rating_key, request_filter_focus, row_parents_of, sections_by_group,
+    take_filter_focus, unknown_source_notice,
 };
 use crate::views::categories::{self, Lens, applied_facets};
 use crate::views::crumbs::{Crumb, Crumbs, book_route};
@@ -184,7 +184,7 @@ fn page(
     let adds = adding.is_some();
     let focus_first = take_filter_focus();
     if focus_first {
-        request_animation_frame(|| focus_first_filter(120));
+        focus_first_filter();
     }
     let known = source
         .as_deref()
@@ -197,13 +197,18 @@ fn page(
     // removed or merged feat leaves the list. A book's own list stays complete and shows the printed
     // originals, because it lists what the book holds, active or not.
     let revisions = revisions.filter(|_| source.is_none());
-    let mut all = match &source {
-        Some(source) => sorted_of_kind_in_source(library, kind, source),
-        None => sorted_of_kind(library, kind),
+    let mut entries: Vec<EntryStub> = match &source {
+        Some(book) => library
+            .entries_of_kind(kind)
+            .filter(|stub| library.stub_is_in_source(stub, book))
+            .cloned()
+            .collect(),
+        None => library.discovery().entries_of_kind(kind).cloned().collect(),
     };
     if let Some(revisions) = &revisions {
-        all.retain(|stub| !revisions.rows().hides(&stub.id));
+        entries.retain(|stub| !revisions.rows().hides(&stub.id));
     }
+    let (all, all_letters) = arranged(entries);
     let all: Shared<Vec<EntryStub>> = Shared::new(all);
     let total = all.len();
 
@@ -501,7 +506,7 @@ fn page(
                 view! {
                     " · "
                     <a class="count-action" href=all_href.get() aria-label=all_label.clone()
-                        on:click=|_| focus_heading_later()>
+                        on:click=focus_heading_later>
                         {if companions.get() { "All class options" } else { "Show all" }}
                     </a>
                 }
@@ -621,7 +626,12 @@ fn page(
             }
             // The order and the letter sections follow the titles that are left: a modifier title
             // sits after its base only while the base is in the list.
-            let (stubs, letters) = arranged(stubs);
+            let (stubs, letters) = if rows.len() == total {
+                // RowFacets returns a subsequence in the original order.
+                (stubs, all_letters.clone())
+            } else {
+                arranged(stubs)
+            };
             // A revised row names the book that revised it, not the book that printed the original.
             // Any other row names the book the list is filtered by, else the member book the active
             // books select, so it never names a disabled primary book.
@@ -773,7 +783,7 @@ fn page(
                                 facets.retain(|(field, _)| field != CLASS_SCOPE);
                             }
                             navigate(&next);
-                            request_animation_frame(|| focus_first_filter(120));
+                            focus_first_filter();
                         }) />
                 </div>
             })
@@ -1087,7 +1097,7 @@ fn empty_view(
     view! {
         <p>{line.to_string()}</p>
         <p class="empty-actions">
-            <a class="count-action" href=all_href.to_string() on:click=|_| focus_heading_later()>
+            <a class="count-action" href=all_href.to_string() on:click=focus_heading_later>
                 {all_label.to_string()}
             </a>
             " · "

@@ -369,7 +369,9 @@ impl Discovery {
             .filter(|stub| self.is_eligible(stub.id.as_str()))
     }
     pub fn entries_of_kind(&self, kind: EntryKind) -> impl Iterator<Item = &EntryStub> {
-        self.entries().filter(move |stub| stub.kind == kind)
+        self.library
+            .entries_of_kind(kind)
+            .filter(|stub| self.is_eligible(stub.id.as_str()))
     }
     pub fn entries_of_source<'a>(&'a self, source: &'a str) -> impl Iterator<Item = &'a EntryStub> {
         self.entries()

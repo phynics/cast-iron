@@ -160,5 +160,8 @@ largest_file_bytes = 30970000
 # 5,177,753 bytes with the lists above.
 # Search and Home (#1081, #1085) replace Quick search as a layer and take code out: measured 5,078,082 bytes.
 # The fixes after the full browser run (`Show all spells` in an empty spell list, and the focus on a filter that
-# is on screen) brought the build to 5,084,700 bytes. The limit is that and 4 KB.
-wasm_bytes = 5088800
+# is on screen) brought the build to 5,084,700 bytes.
+# Retrying interrupted cache cleanup under the install lock and guarding delayed focus (#1142),
+# together with the creature index (#1218), brought the build from 5,084,956 to 5,092,310 bytes.
+# Keep about 4 KB of room.
+wasm_bytes = 5096400

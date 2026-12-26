@@ -1,128 +1,11 @@
-//! The trades of an archetype or class option, in both corpus formats.
-//!
-//! Format 2 (#450) writes one flat `trades` list, one inline table per trade:
-//!
-//! ```toml
-//! trades = [
-//!   { replaces = "Trap sense (Ex)", feature = "trap-sense" },
-//!   { alters = "Bonus feats", feature = "bonus-feats", class = "ref/class/fighter", levels = [4, 8] },
-//!   { replaces = "Acidic ray", feature = "bloodline-powers", power = "Warp Touch" },
-//! ]
-//! ```
-//!
-//! Format 1 wrote four lists: `replaces`, `alters`, and the heading anchors `replaces_features`
-//! and `alters_features`. The format-1 reader lowers them to the same [`Trade`]s. A trade
-//! resolves only when its whole printed name, without an ability tag, slugs to an anchor of its
-//! list (`Bravery (Ex)` and `bravery`). Position and length prove nothing: the old lists omitted
-//! names that no heading matched, and a composite name such as `Hunter's bond, 2nd favored enemy`
-//! next to `hunter-s-bond` is only partly that feature. Every other trade stays unresolved. When
-//! the resolved anchors are not exactly the list as read, the reader keeps the list in
-//! [`LegacyFeatureLists`]; the format-1 writer puts it back, so `fmt` leaves the file as it was.
+//! Typed trades of archetypes and class options.
 
 use crate::error::{Error, Result};
 use crate::tomlutil;
-use cast_iron_schema::{EntryId, FeatureRef, LegacyFeatureLists, Trade, TradeOp, printed_trades};
+use cast_iron_schema::{EntryId, FeatureRef, Trade, TradeOp};
 use std::path::Path;
 
-/// The keys of the trade fields in each format, after `kind` (and `group` for a class option).
-pub const FORMAT_1_KEYS: [&str; 4] = ["replaces", "alters", "replaces_features", "alters_features"];
-pub const FORMAT_2_KEYS: [&str; 1] = ["trades"];
-
-/// The keys a trade-bearing `[fields]` table may hold in `format`, besides `kind` and `group`.
-pub fn field_keys(format: u32) -> &'static [&'static str] {
-    if format == 1 {
-        &FORMAT_1_KEYS
-    } else {
-        &FORMAT_2_KEYS
-    }
-}
-
-fn list(path: &Path, table: &toml::Table, key: &str, line: usize) -> Result<Vec<String>> {
-    let Some(value) = table.get(key) else {
-        return Ok(Vec::new());
-    };
-    let toml::Value::Array(values) = value else {
-        return Err(Error::new(
-            path,
-            line,
-            format!("`{key}` must be an array of strings"),
-        ));
-    };
-    values
-        .iter()
-        .map(|value| {
-            value
-                .as_str()
-                .map(str::to_string)
-                .ok_or_else(|| Error::new(path, line, format!("`{key}` must hold strings only")))
-        })
-        .collect()
-}
-
-/// Reads the trade keys of a `[fields]` table. `line` finds the line of a key.
-pub fn read_trades(
-    path: &Path,
-    table: &toml::Table,
-    format: u32,
-    line: &dyn Fn(&str) -> usize,
-) -> Result<(Vec<Trade>, LegacyFeatureLists)> {
-    if format == 1 {
-        read_format_1(path, table, line)
-    } else {
-        Ok((
-            read_format_2(path, table, format, line("trades"))?,
-            Default::default(),
-        ))
-    }
-}
-
-fn read_format_1(
-    path: &Path,
-    table: &toml::Table,
-    line: &dyn Fn(&str) -> usize,
-) -> Result<(Vec<Trade>, LegacyFeatureLists)> {
-    let mut trades = Vec::new();
-    let mut legacy = LegacyFeatureLists::default();
-    for (op, names_key, features_key) in [
-        (TradeOp::Replaces, "replaces", "replaces_features"),
-        (TradeOp::Alters, "alters", "alters_features"),
-    ] {
-        let names = list(path, table, names_key, line(names_key))?;
-        let anchors = list(path, table, features_key, line(features_key))?;
-        let mut resolved = Vec::new();
-        for printed in names {
-            // A format 1 trade resolves only when its whole printed name is the anchor: the
-            // name, without an ability tag, slugs to an anchor of the list. A position, a
-            // length, or a name that only starts with an anchor proves nothing, and a wrong
-            // link is worse than none.
-            let key = crate::check::feature_key(&printed);
-            let feature = anchors.contains(&key).then(|| {
-                resolved.push(key.clone());
-                FeatureRef {
-                    anchor: key,
-                    ..Default::default()
-                }
-            });
-            trades.push(Trade {
-                by: Vec::new(),
-                op,
-                printed,
-                feature,
-            });
-        }
-        // The list is regenerated from the trades when they hold exactly its anchors in order;
-        // otherwise it is kept as read, so `fmt` writes the file back unchanged.
-        if !anchors.is_empty() && resolved != anchors {
-            match op {
-                TradeOp::Replaces => legacy.replaces = anchors,
-                TradeOp::Alters => legacy.alters = anchors,
-            }
-        }
-    }
-    Ok((trades, legacy))
-}
-
-fn read_format_2(path: &Path, table: &toml::Table, format: u32, line: usize) -> Result<Vec<Trade>> {
+pub fn read_trades(path: &Path, table: &toml::Table, line: usize) -> Result<Vec<Trade>> {
     let Some(value) = table.get("trades") else {
         return Ok(Vec::new());
     };
@@ -138,12 +21,12 @@ fn read_format_2(path: &Path, table: &toml::Table, format: u32, line: usize) -> 
         let row = row
             .as_table()
             .ok_or_else(|| Error::new(path, line, "`trades` must hold tables"))?;
-        out.push(read_trade(path, row, format, line)?);
+        out.push(read_trade(path, row, line)?);
     }
     Ok(out)
 }
 
-fn read_trade(path: &Path, row: &toml::Table, format: u32, line: usize) -> Result<Trade> {
+fn read_trade(path: &Path, row: &toml::Table, line: usize) -> Result<Trade> {
     const KEYS: [&str; 7] = [
         "replaces", "alters", "feature", "class", "levels", "power", "by",
     ];
@@ -154,16 +37,6 @@ fn read_trade(path: &Path, row: &toml::Table, format: u32, line: usize) -> Resul
                 line,
                 format!(
                     "unexpected key `{key}` in a trade; a trade has `replaces` or `alters`, and optionally `feature`, `class`, `levels`, `power` and `by`"
-                ),
-            ));
-        }
-        if key == "by" && format < crate::features::FEATURES_FORMAT {
-            return Err(Error::new(
-                path,
-                line,
-                format!(
-                    "`by` in a trade needs corpus format {}; the corpus is format {format}",
-                    crate::features::FEATURES_FORMAT
                 ),
             ));
         }
@@ -285,51 +158,7 @@ fn read_by(path: &Path, row: &toml::Table, printed: &str, line: usize) -> Result
     Ok(out)
 }
 
-/// Writes the trade keys of a `[fields]` table in `format`.
-pub fn write_trades(out: &mut String, trades: &[Trade], legacy: &LegacyFeatureLists, format: u32) {
-    if format == 1 {
-        write_format_1(out, trades, legacy);
-    } else {
-        write_format_2(out, trades);
-    }
-}
-
-fn write_array(out: &mut String, key: &str, values: &[String]) {
-    if values.is_empty() {
-        return;
-    }
-    out.push_str(key);
-    out.push_str(" = ");
-    out.push_str(&tomlutil::string_array(values));
-    out.push('\n');
-}
-
-fn write_format_1(out: &mut String, trades: &[Trade], legacy: &LegacyFeatureLists) {
-    let anchors = |op: TradeOp, kept: &[String]| -> Vec<String> {
-        if !kept.is_empty() {
-            return kept.to_vec();
-        }
-        trades
-            .iter()
-            .filter(|trade| trade.op == op)
-            .filter_map(|trade| trade.feature.as_ref().map(|feature| feature.anchor.clone()))
-            .collect()
-    };
-    write_array(out, "replaces", &printed_trades(trades, TradeOp::Replaces));
-    write_array(out, "alters", &printed_trades(trades, TradeOp::Alters));
-    write_array(
-        out,
-        "replaces_features",
-        &anchors(TradeOp::Replaces, &legacy.replaces),
-    );
-    write_array(
-        out,
-        "alters_features",
-        &anchors(TradeOp::Alters, &legacy.alters),
-    );
-}
-
-fn write_format_2(out: &mut String, trades: &[Trade]) {
+pub fn write_trades(out: &mut String, trades: &[Trade]) {
     if trades.is_empty() {
         return;
     }
@@ -368,29 +197,4 @@ fn write_format_2(out: &mut String, trades: &[Trade]) {
         out.push_str(" },\n");
     }
     out.push_str("]\n");
-}
-
-/// True when `trades` use something that corpus format 1 cannot write: a `class`, `levels` or
-/// `power`, an order that interleaves the two ops, or a feature that is not the slug of its
-/// printed name (the format 1 reader would read that trade back unresolved).
-pub fn needs_format_2(trades: &[Trade]) -> bool {
-    let narrowed = trades.iter().any(|trade| {
-        trade.feature.as_ref().is_some_and(|feature| {
-            feature.class.is_some() || !feature.levels.is_empty() || feature.power.is_some()
-        })
-    });
-    let first_alter = trades.iter().position(|trade| trade.op == TradeOp::Alters);
-    let interleaved = first_alter.is_some_and(|at| {
-        trades[at..]
-            .iter()
-            .any(|trade| trade.op == TradeOp::Replaces)
-    });
-    let renamed = trades.iter().any(|trade| {
-        trade
-            .feature
-            .as_ref()
-            .is_some_and(|feature| feature.anchor != crate::check::feature_key(&trade.printed))
-    });
-    let stated = trades.iter().any(|trade| !trade.by.is_empty());
-    narrowed || interleaved || renamed || stated
 }

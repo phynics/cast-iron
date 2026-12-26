@@ -15,8 +15,7 @@ can hold.
 corpus.toml                     format version and the defaults entries omit
 entries/<id without ref/>.md    one entry per file
 publications.toml               publication metadata used by the catalogue
-books.toml                      curated chapter order (BookIndex); formats 1 and 2
-books/<publication-id>.toml     one curated book; format 3 (replaces books.toml)
+books/<publication-id>.toml     one curated book
 legal.toml                      licences, Product Identity, per-publication bases, Section 15, dataset pins
 exclusions.toml                 what the import left out and why; rows are only appended, a later row can supersede one
 history.toml                    frozen results of the import; not edited (one exception: a topic page)
@@ -238,7 +237,7 @@ order:
 | `trait` | `category` (required), `detail` |
 | `racial_trait` | `alternate` (required boolean); on an alternate trait also [`alternate_for`, `requires`, `gives`](#what-an-alternate-trait-does) |
 | `race` | [the race facts](#race-facts); a race without facts has `none` |
-| `archetype` | `features` (format 4; see [Feature facts](#feature-facts-format-4)), then `trades` (format 2; see [Trades](#trades)). Format 1: `replaces`, `alters` (printed feature names, in print order), `replaces_features`, `alters_features` (heading anchors of the base class, in print order) |
+| `archetype` | [Feature facts](#feature-facts-format-4) in `features`, then [trades](#trades) |
 | `class_option` | `group` (required slug from `option-groups.toml`), then `ability_type` (see [Ability type](#ability-type-of-a-class-option)), `features` and the same trade keys as `archetype`, with the group's classes as the base classes |
 | `list_row` | `list` (required), `summary`; see [Rule lists and mythic lines](#rule-lists-and-mythic-lines) |
 | `none` | none |
@@ -251,9 +250,8 @@ Two fields hold lower-case printed words, because the client shows them as writt
 `creature_type` is one of `aberration`, `animal`, `construct`, `dragon`, `fey`, `humanoid`,
 `magical beast`, `monstrous humanoid`, `ooze`, `outsider`, `plant`, `undead`, `vermin`, and a spell's
 `subschools` and `descriptors` read like the school line of print (`conjuration (calling) [fire]`).
-Until the pin carries phynics/cast-iron-data#287, `corpus-check` also accepts the old identifier
-spellings `magicalBeast` and `monstrousHumanoid`, and a capitalised subschool such as `Calling`;
-no check reads the case of a subschool. See
+The check rejects the old creature type spellings `magicalBeast` and `monstrousHumanoid`.
+It does not check the case of a subschool. See
 [the lower-case transition](decisions/2026-11-25-lower-case-creature-types-and-subschools.md).
 
 ### Trades
@@ -265,7 +263,7 @@ classes are the `classes` of its group in `option-groups.toml`. The relation tar
 archetype can be an entry that is not a class: a familiar archetype trades the abilities of
 `ref/sidekick/familiar`, by the heading anchors of that page.
 
-**Format 2** (#450) writes one flat `trades` list, one inline table per trade, in print order:
+Write one flat `trades` list with one inline table per trade in print order.
 
 ```toml
 [fields]
@@ -293,7 +291,7 @@ trades = [
 - for `weapon-and-armor-proficiencies`: `weapons`, `armor`, `light armor`, `medium armor`, `heavy armor` and `shields`;
 - for a spell-list substitution: `feature = "spells"` with `power = "spell list"`.
 
-The migration of the corpus repository (#452) normalized the step powers that `migrate-trades` wrote (`power = "2"`, `power = "+4"`) into levels, with documented exceptions in its adjustment log (Proselytizer keeps `power = "major"`, because `[10]` would duplicate its alteration of the whole feature). `migrate-trades` itself still writes a step as a `power` (the qualifier rule below) until a later change.
+Proselytizer keeps `power = "major"` because `[10]` would duplicate its alteration of the whole feature.
 
 **Two different comparisons.** The duplicate check below compares exactly: two trades of one key with the same printed words (ignoring ability tags such as `(Ex)`, case and whitespace runs) overlap only when they name the same anchor, share a level and have the same `power` (no `power` matches only no `power`). It stays exact. Trades with different printed words are printed variants and never duplicate each other (owner ruling 56); the compatibility matcher below reads every trade of an archetype, so it needs no change. The compatibility filter of #170 part D needs a different matcher, for trades of the same base-class feature: keeping the whole feature matches a replacement of any of its levels or named components, and keeping a level or a component also matches a replacement of the whole feature. The client builds that matcher for the class page's archetype list (`crates/web/src/archetypes.rs`; decision `2026-11-22-archetype-list-and-compatibility`).
 
@@ -301,18 +299,17 @@ The migration of the corpus repository (#452) normalized the step powers that `m
 
 | Rule | Result |
 |---|---|
-| A trade has exactly one of `replaces` and `alters`, with a text that is not blank; `levels`, `power` and `class` need a `feature`. | The reader fails the file (format 2). |
+| A trade has exactly one of `replaces` and `alters`, with a text that is not blank; `levels`, `power` and `class` need a `feature`. | The reader fails the file. |
 | Every trade is stated by a printed trade sentence. In an entry with `features`, every trade sentence of a listed feature, and of the places that print trades without `by`, is also covered by trades. Without `features`, sentences are compared only when the entry stores a trade. | Drift: fails (see [Drift between fields and body](#drift-between-fields-and-body)). |
 | A `feature` is a heading anchor of a base class or the reserved anchor of a [class statistic](#class-statistics), and a `class` is a base class that holds the anchor. | Fails. |
 | No heading of a class page has a reserved anchor of a class statistic. | Fails. |
 | A section about a class statistic, outside the listed features of an archetype of a class, has a trade or a row in [the exceptions file](#trade-sentence-exceptions). | Warns. |
 | `levels` run from 1 to 20, ascending, each once. | Fails. |
-| No two trades of one key (two `replaces`, or two `alters`) with the same printed words name the same anchor with a shared level (no `levels` shares every level) and the same `power`. Printed words are the same when they match ignoring ability tags such as `(Ex)`, case and runs of whitespace (so "Bravery" and "Bravery (Ex)" are one name and still an error); trades with different printed words may overlap (owner ruling 56: the two conditional replacements of wild shape of the Fungal Pilgrim, "wild shape if ... as her nature bond"). An archetype may alter a feature and replace one instance of it. | Fails in format 2, warns in format 1. |
+| No two trades of one key (two `replaces`, or two `alters`) with the same printed words name the same anchor with a shared level (no `levels` shares every level) and the same `power`. Printed words are the same when they match ignoring ability tags such as `(Ex)`, case and runs of whitespace (so "Bravery" and "Bravery (Ex)" are one name and still an error); trades with different printed words may overlap (owner ruling 56: the two conditional replacements of wild shape of the Fungal Pilgrim, "wild shape if ... as her nature bond"). An archetype may alter a feature and replace one instance of it. | Fails. |
 | A printed name resolves confidently to another anchor than the `feature`. | Warns. |
-| Unresolved trades (no `feature`) are counted. A format 2 trade that is unresolved although [its printed name proves a feature](#migrating-to-format-2) names the feature. | One count per run, and one warning for each provable trade in format 2. A format 1 corpus gets the count and how many trades have a provable match that `migrate-trades` would write, and no per-trade warning, so a format 1 corpus stays green. |
+| Unresolved trades (no `feature`) are counted. | One count per run and a warning for each [provable match](#migrating-to-format-2) that would not duplicate another trade. |
 
-The compiler lowers the trades (see [Library files](#stored-and-derived-data)): it fails in format 2 when an
-anchor several base classes hold has no `class` (in format 1 it leaves that trade unresolved), and it writes the trades into `trades.json` only.
+The compiler rejects a trade without `class` when several base classes hold the anchor. It writes the trades only to `trades.json`.
 
 #### Class statistics
 
@@ -320,7 +317,7 @@ Some archetypes change a value that the class page prints as a row or in the cla
 heading. `feature` takes five reserved anchors for these values (#940). They need no new corpus
 format.
 
-| `feature` | The value | Printed names that `migrate-trades` resolves |
+| `feature` | The value | Printed names that the checker recognises |
 |---|---|---|
 | `class-skills` | The class skill list | `Class skills`, `Class skill list` |
 | `skill-ranks` | The skill ranks per level | `Skill ranks`, `Skill ranks per level`, `Skill points per level` |
@@ -347,8 +344,7 @@ format.
   the mystery and Crossblooded (sorcerer) those of the bloodline. So nothing reads `class-skills` from
   a section heading: only the printed name of a trade, or a person, gives it.
 - **`Skills` alone proves nothing.** Cad, Gladiator, Sensei and Sohei print class skills under that
-  heading, and Eldritch Scoundrel means class skills and skill ranks. `migrate-trades` leaves a trade
-  with that name unresolved. Write the feature by hand.
+  heading, and Eldritch Scoundrel means class skills and skill ranks. Write the feature by hand.
 - **A printed sentence may say only "skills".** Eldritch Scoundrel prints "This alters the rogue's
   skills." and Cave Dweller "This alters the barbarian's skills." A trade on `class-skills` or
   `skill-ranks` states that word and covers the sentence, whatever its printed name. A trade on
@@ -373,23 +369,10 @@ conflict, like two that change one feature (decision `2026-12-23-class-statistic
 
 #### Migrating to format 2
 
-`cargo xtask corpus-migrate-trades <dir> [--review <file>]` (`cast-iron-corpus migrate-trades`;
-the generic `migrate` runs the same step without the review file, and then the layout step of
-format 3) converts a format 1 corpus
-in place and writes `format = 2` to `corpus.toml`. It is idempotent: a second run on a migrated
-corpus changes no byte, and it never changes a trade that already has a `feature`, so a fix from
-the review queue survives. Run it on a clean checkout, then `check` and `fmt --check`.
+The [v1.4.0 converter](#format-versions) used these rules. The checker still uses them to suggest a feature for an unresolved trade. It never rewrites the trade.
 
-For each archetype and class option it merges the printed names with what the base-class headings
-prove:
+A match needs exactly one heading. Ignore ability tags, articles and the base class’s own name.
 
-1. A trade that the format 1 reader linked by slug is judged again by the rules below (the
-   reader proves less: `Trap sense +3` and the anchor `trap-sense-3`). The same feature stays, a
-   better proof replaces it, and no proof leaves the trade unresolved. A feature written in
-   format 2 is never judged.
-2. A trade without a feature is resolved only when the printed name proves it. Each rule needs
-   exactly one heading to match, and the name is read without an ability tag, article, or the base
-   class's own name:
    - **exact:** the name slugs to the slug of a heading's text, or to a heading anchor without a number in it (`trap-sense-3` may be a suffix that kept two headings apart, so it never proves `Trap sense +3`);
    - **tokens:** the name and the heading have the same words in any order, a plural read as its
      singular (`Investigator talents` is `Investigator Talent (Ex or Su)`);
@@ -400,46 +383,6 @@ prove:
      heading, and the levels (1 to 20) become `levels`;
    - **qualifier:** the name is a feature plus one number or one trailing parenthesis
      (`Poison resistance +4`, `Touch treatment (minor)`); it becomes `power`.
-3. When two trades of one key would name the same feature at a shared level and power (a book
-   that prints `Smite evil` twice, or two overlapping lists of bonus feats), the later one stays
-   unresolved, so the migrated corpus passes the overlap rule. Only a feature that this run
-   resolved, or that the format 1 reader resolved, gives way; a format 2 feature stays as written.
-4. An entry whose normal part prints `**Replaces:**` or `**Alters:**` lines for a key that has no
-   trade gets one unresolved trade per printed name first, then step 2.
-
-The drift check reads trade sentences only. So `corpus-check` rejects the trades that the migration
-writes from rows, until the entry prints a sentence for each.
-
-A position in a list, the length of a list, a name that only starts with or contains a feature
-name (`Improved evasion` is not `Evasion`), a list of numbers (`Armor training 1, 2, 3, and 4`),
-and an anchor that two base classes hold, whatever their heading texts (an archetype of two classes), prove nothing. Those trades
-keep `feature` absent. They go to the review queue, a TSV (`generated/trade-review.tsv` for the
-xtask command, `trade-review.tsv` in the current directory for the binary; never inside the
-corpus) with one row per unresolved trade in entry id and trade order:
-
-| Column | Content |
-|---|---|
-| `id`, `kind`, `trade`, `op`, `printed` | The entry, its kind, the trade's 1-based position, `replaces` or `alters`, the printed name. `trade` is 0 for a line that has no trade. |
-| `reason` | `no-heading` (no heading has the name's words), `ambiguous-heading`, `ambiguous-class`, `unusable-qualifier`, `level-out-of-range`, `ordinal-is-not-a-level`, `duplicate-feature` (the same feature as an earlier trade of the key), `no-base-class`, `variant-only` (a class option prints the line only below its normal part, in a variant such as a subdomain, so a trade would disagree with the drift check), or `old-anchors-only` (an old anchor list with no printed name). |
-| `candidates` | For an ambiguous reason, the headings (`class#anchor`) or classes. |
-| `unclaimed_old_anchors` | The anchors of the old format 1 list for the same key that no trade of the entry claims. They are not guessed at; they are the reviewer's lead. |
-
-**Format 1** wrote four lists instead: `replaces` and `alters` (the printed names, in print
-order) and `replaces_features` and `alters_features` (heading anchors, in print order). The
-reader still accepts format 1 and lowers the lists to trades. A trade resolves only when its whole
-printed name, without an ability tag, slugs to an anchor of its list: `Bravery (Ex)` resolves to
-`bravery`. Position and length prove nothing. The old lists left out every printed name that no
-heading matched, so two lists of equal length can pair the wrong names, and a composite name such
-as `Hunter's bond, 2nd favored enemy` next to `hunter-s-bond` is only partly that feature. Every
-other trade stays unresolved, because a wrong link is worse than none. When the anchors of the
-resolved trades are not exactly the list as read (a different order, or an anchor that no name
-reaches), the reader keeps the list so that `fmt` writes the file back unchanged, and
-`corpus-check` still validates it. An anchor that several base classes hold cannot name a class in
-format 1, so the compiler leaves that trade unresolved rather than fail. Format 1 cannot write a
-`class`, `levels` or `power`, a feature that is not the slug of its printed name, or a list that mixes `replaces` and `alters` in other than that
-order; `corpus-check` rejects such a trade in a format 1 corpus. The command above migrates
-a corpus (#451). The corpus repository applied it in v0.1.33 (#452); the pinned corpus is
-format 2, and this tool still reads format 1.
 
 ### Feature facts (format 4)
 
@@ -475,7 +418,6 @@ trades = [
 | `features[].level` | | Optional whole number from 1 to 20 (the reader refuses other numbers): the level at which the feature is gained. Leave it out when the feature has no single level (a choice among several, or a feature that the book does not tie to one level); an entry may mix features with and without a level. |
 | `trades[].by` | `archetype`, `class_option` | Optional **list** of strings, even for one feature: the `anchor`s of the same entry's `features` whose printed text states the trade, in body order, each once. One trade names every feature that prints it. A trade with no `by` is a trade that the book prints outside any feature: in the opening text, before the first feature (the code of conduct of a tyrant, say), or under a scaffold heading such as "Bonus Feats" wherever it sits (see the checks below). Written last in the trade's inline table (after `feature`, `class`, `levels`, `power`). |
 
-A format 3 corpus holds neither key, and its reader refuses them and says that they need format 4.
 
 ### Ability type of a class option
 
@@ -495,13 +437,11 @@ ability_type = "Su"
 | `ability_type` | `class_option` | Optional string: the printed text **inside** the parentheses of an ability tag, as printed. `Ex`, `Su`, `Sp`, or a combination that the tag reader accepts (`headings::split_heading_tag`, `power::split_ability_tag`): `Ex or Sp`, `Su, Sp`, `Ex and Su`. No parentheses, no space around it. Written after `group`. Not written when absent. |
 
 `corpus-check` refuses a value that is not such a tag text, and refuses the key on any other kind. The key
-is additive and optional, so the corpus format number does not change: a corpus of any format reads it,
+is additive and optional, so the corpus format number does not change: the current reader accepts it,
 and a reader that does not know it is told by the check, not by a format number. The app shows the tag
 after the title (`Agony (Su)`); the title, its sort key, its search text and its links stay without it
 (decision `2026-11-27-class-option-ability-type`).
-Format 4 changes no existing key and no existing default, so the step from format 3
-(`cargo xtask corpus-migrate-features <dir>`, also part of `corpus-migrate`) rewrites only the
-`format` line of `corpus.toml`, and a rerun finds nothing to do.
+
 
 `corpus-check` holds these rules:
 
@@ -526,19 +466,25 @@ entry of a compiled library).
 ## `corpus.toml`
 
 ```toml
-format = 1
+format = 4
 
 [defaults]
 license_refs = ["ogl-1.0a", "legal#community-use"]
 ```
 
-`format` is the corpus format version. This tool reads formats 1, 2, 3 and 4. Format 2 changes the trade
-keys (see [Trades](#trades)); format 3 changes the book layout (see [Books](#books-format-3)); format 4 adds the feature facts (see [Feature facts](#feature-facts-format-4)). A reader refuses a corpus whose format it
-does not know, and the message names the command that converts it
-(`cast-iron-corpus migrate`). `[defaults]` declares, once, the values an entry
-omits. Today that is `license_refs`.
+The reader accepts corpus format 4. `[defaults]` supplies values that entries omit, currently `license_refs`.
 
 ### Format versions
+
+For an older corpus run `cargo xtask corpus-migrate <dir>` from the **v1.4.0** checkout first.
+Then check the result with the current reader.
+
+- Format 1 used four separate trade lists. v1.4.0 reads and converts them.
+- Format 2 combined trades in one list and still stored all books together. v1.4.0 reads and converts it.
+- Format 3 split curated books into individual files. v1.4.0 reads and converts it.
+- Format 4 adds [feature facts](#feature-facts-format-4) and the `by` key on trades.
+
+The version of `aliases.toml` and the installed library formats are independent of this number.
 
 The format number changes when the files mean something different: a renamed
 key, a new default, a different escape or layout rule. Adding an optional key
@@ -717,7 +663,7 @@ reviewed source material that an entry cannot express.
 |---|---|---|
 | `entries/*.json` | **Stored** as `entries/**/*.md` | The rules text and typed metadata are the corpus. |
 | `catalog.bin` | **Partly stored** | Publication metadata is reviewed source data in `publications.toml`. Entry stubs, `source`, `shard`, and `entry_count` are derived from the entries. |
-| `books.json` | **Partly stored**: formats 1 and 2 store every book in `books.toml`; format 3 stores only the curated books in `books/<publication-id>.toml` | A printed chapter order is a curated decision, not a function of the body text. A page-order list is a function of the `[[sources]]` pages, so the compiler derives it (see [Books](#books-format-3)). |
+| `books.json` | **Partly stored**: the corpus stores only the curated books in `books/<publication-id>.toml` | A printed chapter order is a curated decision, not a function of the body text. A page-order list is a function of the `[[sources]]` pages, so the compiler derives it (see [Books](#books-format-3)). |
 | `legal.json` | **Stored** as `legal.toml` | Licences and notices are reviewed legal text. |
 | `aliases.json` | **Stored** as `aliases.toml` | The legacy map is a reviewed compatibility decision. |
 | `relations.json` | **Derived** | It is exactly the entries' `relations` edges, sorted, with counts. A feat's prerequisite edges come from `prerequisite_feats`. Each edge is `[source, kind, target]`, or `[source, kind, target, label]` when it carries a label. |
@@ -734,11 +680,9 @@ reviewed source material that an entry cannot express.
 The rule of thumb: if two people could disagree about it, store it; if a
 deterministic pass over the entries can produce it, derive it.
 
-### Book nodes (`books.toml`, `books/<publication-id>.toml`)
+### Book nodes (`books/<publication-id>.toml`)
 
-A curated book is a `BookTree`: a tree of chapters in the curated order. Formats 1 and 2 store every
-book in one `books.toml`, a `BookIndex` with one `[[books]]` block per publication. Format 3 stores
-only the curated books, one block in each `books/<publication-id>.toml` (see [Books](#books-format-3)).
+Each curated book has one `[[books]]` block with its chapters in printed order.
 A `[[books.chapters]]` row (or a nested `children` row) has a `title`, an optional `entry`, an
 optional `anchor`, an optional `review` note, and `children`.
 
@@ -766,26 +710,20 @@ hand edit to a body cannot leave a stale link list.
 
 ### Books (format 3)
 
-Format 3 (#425) stores the printed chapter structure of the curated books only. Of the 439 books of
-corpus v0.1.25, 16 have one (the printed contents of Core Rulebook, Bestiary, and so on). The other 423
-were page-order lists that the page of each entry already determines: 2.49 MB of the 4.40 MB
-`books.toml`, which the compiler can rebuild. The compiler now rebuilds them.
+The compiler derives page order for publications without a curated chapter structure.
 
 ```text
 books/<publication-id>.toml     one curated book: exactly one [[books]] block, `source` = the file stem
 ```
 
-The file keeps the `[[books]]` block of formats 1 and 2 (`source`, `title`, `basis`, `review`,
-`[[books.chapters]]`). A curated file may not hold a top-level chapter titled `Page order`, `Unpaged` or
-`New entries (page order)`: those titles belong to the compiler, and `corpus-check` rejects them. A
-format 3 corpus has no `books.toml`, and a corpus holds one layout or the other.
+The block holds `source`, `title`, `basis`, `review` and `[[books.chapters]]`. The top-level titles
+`Page order`, `Unpaged` and `New entries (page order)` are reserved for the compiler.
 
 **What the compiler builds.** `book_index` (in `crates/corpus`, called by the compiler and by
 `corpus-check`) gives every publication one book, in this order:
 
 1. **A curated file wins.** Its chapters are kept as written. The compiler adds one last, hidden chapter,
-   `New entries (page order)`, that holds the members the curated tree does not place (formats 1 and 2
-   stored that chapter in the file). The app never shows it; reachability reads it.
+   `New entries (page order)`, for members the curated tree omits. Only the reachability check uses it.
 2. **Every other publication is derived.** The *members* are the entries whose `source_ids` name the
    book. The *page* of a member is its first `[[sources]]` row for that book that has a page, read as
    its leading integer: `12-14` and `12, 14` give 12; `inside cover` gives none. A member with a page
@@ -803,28 +741,15 @@ format 3 corpus has no `books.toml`, and a corpus holds one layout or the other.
    lowercase ASCII letters and digits, then the publication id. The title of a derived book is its
    publication title.
 
-`corpus-check` gains these rules for format 3:
+The checker enforces these rules.
 
 - a curated file's name is its `source`, the `source` has a row in `publications.toml`, and the file has
   exactly one block;
 - the reserved chapter titles are rejected in a curated file;
-- the placement rule of formats 1 and 2 still holds for the curated nodes (the book must be in the
-  entry's `source_ids`); a derived placement is a member by construction;
-- a `[[sources]]` `page` must be `N`, `N-N`, a comma list of those, or `inside cover`. In the
-  single `books.toml` layout a page that is not one only warns, because the stored lists do not read
-  pages. In the split layout it is a problem, whatever the `format` number says (a split corpus below
-  format 3 is a half-migrated one).
+- the book must be in each placed entry's `source_ids`
+- a `[[sources]]` page must be `N`, `N-N`, a comma list of those, or `inside cover`.
 
-`cargo xtask corpus-migrate-layout <dir>` (or `cast-iron-corpus migrate-layout`) cuts a `books.toml` into
-the curated files and removes it: a book with a top-level chapter other than the three above is curated;
-every other book gets no file. It is idempotent, and a crash leaves `books.toml` in place, so a rerun
-converges. It declares format 3 only for a format 2 corpus. A format 1 corpus still has the trades
-migration to run, and the reader accepts the split layout in a format below 3 with a warning. The
-registered `migrate` chain is 1 to 2 (trades), then 2 to 3 (this cut, writing `format = 3`), so
-`migrate` takes a format 1 corpus to format 3 in one run.
-
-The library does not change: `books.json` keeps its shape, so neither `SCHEMA_VERSION` nor
-`INDEX_FORMAT_VERSION` moves. The content version changes with the data, as for any pin.
+The library keeps the same `books.json` structure.
 
 ### Coverage
 
@@ -997,7 +922,7 @@ braces is an error, not heading text. This example is from Special Abilities
 (Core Rulebook).
 
 **Linked headings carry an explicit anchor.** A heading that any entry body link
-or any `books.toml` node reaches carries `{#anchor}`. Only a heading that nothing
+or any curated book node reaches carries `{#anchor}`. Only a heading that nothing
 links to may omit it; the client then derives the URL key `sec-<slug of the
 text>` (with `-2`, `-3` for repeats). The rule keeps a link alive when someone
 edits a heading's text: the anchor does not move with the words. The anchor
@@ -1357,10 +1282,10 @@ file and line, when:
 - a publication is marked `third_party = true` but its copyright line names Paizo;
 - a publication's `series_kind` is not one of `adventure-path`, `module` or `society`, or a
   series field is missing or present against its kind (see "Series fields" above);
-- a body link or a `books.toml` anchor is not a heading key of the target entry
+- a body link or a curated book anchor is not a heading key of the target entry
   (the message names the linking file, the target file and its headings, and
   the fix);
-- a `books.toml` node places an entry in a book that is not in the entry's `source_ids`. This holds
+- a curated book node places an entry in a book that is not in the entry's `source_ids`. This holds
   for every node with an entry, in a printed chapter, a catch-all, `Page order` or `Unpaged`
   chapter alike. The message names the line, the book, the node title, its top-level chapter, the entry and its
   `source_ids`. Remove the placement, or add the book to `source_ids` when it prints the entry;
@@ -2272,60 +2197,6 @@ The one allowance is `Details` in a class option without `features`: the compani
 masterpieces, ranger traps and Hellknight orders were left out of the rewrite (ruling Q2 on #540).
 See [import rows are errors](decisions/2026-12-22-import-rows-are-errors.md).
 
-### Power layout
-
-This section applies to formats 1 to 3 only. Format 4 rejects these rows (see "Import rows"), so
-the check below does not run there.
-
-A class-option power (a school power, revelation, hex, curse, spirit ability or domain power)
-is a bold name paragraph followed by labeled rows. The decision
-[`2026-11-20-class-option-power-layout`](decisions/2026-11-20-class-option-power-layout.md)
-fixes one canonical order for the rows, so that the app can show the power as printed prose
-without reordering anything:
-
-```markdown
-**Resistance (Ex)**
-
-**Gained:** At 1st Level
-
-**Passive:** You gain resistance 5 to an energy type of your choice.
-
-**At 11th level,** this resistance increases to 10.
-```
-
-The order is: the name (one bold span, no colon); an optional `Gained` row (`At Nth Level`); an
-optional `Flavor` row; an optional `Choice` row and an optional `Info` row, in either order; the
-effect: one effect row (`Passive`, `Ability`, `Standard`, `Move`, `Swift`, `Immediate`, `Free`,
-`Full-round` or `Benefit`), or two, a `Passive` or `Ability` row and an action row (`Standard`,
-`Move`, `Swift`, `Immediate`, `Free` or `Full-round`) in print's order, each with its continuation,
-as unlabeled paragraphs directly after the row; an optional `Usage` row; the upgrades, one line per level, each
-`**At Nth level,** sentence` in strictly ascending level and above `Gained`; an optional `Prereq`
-row, then an optional `Replaces` row; every other row in its source order, where unlabeled
-paragraphs directly after a `Special` row continue its note. Every row has content. A legacy label
-(`Action`, `Fullround`, `Passive Ability`, `Standard Action`, a numbered label such as `Ability2`, or
-`At Nth Level:`) and a plain-text upgrade (`At 8th level: ...`) are not canonical. A block that is a
-section label and not a power (`Base Evolutions`, `Bonus Spells`, `Discipline Powers`, `Domain
-Spells`, `Patron Spells`, `Replacement Domain Spells`) is never a candidate. The text and the order
-are the only change from the old import: the files keep the same syntax, so this is not a corpus
-format change. The decision
-[`2026-11-21-class-option-power-owner-cases`](decisions/2026-11-21-class-option-power-owner-cases.md)
-holds the rules for the two effect rows, `Special`, `Choice` and `Info`, and the section labels.
-
-Below format 4, `corpus-check` runs the shared classifier and validator
-(`cast_iron_schema::power`) on every entry of kind `class_option`. A *candidate* is a name
-directly followed by a row, a lead or a legacy upgrade, with a power marker in the run that
-extends to the next boundary or name. A boundary is a heading, list, table, quote, stat block,
-entry link or styled paragraph (`statline` or `indented`). Each candidate that fails
-validation is reported as an **error** with its path and line, the entry id, the power name and
-every reason:
-
-```text
-error: entries/hex/evil-eye.md:15: [powers] entry `ref/hex/evil-eye`: the power `Evil Eye (Su)` is not in the canonical form: `Flavor` is out of order [out-of-order]; the legacy label `At 8th Level:` [legacy-label]
-```
-
-A last line counts the failing powers and the entries that hold a power. That line is a **warning**
-and stays informational. The rule has been an error since the pin of corpus v0.1.35
-(phynics/cast-iron-data#88, phynics/cast-iron#557).
 
 ### Class-option residue
 
@@ -2369,7 +2240,7 @@ normalizes them:
 | a link to a heading that has no `{#anchor}` | the heading gets `{#its-key}` |
 | blanks at the end of a line | none |
 
-A TOML file (`corpus.toml`, `publications.toml`, `option-groups.toml`, `books.toml`, `legal.toml`,
+A TOML file (`corpus.toml`, `publications.toml`, `option-groups.toml`, `books/<publication-id>.toml`, `legal.toml`,
 `exclusions.toml`, `history.toml`, `aliases.toml`) is read and written back by
 the tool, so a comment in it does not survive `fmt` and fails `--check`.
 
@@ -2388,11 +2259,13 @@ who do not build Cast Iron. It is copied into `cast-iron-data`.
   revision, then runs `check .` and `fmt --check .`.
 - `.github/pull_request_template.md`: the checklist for a data pull request.
 
-The `cast-iron-corpus` binary (`cargo install --git ... cast-iron-corpus`) has
-five commands: `check [DIR] [--drift-report FILE]`, `fmt [--check] [DIR]`,
-`migrate [DIR]`, `migrate-trades [DIR] [--review FILE]`, and `migrate-layout [DIR]`. It depends only on the
-corpus and schema crates. The same code runs behind `cargo xtask corpus-check`,
-`corpus-fmt`, `corpus-migrate`, `corpus-migrate-trades`, and `corpus-migrate-layout`.
+The `cast-iron-corpus` binary has three commands. The same code runs through `cargo xtask`.
+
+| Command | xtask |
+|---|---|
+| `check [DIR] [--drift-report FILE]` | `corpus-check` |
+| `fmt [--check] [DIR]` | `corpus-fmt` |
+| `migrate [DIR]` | `corpus-migrate` |
 
 ## Determinism
 
@@ -2424,8 +2297,3 @@ index also holds the printed text of the row, which the list shows.
 
 A value outside this table is listed in `generated/reports/refused-rows.tsv`; the entry keeps its
 text and the filter does not find it.
-
-`cargo xtask corpus-migrate-family-kinds <dir>` sets the two kinds on an older corpus. In
-`entries/faith/` it converts a `rule` that prints `Alignment`, `Pantheon`, `Areas of Concern` and
-`Favored Weapon`; in `entries/template/`, one that prints `Challenge rating` and `Acquired`,
-`Inherited` or `Simple`. It changes the `kind` line only and lists the entries it leaves out.

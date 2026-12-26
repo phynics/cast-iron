@@ -1,4 +1,4 @@
-//! The sections of an entry: its index (`views::page_index`), the contents list of a creature, and
+//! The sections of an entry: its index (`views::page_index`), the fallback contents list, and
 //! heading-aware search matching.
 
 use crate::class_sections::Section;

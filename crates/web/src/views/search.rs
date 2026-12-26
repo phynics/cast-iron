@@ -18,7 +18,7 @@ use crate::views::book_tier::Tier;
 use crate::views::categories as menus;
 use crate::views::filter_menu::{
     FilterMenuButton, MenuSpec, MenuState, MultiFilterMenuPanel, MultiOption, button_id,
-    focus_by_id, multi_trigger_text, one_open, panel_id,
+    focus_without_scroll, multi_trigger_text, one_open, panel_id,
 };
 use crate::views::icons;
 use crate::views::list_controls::{LIST_ID, strip_frame};
@@ -802,24 +802,6 @@ pub fn marked(text: &str, ranges: &[(usize, usize)]) -> Vec<AnyView> {
         .collect()
 }
 
-/// The discovery snapshot for one selection revision. Search asks for it from the search
-/// effect, both chip-total memos, and the idle panel; rebuilding it each time rescanned the
-/// whole catalog once per caller.
-pub(crate) fn discovery_for(
-    library: &crate::library::Library,
-    cache: StoredValue<Option<(u64, Rc<crate::discovery::Discovery>)>, LocalStorage>,
-    revision: u64,
-) -> Rc<crate::discovery::Discovery> {
-    if let Some((cached, discovery)) = cache.get_value()
-        && cached == revision
-    {
-        return discovery;
-    }
-    let discovery = Rc::new(library.discovery());
-    cache.set_value(Some((revision, discovery.clone())));
-    discovery
-}
-
 /// The hint under the result count when the address names a book that the library does not hold.
 pub const MISSING_BOOK_LINE: &str =
     "A book in this link isn't in your library, so it can't match anything.";
@@ -943,7 +925,6 @@ pub fn Search() -> impl IntoView {
     // The rows of each kind for these words. `None` before the reader has asked for something.
     let kind_rows = RwSignal::new(None::<Vec<(EntryKind, usize)>>);
     let section_total = RwSignal::new(0usize);
-    let discovery_cache = StoredValue::new_local(None::<(u64, Rc<crate::discovery::Discovery>)>);
     // The entries that the last limit named. What an entry refers to can change with the active
     // books, so the selection is part of the key.
     let limit_cache = StoredValue::new_local(None::<((u64, Linked), Rc<Limit>)>);
@@ -1016,7 +997,7 @@ pub fn Search() -> impl IntoView {
         let library = library.clone();
         Effect::new(move |previous: Option<SearchState>| {
             let revision = library.selection_revision().get();
-            let discovery = discovery_for(&library, discovery_cache, revision);
+            let discovery = library.discovery();
             let revision_state = revisions.get().flatten();
             let counts_state = revision_state.clone();
             let counts_row =
@@ -1419,9 +1400,10 @@ pub fn Search() -> impl IntoView {
 
     let count_library = library.clone();
     let kind_counts = Memo::new(move |_: Option<&Vec<(EntryKind, usize)>>| {
-        let revision = count_library.selection_revision().get();
+        count_library.selection_revision().track();
         let state = revisions.get().flatten();
-        discovery_for(&count_library, discovery_cache, revision)
+        count_library
+            .discovery()
             .kind_counts_counted(|id| state.as_ref().is_none_or(|state| !state.hides(id)))
     });
     // One pass over the eligible entries for every publication chip. Computing this inside
@@ -1429,18 +1411,16 @@ pub fn Search() -> impl IntoView {
     // seconds of work on a library with hundreds of publications.
     let source_totals_library = library.clone();
     let source_totals = Memo::new(move |_| {
-        let revision = source_totals_library.selection_revision().get();
+        source_totals_library.selection_revision().track();
         let state = revisions.get().flatten();
         // An entry counts once under every member book, like the index chips do.
-        crate::membership::count_by_book(
-            discovery_for(&source_totals_library, discovery_cache, revision)
-                .entries()
-                .filter(|stub| {
-                    state
-                        .as_ref()
-                        .is_none_or(|state| !state.hides(stub.id.as_str()))
-                }),
-        )
+        crate::membership::count_by_book(source_totals_library.discovery().entries().filter(
+            |stub| {
+                state
+                    .as_ref()
+                    .is_none_or(|state| !state.hides(stub.id.as_str()))
+            },
+        ))
     });
     // Every publication chip is kept out of the DOM until its publication matches. The list is
     // rendered in the same order a reader sees, so keyboard focus follows the page.
@@ -1813,7 +1793,7 @@ pub fn Search() -> impl IntoView {
                         <button type="button" class="search-menu-clear" aria-label=name on:click=move |_| {
                             clear.run(());
                             // The cross goes away with the choice.
-                            focus_by_id(&button_id(&spec));
+                            focus_without_scroll(&button_id(&spec));
                         }>{icons::close()}</button>
                     }
                 })}
@@ -2222,7 +2202,7 @@ pub fn Search() -> impl IntoView {
                     on:click=move |_| {
                         reveal.update(|show| *show = !*show);
                         // The button is built again with its new words.
-                        request_animation_frame(|| focus_by_id("inactive-matches"));
+                        request_animation_frame(|| focus_without_scroll("inactive-matches"));
                     }>
                     {label}
                 </button>
@@ -2863,16 +2843,6 @@ mod tests {
         assert_eq!(facet_label("race_group", "monster_race"), "Monster races");
         assert_eq!(facet_label("race_group", "other_race"), "Other races");
         assert_eq!(facet_label("class_type", "npc"), "NPC");
-        // Both spellings read the same: the identifier form of the corpus before
-        // phynics/cast-iron-data#287, and the lower-case words after it.
-        for (value, label) in [
-            ("magicalBeast", "Magical Beast"),
-            ("magical beast", "Magical Beast"),
-            ("monstrousHumanoid", "Monstrous Humanoid"),
-            ("monstrous humanoid", "Monstrous Humanoid"),
-        ] {
-            assert_eq!(facet_label("creature_type", value), label);
-        }
         // Every lowercase creature type reads as a title, not as its index value.
         for (value, label) in [
             ("aberration", "Aberration"),
@@ -2881,6 +2851,8 @@ mod tests {
             ("dragon", "Dragon"),
             ("fey", "Fey"),
             ("humanoid", "Humanoid"),
+            ("magical beast", "Magical Beast"),
+            ("monstrous humanoid", "Monstrous Humanoid"),
             ("ooze", "Ooze"),
             ("outsider", "Outsider"),
             ("plant", "Plant"),

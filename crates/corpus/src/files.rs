@@ -224,26 +224,19 @@ pub fn read_option_groups(path: &Path, text: &str) -> Result<OptionGroups> {
     Ok(groups)
 }
 
-pub fn write_books(books: &BookIndex) -> String {
-    toml::to_string(books).expect("books serialize")
-}
-
-pub fn read_books(path: &Path, text: &str) -> Result<BookIndex> {
-    toml::from_str(text)
-        .map_err(|error| Error::new(path, toml_line(&error, text), format!("books: {error}")))
-}
-
 /// One curated book as `books/<publication>.toml` stores it: today's `[[books]]` block, exactly one.
 pub fn write_curated_book(tree: &BookTree) -> String {
-    write_books(&BookIndex {
+    toml::to_string(&BookIndex {
         books: vec![tree.clone()],
     })
+    .expect("curated book serializes")
 }
 
 /// Reads `books/<publication>.toml`. The file holds one `[[books]]` block, and its `source` is the
 /// file stem, so a file cannot name another book than its path does.
 pub fn read_curated_book(path: &Path, text: &str) -> Result<BookTree> {
-    let mut index = read_books(path, text)?;
+    let mut index: BookIndex = toml::from_str(text)
+        .map_err(|error| Error::new(path, toml_line(&error, text), format!("books: {error}")))?;
     if index.books.len() != 1 {
         return Err(Error::new(
             path,
@@ -1000,9 +993,12 @@ classes = []
                 }],
             }],
         };
-        let text = write_books(&books);
+        let text = write_curated_book(&books.books[0]);
         assert!(text.contains("collapse = true"), "{text}");
-        assert_eq!(read_books(Path::new("books.toml"), &text).unwrap(), books);
+        assert_eq!(
+            read_curated_book(Path::new("books/core-rulebook.toml"), &text).unwrap(),
+            books.books[0]
+        );
     }
 
     #[test]
@@ -1521,8 +1517,9 @@ classes = []
 
     #[test]
     fn bad_toml_names_a_line() {
-        let error = read_books(Path::new("books.toml"), "books = [").unwrap_err();
-        assert_eq!(error.path, Path::new("books.toml"));
+        let error =
+            read_curated_book(Path::new("books/core-rulebook.toml"), "books = [").unwrap_err();
+        assert_eq!(error.path, Path::new("books/core-rulebook.toml"));
         assert!(error.line >= 1);
     }
 }

@@ -1198,9 +1198,7 @@ impl SearchIndex {
         if sets.len() == 1 {
             return sets
                 .into_iter()
-                .next()
-                .unwrap()
-                .into_iter()
+                .flatten()
                 .filter(|&d| accept(d as usize))
                 .collect();
         }

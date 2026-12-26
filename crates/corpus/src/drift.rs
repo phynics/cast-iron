@@ -367,7 +367,7 @@ fn body_line(text: &str, matches: impl Fn(&str) -> bool) -> usize {
 
 fn field_line(text: &str, field: &str) -> usize {
     let prefix = format!("{field} = ");
-    // A corpus-format-2 entry holds `replaces` and `alters` as keys of the rows of one `trades` list.
+    // An entry holds `replaces` and `alters` as keys of the rows of one `trades` list.
     let row = format!("  {{ {field} = ");
     text.lines()
         .position(|line| line.starts_with(&prefix) || line.starts_with(&row))
@@ -951,44 +951,6 @@ pub fn unfielded_feat_labels(stored: &Stored) -> Vec<(&'static str, usize)> {
         ));
     }
     found
-}
-
-/// The items of every printed `**Replaces:**` or `**Alters:**` line in the normal part, in
-/// body order. One line may state several comma-separated items, and an entry may print
-/// several lines (oaths and medium spirits trade one power at a time), so the typed list is
-/// the concatenation of them all.
-fn printed_items(lines: &[String]) -> Vec<String> {
-    lines
-        .iter()
-        .flat_map(|line| line.split(','))
-        // Each line may end in its own period or semicolon, so strip the punctuation
-        // per item rather than from the joined text.
-        .map(|item| item.trim().trim_end_matches(['.', ';']).trim_end())
-        .filter(|item| !item.is_empty())
-        .map(str::to_string)
-        .collect()
-}
-
-/// The `**Replaces:**` and `**Alters:**` rows of the normal part, in body order, which the trade
-/// migration and the format-1 anchor check read.
-/// Each list is the concatenation of every such line in the entry.
-pub fn printed_replaces_alters(entry: &RuleEntry) -> (Vec<String>, Vec<String>) {
-    let body = normal_part(entry);
-    (
-        printed_items(&labelled_texts(body, "Replaces")),
-        printed_items(&labelled_texts(body, "Alters")),
-    )
-}
-
-/// The `**Replaces:**` and `**Alters:**` names printed anywhere in the body, variant and source
-/// subsections included. [`printed_replaces_alters`] reads only the normal part. A domain page
-/// prints the lines of its subdomains below the normal part, and this reads those too. The trade
-/// migration uses both.
-pub fn printed_replaces_alters_anywhere(entry: &RuleEntry) -> (Vec<String>, Vec<String>) {
-    (
-        printed_items(&labelled_texts(&entry.body, "Replaces")),
-        printed_items(&labelled_texts(&entry.body, "Alters")),
-    )
 }
 
 /// `replaces: bravery; alters: armor training`
@@ -2764,7 +2726,6 @@ mod tests {
                     })
                     .collect(),
                 trades,
-                ..Default::default()
             }),
             body,
         ))
@@ -2918,7 +2879,7 @@ mod tests {
             .entry;
             parent.id = EntryId::parse("ref/arc-fighter/parent").unwrap();
             let child = identical_entry(LEAD, mine()).entry;
-            crate::check::check(&crate::testkit::corpus_in_format(4, vec![parent, child])).drift
+            crate::check::check(&crate::testkit::corpus(vec![parent, child])).drift
         };
         let theirs = |op, levels: &[u8]| cast_iron_schema::Trade {
             by: vec!["holy-vessel".into()],
@@ -3481,7 +3442,6 @@ mod tests {
                     })
                     .collect(),
                 trades,
-                ..Default::default()
             }),
             body,
         )))

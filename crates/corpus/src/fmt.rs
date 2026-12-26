@@ -5,12 +5,12 @@
 //! numbers, double blank lines, a missing final newline, `*` for emphasis); `fmt`
 //! rewrites them. It also adds the explicit anchor to a heading that a link reaches.
 
-use crate::books::{BOOKS_DIR, BookLayout};
+use crate::books::BOOKS_DIR;
 use crate::config::write_config;
 use crate::entry::{entry_path, write_entry_with_access};
 use crate::error::Error;
 use crate::files::{
-    write_aliases, write_books, write_curated_book, write_exclusions, write_history, write_legal,
+    write_aliases, write_curated_book, write_exclusions, write_history, write_legal,
     write_option_groups, write_publication_list,
 };
 use crate::load::Corpus;
@@ -128,16 +128,11 @@ pub fn format_corpus(dir: &Path, write: bool) -> std::result::Result<FmtReport, 
             write_exclusions(&corpus.exclusions),
         ),
     ];
-    match corpus.layout {
-        BookLayout::Single => stored_files.push(("books.toml".into(), write_books(&corpus.books))),
-        BookLayout::Split => {
-            for tree in &corpus.books.books {
-                stored_files.push((
-                    format!("{BOOKS_DIR}/{}.toml", tree.source),
-                    write_curated_book(tree),
-                ));
-            }
-        }
+    for tree in &corpus.books.books {
+        stored_files.push((
+            format!("{BOOKS_DIR}/{}.toml", tree.source),
+            write_curated_book(tree),
+        ));
     }
     if let Some(history) = &corpus.history {
         stored_files.push(("history.toml".into(), write_history(history)));
@@ -178,7 +173,7 @@ mod tests {
     use super::*;
     use crate::config::write_config;
     use crate::entry::write_entry;
-    use crate::files::{write_books, write_exclusions, write_legal};
+    use crate::files::{write_exclusions, write_legal};
     use crate::testkit::{corpus, heading, link, paragraph, rule};
     #[test]
     fn fmt_puts_expanded_in_keys_in_canonical_order() {
@@ -246,7 +241,14 @@ mod tests {
             write_publication_list(&source.publications),
         )
         .unwrap();
-        fs::write(dir.join("books.toml"), write_books(&source.books)).unwrap();
+        fs::create_dir_all(dir.join("books")).unwrap();
+        for tree in &source.books.books {
+            fs::write(
+                dir.join(format!("books/{}.toml", tree.source)),
+                crate::files::write_curated_book(tree),
+            )
+            .unwrap();
+        }
         fs::write(dir.join("legal.toml"), write_legal(&source.legal)).unwrap();
         fs::write(
             dir.join("exclusions.toml"),
@@ -271,7 +273,7 @@ mod tests {
         write_tree(&dir, &source, &[]);
         let report = format_corpus(&dir, false).unwrap();
         assert!(report.changes.is_empty(), "{:?}", report.changes);
-        assert_eq!(report.files, 6);
+        assert_eq!(report.files, 5);
         let _ = fs::remove_dir_all(&dir);
     }
 
@@ -298,7 +300,7 @@ mod tests {
         };
         write_tree(&dir, &source, &[]);
         assert!(format_corpus(&dir, false).unwrap().changes.is_empty());
-        let text = fs::read_to_string(dir.join("books.toml")).unwrap();
+        let text = fs::read_to_string(dir.join("books/core-rulebook.toml")).unwrap();
         assert!(text.contains("collapse = true"), "{text}");
         let _ = fs::remove_dir_all(&dir);
     }
@@ -437,7 +439,7 @@ Some *emphasis* here.
             &source,
             &[(
                 "corpus.toml",
-                "# the defaults\nformat = 1\n\n[defaults]\nlicense_refs = [\"ogl-1.0a\", \"legal#community-use\"]\n",
+                "# the defaults\nformat = 4\n\n[defaults]\nlicense_refs = [\"ogl-1.0a\", \"legal#community-use\"]\n",
             )],
         );
         let report = format_corpus(&dir, false).unwrap();
@@ -469,7 +471,6 @@ Some *emphasis* here.
             }],
         };
         write_tree(&dir, &source, &[]);
-        crate::layout::migrate_to_split(&dir).unwrap();
         let report = format_corpus(&dir, false).unwrap();
         assert!(report.changes.is_empty(), "{:?}", report.changes);
         let file = dir.join("books/core-rulebook.toml");

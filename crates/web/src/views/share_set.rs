@@ -154,7 +154,10 @@ impl Panel {
             0
         };
         self.link_entry.store(mark, Ordering::Relaxed);
-        *self.reviewed.lock().unwrap() = if from_link {
+        *self
+            .reviewed
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = if from_link {
             String::new()
         } else {
             text.to_string()
@@ -223,7 +226,12 @@ impl Panel {
     fn finish(&self, asked_on: Option<u32>) {
         self.link_entry.store(0, Ordering::Relaxed);
         self.pending.set(None);
-        if self.entered.get_untracked() == *self.reviewed.lock().unwrap() {
+        if self.entered.get_untracked()
+            == *self
+                .reviewed
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+        {
             self.entered.set(String::new());
         }
         if !address_holds_link() {

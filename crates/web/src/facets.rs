@@ -239,11 +239,6 @@ pub fn facet_label(field: &str, value: &str) -> String {
         ("ability_type", _) => crate::powers::tag_in_words(&format!("({value})")),
         ("price_band", _) => price_band_named(value)
             .map_or_else(|| value.to_string(), |band| PRICE_BANDS[band].label.into()),
-        // The corpus spelled these two as identifiers before phynics/cast-iron-data#287. Drop
-        // these two arms with `LEGACY_CREATURE_TYPES` once the pin carries the lower-case
-        // words; `capitalize_words` then labels both.
-        ("creature_type", "magicalBeast") => "Magical Beast".into(),
-        ("creature_type", "monstrousHumanoid") => "Monstrous Humanoid".into(),
         ("creature_type", _)
         | (
             "class_type" | "trait_category" | "school" | "size" | "alignment" | "creature_subtype"

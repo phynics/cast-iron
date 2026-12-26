@@ -17,7 +17,7 @@ use crate::route::{Route, replace, use_route};
 use crate::views::book_series::display_title;
 use crate::views::book_tier::Tier;
 use crate::views::browse::BookListEntry;
-use crate::views::filter_menu::focus_by_id;
+use crate::views::filter_menu::focus_without_scroll;
 use crate::views::icons;
 use crate::views::util::Shared;
 use cast_iron_schema::SeriesKind;
@@ -250,7 +250,7 @@ impl Find {
                     <button type="button" class="count-action"
                         on:click=move |_| {
                             self.clear();
-                            focus_by_id(FIELD_ID);
+                            focus_without_scroll(FIELD_ID);
                         }>"Clear"</button>
                 })}
             </p>

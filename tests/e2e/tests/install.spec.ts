@@ -1,5 +1,5 @@
 import { test, expect, corpusLabel, distManifest } from "./fixtures";
-import { activeLibrary, cacheContents, columnEdges, contentCaches, installLibrary, waitReady } from "./helpers";
+import { activeLibrary, cacheContents, columnEdges, contentCaches, installLibrary, storedMeta, waitHomeIdle, waitReady, writeMeta } from "./helpers";
 import path from "node:path";
 
 const manifest = distManifest();
@@ -286,4 +286,28 @@ test("An insecure address gets a reason on the install screen instead of a downl
   await expect(page.getByRole("button", { name: "Download" })).toHaveCount(0);
   await expect(page.getByTestId("download-size")).toHaveCount(0);
   expect((await server.requests()).filter((path) => path.startsWith("content/"))).toEqual([]);
+});
+
+test("Interrupted cleanup keeps the active and paused libraries and runs once", async ({ page }) => {
+  await installLibrary(page);
+  await writeMeta(page, "cache_cleanup", "older app");
+  await writeMeta(page, "pending_install", { content_version: "paused", started_at: 1, files_total: 3 });
+  const paused = "cast-iron-content-paused";
+  const old = "cast-iron-content-old";
+  await page.evaluate(async names => {
+    for (const name of names) await caches.open(name);
+  }, [paused, old, "unrelated"]);
+  await page.context().setOffline(true);
+  await page.reload();
+  await waitReady(page);
+  await waitHomeIdle(page);
+  await expect.poll(() => storedMeta(page, "cache_cleanup")).not.toBe("older app");
+  const names = () => page.evaluate(() => caches.keys());
+  expect(await names()).toEqual(expect.arrayContaining([cacheName, paused, "unrelated"]));
+  expect(await names()).not.toContain(old);
+  await page.evaluate(name => caches.open(name).then(() => {}), old);
+  await page.reload();
+  await waitReady(page);
+  await waitHomeIdle(page);
+  expect(await names()).toContain(old);
 });
