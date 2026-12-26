@@ -163,7 +163,9 @@ largest_file_bytes = 30970000
 # is on screen) brought the build to 5,084,700 bytes.
 # Retrying interrupted cache cleanup under the install lock and guarding delayed focus (#1142),
 # together with the creature index (#1218), brought the build from 5,084,956 to 5,092,310 bytes.
+# Feat chains (#1183): the two-pane browser, follower search and the outline of mandatory steps
+# added 35,070 bytes to the 5,092,310 of main. Measured 5,127,380 bytes.
 # Creature stat block search (#1228) adds the on-demand lookup, scope and linked excerpts to both
-# creature lists. Measured 5,108,752 bytes (+16,442 over 5,092,310). No new library file.
-# The approved limit leaves 5,548 bytes of room.
-wasm_bytes = 5114300
+# creature lists. Measured 5,153,136 bytes (+25,756 over 5,127,380). No new library file.
+# Keep about 4 KB of room.
+wasm_bytes = 5157200

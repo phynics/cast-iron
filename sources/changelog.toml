@@ -21,6 +21,7 @@
 version = "1.6.0"
 corpus = "v1.0.0"
 app = [
+  "Find any feat in a chain and follow its branches beside the list or on a screen of their own.",
   "In Creatures and Add creatures, search stat blocks and see which line matched in each set.",
 ]
 library = []
