@@ -37,10 +37,13 @@ impl Scope {
         let library = library.clone();
         let mut started = false;
         effect(move || {
-            if !active.get() || started {
+            // Only a scope change retries a failure. Leave an in-flight load or a
+            // successful result alone when the reader switches back.
+            if !active.get() || (started && !loaded.with_untracked(|r| matches!(r, Some(Err(_))))) {
                 return;
             }
             started = true;
+            write.set(None);
             let part = late_part();
             let library = library.clone();
             leptos::task::spawn_local(async move {
@@ -153,15 +156,25 @@ impl Matches {
 
     pub fn lines(&self, id: &EntryId) -> AnyView {
         let lines = self.index.matching(id, &self.terms).map(|set| {
-            let evidence = set.excerpts(&self.terms).into_iter().map(|excerpt| {
+            let mut fields = set.excerpts(&self.terms).into_iter().map(|excerpt| {
                 view! {
                     <span class="stat-excerpt">
                         <b>{marked(excerpt.label, &excerpt.label_marks)}</b>" "
                         {excerpt.before.then_some("… ")}{marked(excerpt.value, &excerpt.marks)}{excerpt.after.then_some(" …")}
                     </span>
                 }
-            }).collect_view();
-            if let Some((title, anchor)) = &set.heading {
+            });
+            let evidence = fields.by_ref().take(2).collect_view();
+            let more = (fields.len() > 0).then(|| {
+                let count = fields.len();
+                view! {
+                    <details>
+                        <summary>{crate::fmt::pluralize(count, "more field", "more fields")}</summary>
+                        {fields.collect_view()}
+                    </details>
+                }
+            });
+            let first = if let Some((title, anchor)) = &set.heading {
                 view! {
                     <a href=Route::entry_at(id.clone(), Some(anchor.clone())).href()>
                         <strong>{title.clone()}</strong>" · "{evidence}
@@ -169,7 +182,8 @@ impl Matches {
                 }.into_any()
             } else {
                 evidence.into_any()
-            }
+            };
+            (first, more)
         }).collect_view();
         view! { <div class="stat-matches">{lines}</div> }.into_any()
     }

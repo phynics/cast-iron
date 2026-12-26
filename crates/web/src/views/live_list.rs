@@ -505,6 +505,9 @@ fn page(
         move || {
             let narrowed = narrowed();
             let Some(count) = shown.with(|rows| rows.as_ref().map(Vec::len)) else {
+                if stats.is_some_and(|s| s.error().is_some()) {
+                    return ().into_any();
+                }
                 return "Loading…".into_any();
             };
             let line = if companions.get() {
@@ -593,7 +596,9 @@ fn page(
                 return view! { <p class="error" role="alert">{text}</p> }.into_any();
             }
             if let Some(text) = stats.and_then(|s| s.error()) {
-                return view! { <p class="error" role="alert">{text}</p> }.into_any();
+                return view! {
+                    <p class="error" role="alert">{text}" Switch to Name and back to Stat block to retry."</p>
+                }.into_any();
             }
             let (applied, name, group, sort) = state.get();
             let Some(rows) = shown.get() else {

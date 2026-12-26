@@ -105,11 +105,21 @@ pub struct Excerpt<'a> {
 
 impl Set {
     fn add(&mut self, pair: Pair) {
-        let row = Row {
+        let mut row = Row {
             label: pair.label,
             hidden: pair.hidden,
             value: plain_text(&pair.value),
         };
+        // The strip draws dice and remarks below hp, for example. An unlabeled note
+        // belongs to the same field. Labeled children (touch AC, etc.) stand alone.
+        for note in &pair.under {
+            if note.label.is_empty() {
+                if !row.value.is_empty() {
+                    row.value.push_str(" · ");
+                }
+                row.value.push_str(&plain_text(&note.value));
+            }
+        }
         let mut append = |word: &str, _, _| {
             self.words.push(' ');
             self.words.push_str(word);
@@ -120,19 +130,20 @@ impl Set {
         for_each_word(&row.value, append);
         self.rows.push(row);
         for under in pair.under {
-            self.add(under);
+            if !under.label.is_empty() {
+                self.add(under);
+            }
         }
     }
 
-    /// Explain every query word once, in printed order. Only the rows on screen pay for
+    /// Explain each word once per matching field. Only the rows on screen pay for
     /// word offsets, which are in the original UTF-8 even when normalization changed a word.
     pub fn excerpts(&self, terms: &Terms) -> Vec<Excerpt<'_>> {
-        let mut needed: Vec<&str> = terms.0.iter().map(|term| &term[1..]).collect();
+        let mut needed = Vec::with_capacity(terms.0.len());
         let mut excerpts = Vec::new();
         for row in &self.rows {
-            if needed.is_empty() {
-                break;
-            }
+            needed.clear();
+            needed.extend(terms.0.iter().map(|term| &term[1..]));
             let mut mark = |text: &str| {
                 let mut marks = Vec::new();
                 for_each_word(text, |word, start, end| {
@@ -253,6 +264,40 @@ mod tests {
         assert_eq!(line.label, "Feats");
         assert_eq!(line.label_marks, [(0, 5)]);
         assert_eq!(line.marks, [(8, 15)]);
+    }
+
+    #[test]
+    fn stat_search_reports_every_field_once_and_keeps_notes_with_their_field() {
+        let mut set = Set::default();
+        let field = |label: &str, value: &str| Pair {
+            label: label.into(),
+            value: vec![Inline::text(value)],
+            ..Default::default()
+        };
+        set.add(field("Special Attacks", "trample (see trample)"));
+        set.add(field("Feats", "Cleave, Trample"));
+        set.add(Pair {
+            under: vec![field("", "11d8+44"), field("", "fast healing 15")],
+            ..field("hp", "93")
+        });
+        set.add(Pair {
+            under: vec![field("touch", "14")],
+            ..field("AC", "25")
+        });
+        let evidence = set.excerpts(&Terms::new("tramp"));
+        assert_eq!(evidence.len(), 2);
+        assert_eq!(evidence[0].label, "Special Attacks");
+        assert_eq!(evidence[0].marks, [(0, 7)]);
+        assert_eq!(evidence[1].label, "Feats");
+        assert_eq!(evidence[1].marks, [(8, 15)]);
+        for query in ["11d8", "fast healing 15", "hp healing"] {
+            let hp = set.excerpts(&Terms::new(query));
+            assert_eq!(hp.len(), 1);
+            assert_eq!(hp[0].label, "hp");
+            assert!(hp[0].value.contains("11d8+44"));
+            assert!(hp[0].value.contains("fast healing 15"));
+        }
+        assert_eq!(set.excerpts(&Terms::new("14"))[0].label, "touch");
     }
 
     #[test]

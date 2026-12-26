@@ -12575,8 +12575,17 @@ button.cast-cell:enabled {
   overflow-wrap: anywhere;
 }
 
-.stat-matches .stat-excerpt + .stat-excerpt::before {
-  content: " · ";
+.stat-matches .stat-excerpt + .stat-excerpt {
+  display: block;
+  margin-block-start: var(--space-1);
+}
+
+.stat-matches summary {
+  position: relative;
+  z-index: 1;
+  padding-block: var(--space-2);
+  cursor: pointer;
+  color: var(--ink);
 }
 
 .entry-list .stat-matches > a {
