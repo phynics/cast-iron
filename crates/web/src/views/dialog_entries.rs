@@ -248,6 +248,8 @@ pub(super) fn phone_panel(
                         route::scroll_to_anchor_with(&anchor, true);
                     } else if let Some(section) = target.section() {
                         route::scroll_to_section(section);
+                    } else {
+                        route::scroll_to_top();
                     }
                 });
             }
@@ -272,22 +274,35 @@ pub(super) fn phone_panel(
         }
     });
 
-    move |event| {
+    let follow = move |event: web_sys::MouseEvent, selector: &str| {
         // A row may already have closed the panel before this click bubbles up. Its
         // history entry still owns the click until the browser reports the step back.
-        if route::layer_level(field) > 0
-            && super::spellcasting::plain_click(&event)
+        if super::spellcasting::plain_click(&event)
             && let Some(element) = event
                 .target()
                 .and_then(|e| e.dyn_into::<web_sys::Element>().ok())
-            && let Ok(Some(anchor)) = element.closest("a[href]")
+            && let Ok(Some(anchor)) = element.closest(selector)
+            && route::layer_level(field) > 0
+            && (field != super::cart::BAR_ID
+                || route::layer_level(super::page_index::BUTTON_ID) == 0)
             && let Some(href) = anchor.get_attribute("href")
         {
             event.prevent_default();
             link.set_value(Some(href));
             open.set(false);
         }
+    };
+    // Leaving via a primary tab must also consume the panel entry. Otherwise that
+    // expired entry blocks Forward to the tab after returning to this page.
+    if field != INSTALL_GUIDE {
+        let tab = window_event_listener(leptos::ev::click, move |event| {
+            if open.get_untracked() || entries.is_stepping() {
+                follow(event, "a.nav-link[href]");
+            }
+        });
+        on_cleanup(move || tab.remove());
     }
+    move |event| follow(event, "a[href]")
 }
 
 #[cfg(test)]

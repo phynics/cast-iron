@@ -32,7 +32,7 @@ use wasm_bindgen::{JsCast, closure::Closure};
 /// the finger is up.
 const AFTER_TAP: Duration = Duration::from_millis(300);
 
-const BUTTON_ID: &str = "page-index-button";
+pub(super) const BUTTON_ID: &str = "page-index-button";
 const PANEL_ID: &str = "page-index-panel";
 
 /// The link after the last row, to a page that belongs to the entry (the spell list of a class).
@@ -398,6 +398,11 @@ pub fn PageIndex(
                 // The address already names this place, so the link would change nothing and the
                 // page would stay where the reader scrolled it.
                 let here = current.get_untracked() == untrack(&target);
+                // On a phone the panel finishes the jump after closing its own
+                // entry and any cart underneath, even at the current address.
+                if here && route::layer_level(BUTTON_ID) > 0 {
+                    return;
+                }
                 if here {
                     event.prevent_default();
                 }

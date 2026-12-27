@@ -153,6 +153,17 @@ test("Choosing a section over the open cart closes both before the jump", async 
   await openRogue(page);
   await add(page, "Scout");
   const before = page.url();
+  const state = await historyState(page);
+  await bar(page).tap();
+  await expect(cart(page)).toBeVisible();
+  await tap(page, sections(page));
+  await index(page).locator('a[href*="s=archetypes"]').tap();
+  const archetypes = page.locator('[data-class-section="archetypes"]');
+  await expect(archetypes).toBeFocused();
+  await expect(archetypes).toBeInViewport();
+  await expect(index(page)).toBeHidden();
+  await expect(cart(page)).toBeHidden();
+  await expect.poll(() => historyState(page)).toEqual(state);
   await bar(page).tap();
   await expect(cart(page)).toBeVisible();
   await tap(page, sections(page));
@@ -215,6 +226,14 @@ test("Reload and returning from Books keep edits from an open cart", async ({ pa
     await expect(page).toHaveURL(scout);
     await expect(picks(page), how).toHaveText(["Scout"]);
     await expect(cart(page), how).toBeHidden();
+    if (how === "Books") {
+      await page.goForward();
+      await expect(page.getByRole("heading", { level: 1, name: "Books", exact: true })).toBeVisible();
+      await page.goBack();
+      await expect(page).toHaveURL(scout);
+      await expect(picks(page)).toHaveText(["Scout"]);
+      await expect.poll(() => historyState(page)).toEqual(state);
+    }
     await page.goBack();
     await expect(page.locator("#home-title")).toBeVisible();
   }
