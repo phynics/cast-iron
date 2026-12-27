@@ -2,7 +2,7 @@ import { goneAddress, remappedAddress } from "./legacy-addresses";
 import type { Page } from "@playwright/test";
 import { test, installedTest, expect, loadCorpus } from "./fixtures";
 import { goOffline } from "./fixtures";
-import { aliasOf, bodyText, bookTrees, chapterIds, corpusEntry, count, expectOnStrip, hitTitles, installLibrary, latestPrintingGroup, leaveSearch, listedChapters, memberBooks, visibleWithout, num, offNotice, openSearch, openSearchFilter, pct, searchField, searchFilter, searchFromHeader, searchIcon, searchKind, searchKindCount, searchRows, searchStrip, seedHome, showAllResults, startRows, storedMeta, storedRecentCount, waitControlled, waitHomeIdle, waitResults, writeMeta, bookSources, openManagedGroup } from "./helpers";
+import { afterRouteFrame, aliasOf, bodyText, bookTrees, chapterIds, corpusEntry, count, expectOnStrip, hitTitles, installLibrary, latestPrintingGroup, leaveSearch, listedChapters, memberBooks, visibleWithout, num, offNotice, openSearch, openSearchFilter, pct, searchField, searchFilter, searchFromHeader, searchIcon, searchKind, searchKindCount, searchRows, searchStrip, seedHome, showAllResults, startRows, storedMeta, storedRecentCount, waitControlled, waitHomeIdle, waitResults, writeMeta, bookSources, openManagedGroup } from "./helpers";
 
 const corpus = loadCorpus();
 const entries = [...corpus.entries.values()];
@@ -1162,7 +1162,11 @@ installedTest.describe("Touch Search", () => {
     await searchKind(page, "Spells").tap();
     await expect(kind).toContainText("Spells");
     const row = page.locator(`.results a.hit-link[href="#/entry/${spell.id}"]`);
-    await row.evaluate(el => el.scrollIntoView({ block: "center" }));
+    // Let the filter's scroll reset finish before positioning the result off center.
+    await waitResults(page, "fire");
+    await afterRouteFrame(page);
+    await row.evaluate(el => window.scrollBy(0, el.getBoundingClientRect().top - innerHeight * 0.6));
+    await afterRouteFrame(page);
     const top = () => row.evaluate(el => el.getBoundingClientRect().top);
     const before = await top();
     expect(await page.evaluate(() => scrollY)).toBeGreaterThan(200);
