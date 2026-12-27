@@ -202,7 +202,9 @@ pub(super) fn phone_panel(
     } else {
         use_context::<CartPanel>()
     };
-    let opened_on = StoredValue::new(None::<String>);
+    // Reload or Back from another page can mount the cart on its edited entry. Treat
+    // that as an open session too. A later Forward to an expired entry is not one.
+    let editing = StoredValue::new(field == super::cart::BAR_ID && route::layer_level(field) > 0);
     // Sections and Install can cover an open cart.
     let entries = DialogEntries::new(field, &[super::cart::BAR_ID]);
     let returned = move |_, own: bool| {
@@ -210,18 +212,15 @@ pub(super) fn phone_panel(
             open.set(false);
         }
         let target = link.try_update_value(Option::take).flatten();
-        let original = opened_on.try_update_value(Option::take).flatten();
+        let carry_edits = editing.try_update_value(std::mem::take).unwrap_or_default();
         if !route::is_current_arrival() {
             return;
         }
         // Removing an archetype replaces the address while the cart is open. Keep those
-        // edits on the page entry before hashchange can bring the old picks back. Skipping
-        // a stale marker on Forward never opened the cart and has no edits to carry over.
-        if let Some(original) = original
-            && original == route::current_hash()
-        {
+        // edits on the page entry before hashchange can bring the old picks back.
+        if carry_edits {
             let address = current.with_untracked(|route| route.href());
-            if address != original
+            if address != route::current_hash()
                 && let Ok(history) = window().history()
             {
                 route::replace_url_keeping_state(&history, &address);
@@ -243,12 +242,13 @@ pub(super) fn phone_panel(
             }
             // Repeating a link or changing only a trait filter has no arrival scroll.
             // A cart link still asks to focus the named heading.
-            if (from == target || from.only_cart_differs(&target))
-                && let Some(anchor) = target.anchor()
-            {
-                let anchor = anchor.into_owned();
+            if from == target || from.only_cart_differs(&target) {
                 request_animation_frame(move || {
-                    route::scroll_to_anchor_with(&anchor, true);
+                    if let Some(anchor) = target.anchor() {
+                        route::scroll_to_anchor_with(&anchor, true);
+                    } else if let Some(section) = target.section() {
+                        route::scroll_to_section(section);
+                    }
                 });
             }
         } else if !own && field != INSTALL_GUIDE {
@@ -266,7 +266,7 @@ pub(super) fn phone_panel(
             entries.set(0);
         } else {
             if shown && field == super::cart::BAR_ID {
-                opened_on.set_value(Some(route::current_hash()));
+                editing.set_value(true);
             }
             entries.set(u32::from(shown));
         }

@@ -192,6 +192,54 @@ test("A repeated cart link scrolls to the picked trait without an extra Back", a
   await expect(page).toHaveURL(original);
 });
 
+test("Reload and returning from Books keep edits from an open cart", async ({ page }) => {
+  for (const how of ["Reload", "Books"]) {
+    await openRogue(page);
+    await add(page, "Scout");
+    const scout = page.url();
+    await add(page, "Thug");
+    const state = await historyState(page);
+    await bar(page).tap();
+    await cart(page).getByRole("button", { name: "Remove Thug" }).tap();
+    await expect(page).toHaveURL(scout);
+    await expect(cart(page)).toBeVisible();
+    if (how === "Reload") {
+      await page.reload();
+    } else {
+      await page.locator('.nav-link[href="#/books"]:visible').tap();
+      await expect(page.getByRole("heading", { level: 1, name: "Books", exact: true })).toBeVisible();
+      await page.goBack();
+    }
+    await expect.poll(() => historyState(page), { message: how }).toEqual(state);
+    await afterRouteFrame(page);
+    await expect(page).toHaveURL(scout);
+    await expect(picks(page), how).toHaveText(["Scout"]);
+    await expect(cart(page), how).toBeHidden();
+    await page.goBack();
+    await expect(page.locator("#home-title")).toBeVisible();
+  }
+});
+
+test("A printed class cart link returns to the current Archetypes section", async ({ page }) => {
+  await openRogue(page);
+  await add(page, "Scout");
+  const state = await historyState(page);
+  await bar(page).tap();
+  await cart(page).getByRole("button", { name: "Show as printed" }).tap();
+  await expect.poll(() => historyState(page)).toEqual(state);
+  const heading = page.locator('[data-class-section="archetypes"]');
+  await page.evaluate(() => scrollTo(0, 800));
+  await expect(heading).not.toBeInViewport();
+  await bar(page).tap();
+  await cart(page).locator(".cart-items a").tap();
+  await expect(heading).toBeFocused();
+  await expect(heading).toBeInViewport();
+  await expect(cart(page)).toBeHidden();
+  await expect.poll(() => historyState(page)).toEqual(state);
+  await page.goBack();
+  await expect(page.locator("#home-title")).toBeVisible();
+});
+
 test("Wide cart and Sections stay visible and add no history", async ({ page }) => {
   await openRogue(page);
   await add(page, "Scout");
