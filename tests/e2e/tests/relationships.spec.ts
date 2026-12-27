@@ -1,5 +1,5 @@
 import { installedTest as test, expect, loadCorpus } from "./fixtures";
-import { bookSources, writeMeta, waitReady, allSpellRows, bookReadingOrder, bookTrees, chapterLinks, firstBookPlacement, installLibrary, leaveSearch, levelHead, listedChapterTitles, openBookContents, openBookEntry, openSearch, searchKind, stripLink, waitControlled, waitHomeIdle } from "./helpers";
+import { bookSources, writeMeta, waitReady, allSpellRows, bookReadingOrder, bookTrees, chapterLinks, firstBookPlacement, installLibrary, leaveSearch, levelHead, listedChapterTitles, openBookContents, openBookEntry, openSearch, searchKind, stripLink, waitControlled, waitHomeIdle, spellChoices, spellSeries } from "./helpers";
 
 const corpus = loadCorpus();
 const entries = [...corpus.entries.values()];
@@ -68,7 +68,7 @@ test("spell lists filter by class, level, and query; search supports source filt
   const matching = entries.filter((entry) => entry.kind === "spell" &&
     entry.title.toLowerCase().includes(spell.title.toLowerCase()) &&
     entry.fields?.levels?.some((level: any) => level.class === listClass));
-  await expect(page.locator('.spell-row:not(.mythic-row) a[href^="#/entry/"]')).toHaveCount(matching.length);
+  await expect(page.locator('.spell-row:not(.mythic-row) a.spell-name')).toHaveCount(matching.length);
   // The name field is route state (#581): typing replaces the history entry, so the typed
   // states add none.
   const hash = () => decodeURIComponent(new URL(page.url()).hash);
@@ -319,6 +319,185 @@ test("feat pages keep the filtered list position and follow the active books", a
   const printed = blind.body.map(block => plainText(block.content)).join("").replace("Benefit:", "Benefit");
   expect((await rich.textContent())!.replace(/\s/g, "")).toBe(printed.replace(/\s/g, ""));
   await expect(rich.locator("a")).toHaveText(["concealment", "blink"]);
+});
+
+test("numbered spell series use the linked versions and keep separate spells and return paths (#1271)", async ({ page }) => {
+  let duplicates = 0;
+  for (const [base, n] of spellSeries) {
+    const index = corpus.entries.get(base)!;
+    const links = index.body.filter((b) => b.t === "list").flatMap((b) =>
+      b.items.flatMap((item: any[]) => item[0].content.map((link: any) => link.target)));
+    const members = Array.from({ length: n }, (_, i) => `${base}-${i + 1}`);
+    for (const [i, member] of members.entries()) {
+      expect(links).toContain(member);
+      if (i) expect(related(corpus.entries.get(member)!, "variant").some((r: any) =>
+        members.slice(0, i).includes(r.target))).toBe(true);
+    }
+    for (const pair of index.fields.levels) {
+      if (members.some((id) => corpus.entries.get(id)!.fields.levels.some((l: any) =>
+        l.class === pair.class && l.level === pair.level))) duplicates++;
+    }
+    const cls = base.endsWith("ally") ? "Druid" : base.endsWith("shape") ? "Alchemist" : "Wizard";
+    await page.goto(`#/spells/${cls}?name=${encodeURIComponent(index.title)}`);
+    const names = page.locator(".spell-row:not(.mythic-row) .spell-name");
+    await expect(names).toHaveCount(n);
+    expect(await names.evaluateAll((nodes) => nodes.map((a) => a.getAttribute("href"))))
+      .toEqual(members.map((id) => `#/entry/${id}`));
+    await expect(page.locator(`.spell-versions[href="#/entry/${base}"]`)).toHaveCount(n);
+    await expect(page.locator(".list-count")).toContainText(`${n} of `);
+  }
+  expect(duplicates).toBe(40);
+
+  await page.goto("#/spells/Druid?name=summon");
+  for (const slug of ["summon-kami", "summon-minor-ally"]) {
+    const own = page.locator(`.spell-row:has(.spell-name[href="#/entry/ref/spell/${slug}"])`);
+    await expect(own).toHaveCount(1);
+    await expect(own.locator(".spell-versions")).toHaveCount(0);
+  }
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("#/spells/Ranger/1?school=conjuration");
+  const base = "ref/spell/summon-natures-ally";
+  const spell = page.locator(`.spell-name[href="#/entry/${base}-1"]`);
+  const versions = spell.locator("..").getByRole("link", { name: /^All 9 versions/ });
+  await expect(versions).toBeVisible();
+  await allSpellRows(page);
+  await spell.evaluate((a) => a.scrollIntoView({ block: "center" }));
+  const top = () => spell.evaluate((a) => a.getBoundingClientRect().top);
+  const before = await top();
+  for (const link of [versions, spell]) {
+    if (link === versions) expect((await link.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+    await link.click();
+    if (link === spell) {
+      await expect(page.getByTestId("entry-title")).toHaveText(corpus.entries.get(base + "-1")!.title);
+      const onPage = page.locator(".entry-head .spell-versions");
+      expect((await onPage.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+      await onPage.click();
+    }
+    await expect(page.getByTestId("entry-title")).toHaveText(corpus.entries.get(base)!.title);
+    await expect(page.locator(`.rich li:has(a[href="#/entry/${base}-1"])`).first()).toContainText("Ranger 1");
+    await page.goBack();
+    if (link === spell) await page.goBack();
+    await expect(page).toHaveURL(/spells\/Ranger\/1\?school=conjuration$/);
+    await expect.poll(async () => Math.abs(await top() - before)).toBeLessThanOrEqual(2);
+  }
+
+  await writeMeta(page, "disabled_books", bookSources().filter((id) => id !== "core-rulebook"));
+  await page.reload();
+  await waitReady(page);
+  await page.goto("#/spells/Ranger?name=summon");
+  const core = entries.filter((e) => e.kind === "spell" && e.source_ids.includes("core-rulebook") &&
+    e.fields.levels?.some((l: any) => l.class === "Ranger"));
+  const choices = [1, 2, 3, 4].flatMap((level) => spellChoices(core.filter((e) =>
+    e.fields.levels.some((l: any) => l.class === "Ranger" && l.level === level)), (e) => e.id));
+  const matches = choices.filter((e) => /summon/i.test(e.title));
+  await expect(page.locator(".spell-name")).toHaveCount(matches.length);
+  await expect(page.locator(".list-count")).toContainText(`${matches.length} of ${choices.length} spells`);
+  await expect(versions).toBeVisible();
+});
+
+test("Expanded spell facts follow the effect on phones and use desktop columns (#1270)", async ({ page }) => {
+  await page.goto("#/spells/Ranger/1");
+  await allSpellRows(page);
+  const examples = [
+    ["Detect the Faithful", "Find others of the same faith", "No save"],
+    ["Dream Feast", "Target's next sleep feeds them like a good meal", "Will save (harmless)"],
+    ["Entangle", "Plants entangle everyone in 40-ft. radius", "Reflex save, partial"],
+  ];
+  const row = (name: string) => page.locator(".spell-row").filter({ has: page.getByRole("link", { name, exact: true }) });
+  for (const width of [320, 390]) {
+    await page.setViewportSize({ width, height: 844 });
+    for (const size of ["", "200%"]) {
+      await page.evaluate((value) => { document.documentElement.style.fontSize = value; }, size);
+      const series = row("Summon Nature's Ally I");
+      const link = series.locator(".spell-versions");
+      await expect(link).toHaveAccessibleName("All 9 versions of Summon Nature's Ally");
+      expect(await series.locator(".spell-name").evaluate((a) => a.scrollWidth - a.clientWidth)).toBeLessThanOrEqual(1);
+      expect((await link.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+      if (width === 320 && !size) expect(await link.innerText()).toBe("Versions");
+      await expect(series.locator(".spell-cast")).toHaveCSS("font-weight", "600");
+      for (const [name, effect, save] of examples) {
+        const spell = row(name);
+        expect(await spell.locator(".spell-gist").innerText()).toBe(effect);
+        await expect(spell.locator(".spell-save")).toHaveText(save);
+        const [title, gist, fact] = await Promise.all([".spell-name", ".spell-gist", ".spell-save"]
+          .map(async (selector) => (await spell.locator(selector).boundingBox())!));
+        expect(Math.abs(gist.x - title.x)).toBeLessThan(1);
+        expect(Math.abs(fact.x - title.x)).toBeLessThan(1);
+        expect(gist.y).toBeGreaterThan(title.y);
+        expect(fact.y).toBeGreaterThan(gist.y);
+        if (!size) expect((await spell.boundingBox())!.height).toBeLessThan(90);
+      }
+      expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
+    }
+  }
+  await page.evaluate(() => { document.documentElement.style.fontSize = ""; });
+  await page.setViewportSize({ width: 1280, height: 900 });
+  const dream = row("Dream Feast");
+  expect(await dream.locator(".spell-gist").innerText()).toContain("It takes at least 1 hour");
+  expect((await dream.locator(".spell-save").boundingBox())!.x)
+    .toBeGreaterThan((await dream.locator(".spell-name").boundingBox())!.x);
+  await page.getByRole("button", { name: "Compact rows" }).click();
+  await expect(dream.locator(".spell-save")).toBeHidden();
+  await expect(dream.locator(".spell-school")).toBeVisible();
+});
+
+test.describe("Spell lists overview", () => {
+  test.use({ hasTouch: true });
+
+  test("one open class, direct levels, whole list and Back by keyboard and touch (#1269)", async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto("#/spells");
+    const picker = page.locator(".class-picker");
+    // Check every class and level against the enabled corpus, including all 40 overlaps.
+    const groups = new Map<string, string[]>();
+    for (const spell of entries) {
+      if (spell.kind !== "spell") continue;
+      for (const pair of spell.fields.levels ?? []) {
+        const key = `${pair.class}/${pair.level}`;
+        if (!groups.has(key)) groups.set(key, []);
+        groups.get(key)!.push(spell.id);
+      }
+    }
+    await expect(picker.locator(".lvl-count")).toHaveCount(groups.size);
+    const cells = await picker.locator(".lvl").evaluateAll((links) => links.map((link) => [
+      decodeURIComponent(link.getAttribute("href")!.slice("#/spells/".length)),
+      Number(link.querySelector(".lvl-count")!.textContent!.replaceAll(",", "")),
+    ] as const));
+    for (const [key, total] of cells) {
+      expect(total, key).toBe(spellChoices(groups.get(key)!, (id) => id).length);
+    }
+    const ranger = picker.locator('details[data-keep="Ranger"]');
+    const summary = ranger.locator("summary");
+    await picker.locator('details[data-keep="Wizard"] summary').tap();
+    await expect(picker.locator("details[open]")).toHaveAttribute("data-keep", "Wizard");
+    await summary.press("Enter");
+    await expect(picker.locator("details[open]")).toHaveAttribute("data-keep", "Ranger");
+    const level = ranger.getByRole("link", { name: /^Ranger level 1,/ });
+    const arrow = picker.getByRole("link", { name: /^Ranger spells,/ });
+    for (const target of [summary, level, arrow]) {
+      const box = (await target.boundingBox())!;
+      expect(Math.min(box.width, box.height)).toBeGreaterThanOrEqual(44);
+    }
+    const count = await level.locator(".lvl-count").innerText();
+    await level.tap();
+    await expect(page).toHaveURL(/spells\/Ranger\/1$/);
+    await expect(levelHead(page, 1)).toBeInViewport();
+    await expect(levelHead(page, 1)).toContainText(`${count} spells`);
+    await page.goBack();
+    await expect(level).toBeVisible();
+    await expect(level).toBeInViewport();
+    await arrow.press("Enter");
+    await expect(page).toHaveURL(/spells\/Ranger$/);
+    await expect(page.locator(".spell-row").first()).toBeVisible();
+    await page.goBack();
+    await expect(level).toBeVisible();
+    await page.setViewportSize({ width: 320, height: 844 });
+    await page.evaluate(() => { document.documentElement.style.fontSize = "200%"; });
+    await picker.locator('details[data-keep="Wizard"] summary').tap();
+    await expect(picker.locator("details[open] .lvl")).toHaveCount(10);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
+  });
 });
 
 test("feat pages preserve printed prerequisites and label alternatives honestly", async ({ page }) => {

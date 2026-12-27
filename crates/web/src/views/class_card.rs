@@ -11,6 +11,7 @@ use crate::class_summary::{ClassSummary, Rate};
 use crate::fmt;
 use crate::graph::{level_counts, list_total};
 use crate::route::Route;
+use crate::views::fresh::IntoFresh as _;
 use crate::views::spells::spells_noun;
 use cast_iron_schema::SpellListClass;
 use leptos::prelude::*;
@@ -147,18 +148,10 @@ fn columns(levels: usize) -> (usize, usize) {
     (columns, columns * rows - levels)
 }
 
-/// The spell list of a class and each of its levels, with the number of spells. The first cell
-/// names the class when the list is another class's.
-pub fn spell_box(list: &SpellListClass, borrowed: bool) -> AnyView {
-    let name = list.name.clone();
-    let levels = level_counts(list);
-    let (columns, first) = columns(levels.len());
-    let count = levels.len();
-    let title = match borrowed {
-        true => format!("{name} spell list"),
-        false => "Spell list".to_string(),
-    };
-    let items = levels
+/// Both the class page and the overview link directly to the level heading.
+pub(super) fn level_cells(list: &SpellListClass) -> AnyView {
+    let name = &list.name;
+    level_counts(list)
         .into_iter()
         .map(|(level, n)| {
             let href = Route::spell_list(name.clone(), Some(level)).href();
@@ -176,7 +169,21 @@ pub fn spell_box(list: &SpellListClass, borrowed: bool) -> AnyView {
                 </li>
             }
         })
-        .collect_view();
+        .collect_view()
+        .into_fresh()
+}
+
+/// The spell list of a class and each of its levels, with the number of spells. The first cell
+/// names the class when the list is another class's.
+pub fn spell_box(list: &SpellListClass, borrowed: bool) -> AnyView {
+    let name = list.name.clone();
+    let levels = &list.levels;
+    let (columns, first) = columns(levels.len());
+    let count = levels.len();
+    let title = match borrowed {
+        true => format!("{name} spell list"),
+        false => "Spell list".to_string(),
+    };
     view! {
         <nav class="spell-box" aria-label=format!("{} spells", list.name) tabindex="-1"
             data-class-section=Section::Spells.slug()>
@@ -193,11 +200,11 @@ pub fn spell_box(list: &SpellListClass, borrowed: bool) -> AnyView {
                         <span class="lvl-count">{spells_noun(list_total(list))}</span>
                     </a>
                 </li>
-                {items}
+                {level_cells(list)}
             </ol>
         </nav>
     }
-    .into_any()
+    .into_fresh()
 }
 
 #[cfg(test)]

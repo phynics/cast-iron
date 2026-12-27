@@ -2,7 +2,7 @@ import type { Locator, Page } from "@playwright/test";
 import fs from "node:fs";
 import path from "node:path";
 import { GENERATED, installedTest as test, expect, loadCorpus } from "./fixtures";
-import { installLibrary, openManagedGroup, waitControlled } from "./helpers";
+import { installLibrary, openManagedGroup, waitControlled, spellChoices } from "./helpers";
 
 // The index of a class page (#1083, before it the section switcher of #170): the class, every part and
 // every feature with its level, the options, archetypes and favored class options with their counts, and
@@ -263,7 +263,7 @@ test("At 390 px the card, the spell box and the bar are in the first viewport", 
 
 test("The spell list box opens the list and each level, and a class without spells has none", async ({ page }) => {
   await installLibrary(page);
-  const lists = JSON.parse(fs.readFileSync(path.join(GENERATED, corpus.version, "lists.json"), "utf8")).classes;
+  const { classes, spells } = JSON.parse(fs.readFileSync(path.join(GENERATED, corpus.version, "lists.json"), "utf8"));
   const count = (n: number) => `${n.toLocaleString("en-US")} ${n === 1 ? "spell" : "spells"}`;
   // A prestige class with a list of its own, and one that casts from the list of another class.
   for (const [id, name, title] of [
@@ -273,7 +273,9 @@ test("The spell list box opens the list and each level, and a class without spel
     ["ref/pclass/red-mantis-assassin", "Red Mantis Assassin", "Spell list"],
     ["ref/pclass/prophet-of-kalistrade", "Sorcerer", "Sorcerer spell list"],
   ]) {
-    const levels = lists.find((list: any) => list.name === name).levels;
+    const levels = classes.find((list: any) => list.name === name).levels.map((level: any) => ({
+      ...level, spells: spellChoices(level.spells, (at: number) => spells[at][0]),
+    }));
     const total = levels.reduce((sum: number, level: any) => sum + level.spells.length, 0);
     for (const width of [320, 1280]) {
       await openClass(page, id, width);

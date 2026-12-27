@@ -2,6 +2,20 @@
 //! saving throw (`docs/decisions/2026-12-24-spell-rows-lead-with-the-summary.md`). The entry page shows
 //! them as printed.
 
+/// The written summaries put the main effect first. Split only before a new
+/// sentence, keeping measurements such as "40-ft. radius" in the effect.
+pub fn main_sentence(gist: &str) -> (&str, &str) {
+    for (at, _) in gist.match_indices(". ") {
+        if gist.as_bytes()[at + 2..]
+            .first()
+            .is_some_and(u8::is_ascii_uppercase)
+        {
+            return gist.split_at(at);
+        }
+    }
+    (gist, "")
+}
+
 /// The school as a phone row and the spellcasting worksheet name it. Another school stays whole.
 pub fn school_short(school: &str) -> &str {
     match school {
@@ -218,6 +232,16 @@ pub fn range(printed: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn phone_summaries_keep_the_effect_and_desktop_keeps_the_rest() {
+        let gist = "Plants entangle everyone in 40-ft. radius";
+        assert_eq!(main_sentence(gist), (gist, ""));
+        assert_eq!(
+            main_sentence("Feeds you. It takes an hour"),
+            ("Feeds you", ". It takes an hour")
+        );
+    }
 
     #[test]
     fn a_filter_finds_a_spell_under_each_save_and_casting_time_that_it_prints() {

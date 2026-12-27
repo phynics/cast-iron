@@ -10,7 +10,7 @@ use leptos::prelude::*;
 use wasm_bindgen::JsCast;
 
 use crate::fmt;
-use crate::focus_guard::focus_by_id;
+use crate::views::filter_menu::focus_without_scroll;
 use crate::views::fresh::IntoFresh;
 use crate::views::icons;
 use crate::views::tool::{Notice, Opener, button, derive, live, memo, pressed, words};
@@ -116,9 +116,10 @@ fn picked_row(pick: Picked) -> AnyView {
     let label = format!("Remove {name}");
     let rests = href.is_none();
     let text = view! { <b>{name}</b><small>{note}</small> };
+    // This link or label is built once with its fresh row.
     let text = match href {
-        Some(href) => view! { <a href=href>{text}</a> }.into_any(),
-        None => view! { <span>{text}</span> }.into_any(),
+        Some(href) => view! { <a href=href>{text}</a> }.into_fresh(),
+        None => view! { <span>{text}</span> }.into_fresh(),
     };
     view! {
         <li class:cart-rests=rests>
@@ -158,6 +159,7 @@ pub(crate) fn cart(cart: Cart) -> AnyView {
         notice,
         actions,
     } = cart;
+    let follow_link = super::dialog_entries::phone_panel(open, BAR_ID);
     let is_empty = memo(move || picked.with(Vec::is_empty));
     // The last pick took the panel with it: the next first pick starts closed.
     crate::views::util::effect(move || {
@@ -211,7 +213,7 @@ pub(crate) fn cart(cart: Cart) -> AnyView {
                 if event.key() == "Escape" && open.get_untracked() {
                     event.prevent_default();
                     open.set(false);
-                    focus_by_id(BAR_ID);
+                    focus_without_scroll(BAR_ID);
                 }
             }
         >
@@ -221,13 +223,16 @@ pub(crate) fn cart(cart: Cart) -> AnyView {
             <div class="cart-notice" role="status">{line}</div>
             <button type="button" class="cart-bar" id=BAR_ID hidden=move || is_empty.get()
                 aria-expanded=move || open.get().to_string() aria-controls=PANEL_ID
-                on:click=move |_| open.update(|open| *open = !*open)>
+                on:click=move |_| {
+                    open.update(|open| *open = !*open);
+                    focus_without_scroll(BAR_ID);
+                }>
                 <b>{title}</b>
                 <span class="cart-count">{words(number)}</span>
                 <span class="cart-names">{words(names)}</span>
                 {icons::chevron_down("cart-chevron")}
             </button>
-            <div class="cart-panel" id=PANEL_ID hidden=move || is_empty.get()>
+            <div class="cart-panel" id=PANEL_ID on:click=follow_link hidden=move || is_empty.get()>
                 {rows}
                 {rest}
                 <div class="cart-actions">{actions}</div>
