@@ -23,6 +23,7 @@ corpus = "v1.0.0"
 app = [
   "On a phone, switch between spells known and spells per day without losing your row.",
   "Opening a search result on a phone keeps the entry title in view as the text loads.",
+  "On phones, cancelling spell filters keeps your previous row layout.",
   "On a phone, see your filters for animal forms, monster rules and occult rituals and switch class option groups without scrolling sideways.",
   "On a phone, Back closes Sections, your cart or the iPhone install guide and keeps your place.",
   "Spellcasting counts spells known at each level and lets you mark extra spells.",
