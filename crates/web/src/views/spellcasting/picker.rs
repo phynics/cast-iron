@@ -6,8 +6,9 @@ use std::sync::Arc;
 
 use cast_iron_search::normalize;
 
-use super::lists::{Scope, Shelf, detail, options};
+use super::lists::{Scope, Shelf, options};
 use super::*;
+use crate::spell_row;
 
 /// The spells that a list shows at first, and that `Show more` adds.
 const PAGE_SIZE: usize = 40;
@@ -313,6 +314,14 @@ impl Picker {
         let page = self.page;
         let title = page.title(&id);
         let note = self.note(&id, scope);
+        let effect = self.page.lists.with_untracked(|lists| {
+            let text = spell_row::line(lists.as_deref()?, id.as_str())?;
+            Some(spell_row::sentence(text, false))
+        });
+        let description = effect.as_ref().map(|_| format!("pick-{id}"));
+        let effect = effect.map(|text| view! {
+            <small id=description.clone() aria-hidden="true">{text}</small>
+        });
         let is_one = (self.purpose).with_value(|purpose| matches!(purpose, Purpose::One { .. }));
         let is_on = {
             let id = id.clone();
@@ -326,8 +335,9 @@ impl Picker {
         let read = move |event: web_sys::MouseEvent| self.read(spell.get_value(), pressed(&event));
         view! {
             <div class="tool-row cast-pick">
-                <button type="button" class="tool-row-name" aria-pressed=move || (!is_one).then(|| is_on.get().to_string()) on:click=press>
+                <button type="button" class="tool-row-name" aria-describedby=description aria-pressed=move || (!is_one).then(|| is_on.get().to_string()) on:click=press>
                     <span>{title}</span><small>{words(note)}</small>
+                    {effect}
                     {icons::check()}
                 </button>
                 <button type="button" class="cast-pick-rules" aria-label=label on:click=read>{icons::chevron_right("tool-row-chevron")}</button>
@@ -350,7 +360,7 @@ impl Picker {
                     0 => "Cantrip".into(),
                     _ => ordinal(level),
                 });
-                let detail = detail(lists, &id);
+                let detail = spell_row::detail(lists, id.as_str());
                 let school = detail.map(|detail| crate::spell_row::school_short(&detail.school));
                 let save =
                     detail.map(|detail| crate::spell_row::saving_throw(&detail.saving_throw));

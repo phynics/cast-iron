@@ -21,6 +21,7 @@
 version = "1.6.1"
 corpus = "v1.0.0"
 app = [
+  "See what a spell does in link previews, when searching by name and when choosing a spell in Spellcasting.",
   "On phones, cancelling spell filters keeps your previous row layout.",
   "On a phone, see your filters for animal forms, monster rules and occult rituals and switch class option groups without scrolling sideways.",
   "On a phone, Back closes Sections, your cart or the iPhone install guide and keeps your place.",

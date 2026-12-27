@@ -404,7 +404,7 @@ Choosing a head writes `?open=<feat id>` by replacing the current history entry.
 
 **Count.** Above the rows of a narrowed list, or when nothing matches: `83 results`. In a search over everything the kind field or column has the number, and the line is for a screen reader. A screen reader hears the count once, after the typing.
 
-**Row.** One line of 44 px: the title and, muted at the right, what tells rows apart. In a search over everything that is the kind. In one kind it is the school of a spell, the parent of a trait, an archetype or an affliction, or the book. A row that the words found in its text has that text below the name, in one line. Two rows of one name and kind also name the book. Printings share one row, which opens to a list of them. A match in a title keeps the accent color on `--mark-title-bg`. The accessible name of a link is its title and the muted words, and the text is its description. `Show more` adds a page of 50.
+**Row.** One line of 44 px: the title and, muted at the right, what tells rows apart. In a search over everything that is the kind. In one kind it is the school of a spell, the parent of a trait, an archetype or an affliction, or the book. A row that the words found in its text has that text below the name, in one line. When the title of a spell matches the whole query, its effect takes that place and wraps as needed. The Spellcasting picker shows the same sentence below the school and save. Prepared rows keep their height. Two rows of one name and kind also name the book. Printings share one row, which opens to a list of them. A match in a title keeps the accent color on `--mark-title-bg`. The accessible name of a link is its title and the muted words, and the text is its description. `Show more` adds a page of 50.
 
 **Inactive books (#806).** When a book that is off holds more matches, the count line offers `+729 in inactive books`. It adds them after the rows of the active books, with a muted title and the word `Inactive`, and `Go to them` leads there. The choice belongs to these words and changes no book.
 
@@ -550,7 +550,8 @@ The sections below are the parts of the page that have rules of their own.
 
 A whole-entry rule link in an entry's prose can show a brief note. The note uses
 the reading surface and entry typography. It shows the target title, kind,
-printed book and page where known, and a complete opening sentence. Links in
+printed book and page where known, and a complete opening sentence. A spell link
+shows its full summary when available, including the second sentence. Links in
 lists, tables, option rows and links to a heading keep their ordinary presentation.
 
 Mouse hover opens the note after a short pause. The pointer can move over the

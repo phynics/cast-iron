@@ -261,6 +261,30 @@ impl HitSummary {
 #[derive(Clone, Debug)]
 pub struct Highlighter {
     matcher: Matcher,
+    phrases: Vec<Vec<String>>,
+}
+
+impl Highlighter {
+    /// A title can explain the whole hit only if it contains every query word
+    /// and quoted phrase. A highlighted word alone can be part of a body hit.
+    pub fn covers_title(&self, title: &str) -> bool {
+        let m = &self.matcher;
+        let words = scan(title);
+        !m.exact.is_empty()
+            && m.exact.iter().enumerate().all(|(i, q)| {
+                words.iter().any(|word| {
+                    word.norm == *q
+                        || (m.prefix.contains(q) && word.norm.starts_with(q))
+                        || m.forms
+                            .iter()
+                            .any(|(form, at)| *at == i && *form == word.norm)
+                })
+            })
+            && self
+                .phrases
+                .iter()
+                .all(|phrase| contains_phrase(title, phrase))
+    }
 }
 
 impl SearchIndex {
@@ -731,7 +755,7 @@ impl SearchIndex {
             matcher.mark_written_out(written);
         }
         matcher.mark_lookups(&title_lookups(&query.text));
-        Highlighter { matcher }
+        Highlighter { matcher, phrases }
     }
 
     /// Fills a hit's highlighted title and snippet. The hit fields, score, and

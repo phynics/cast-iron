@@ -359,6 +359,19 @@ fn tokenization() {
 }
 
 #[test]
+fn a_title_must_cover_the_whole_query_to_replace_a_body_excerpt() {
+    let idx = build(corpus());
+    let covers = |text| idx.highlighter(&q(text)).covers_title("Wall of Fire");
+    assert!(covers("wall"));
+    assert!(covers("wall fi"));
+    assert!(covers("\"wall of fire\""));
+    assert!(!covers("\"wall fire\""));
+    assert!(!covers("wall burns"));
+    assert!(!covers("burns"));
+    assert!(!covers(""));
+}
+
+#[test]
 fn ranking_exact_title_first() {
     let idx = build(corpus());
     let r = ids(&idx, &q("fireball"));
