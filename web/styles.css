@@ -13989,6 +13989,21 @@ button.cast-cell:enabled {
   }
 }
 
+/* Give the name the magnifier's space when large text leaves a narrow field. */
+:is(.animal-forms, .rule-lists, .opt-section) .list-filter {
+  container: search-field / inline-size;
+}
+
+@container search-field (max-width: 11.99rem) {
+  .list-filter > .search-field-icon ~ input[type="search"] {
+    padding-inline: var(--space-1);
+  }
+
+  .list-filter input:placeholder-shown::-webkit-search-cancel-button {
+    display: none;
+  }
+}
+
 /* Give School and Ability room for a full word beside a short level or size.
    At larger text sizes the fields stack, both in the sheet and on the page. */
 :is(.animal-forms, .rule-lists) .field-row > .named-field {
