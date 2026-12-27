@@ -203,6 +203,7 @@ impl Data {
             id: self.id.clone(),
             anchor: anchor.map(str::to_string),
             book: self.book.clone(),
+            chain: None,
             section: None,
             arch: ArchFilter {
                 cart: Box::new(race),

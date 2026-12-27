@@ -1,6 +1,6 @@
 use crate::build::cap_text;
 use crate::lookups::{TitleLookup, is_condition, title_lookups};
-use crate::text::{Tok, for_each_word, scan};
+use crate::text::{Tok, any_word, scan};
 use crate::{DocView, FilterCounts, Filters, Hit, Query, SearchIndex, Snippet, normalize};
 use std::collections::BTreeMap;
 
@@ -133,6 +133,7 @@ impl TermMatch {
 struct TokHit {
     score: f32,
     in_title: bool,
+    has_prefix: bool,
 }
 
 /// Per-token matches indexed by document ordinal. A dense table beats a tree
@@ -378,15 +379,13 @@ impl SearchIndex {
         // completions share the IDF of the set of documents that the prefix matches, computed in
         // one pass over the postings without decoding any term twice (#790).
         let mut map = TokenHits::new(m.docs.len());
-        let mut prefix_docs: Vec<u32> = Vec::new();
+        let mut prefix_count = 0usize;
         let mut prefix_scores: Vec<f32> = Vec::new();
-        let mut has_prefix = false;
         for &(ti, how) in expansion {
             let weight = how.weight();
             // Completions and other forms share one IDF.
             let is_prefix = how != TermMatch::Exact;
-            if is_prefix && !has_prefix {
-                has_prefix = true;
+            if is_prefix && prefix_scores.is_empty() {
                 prefix_scores.resize(m.docs.len(), 0.0);
             }
             let exact_idf = if is_prefix {
@@ -427,47 +426,31 @@ impl SearchIndex {
                     s += part(p.tf_alias, d.len_alias, m.avg_alias, W_ALIAS)
                         + part(p.tf_text, d.len_text, m.avg_text, W_TEXT);
                 }
+                let hit = map.entry(p.doc);
+                hit.in_title |= p.tf_title > 0;
                 if is_prefix {
-                    let slot = &mut prefix_scores[p.doc as usize];
-                    if *slot == 0.0 && s == 0.0 {
-                        // Still track unique doc for prefix_idf even if s == 0.
-                        prefix_docs.push(p.doc);
-                    } else if *slot == 0.0 {
-                        prefix_docs.push(p.doc);
+                    if !hit.has_prefix {
+                        hit.has_prefix = true;
+                        prefix_count += 1;
                     }
-                    *slot += s * weight;
-                    map.entry(p.doc).in_title |= p.tf_title > 0;
+                    prefix_scores[p.doc as usize] += s * weight;
                 } else {
-                    let e = map.entry(p.doc);
-                    e.score += s * exact_idf * weight;
-                    e.in_title |= p.tf_title > 0;
+                    hit.score += s * exact_idf * weight;
                 }
                 timer.exit(Phase::Scoring);
                 timer.enter(Phase::Lookup);
             }
             timer.exit(Phase::Lookup);
         }
-        if has_prefix {
-            // Deduplicate prefix_docs using a dense bit/bool check only if needed; prefix_docs
-            // may have duplicates across multiple prefix terms, so sort/dedup or count via map.
-            // Actually `map.docs` holds every doc touched by prefix (plus exact if any).
-            // Use a fast seen check over prefix_docs to compute exact unique count!
-            let mut seen = vec![false; m.docs.len()];
-            let mut unique_count = 0u32;
-            for &doc in &prefix_docs {
-                if !seen[doc as usize] {
-                    seen[doc as usize] = true;
-                    unique_count += 1;
-                }
-            }
-            let prefix_idf = idf_of(unique_count as f32);
-            for &doc in &prefix_docs {
-                if seen[doc as usize] {
-                    seen[doc as usize] = false;
-                    let raw = prefix_scores[doc as usize];
-                    if raw != 0.0 {
-                        map.entry(doc).score += raw * prefix_idf;
-                    }
+        if prefix_count > 0 {
+            let prefix_idf = idf_of(prefix_count as f32);
+            for &doc in &map.docs {
+                let raw = prefix_scores[doc as usize];
+                if raw != 0.0 {
+                    map.by_doc[doc as usize]
+                        .as_mut()
+                        .expect("document has a hit")
+                        .score += raw * prefix_idf;
                 }
             }
         }
@@ -519,25 +502,33 @@ impl SearchIndex {
         })
     }
 
-    /// [`SearchIndex::filter_counts_eligible`] over a mask that the caller built once for its
-    /// selection. The mask is read, not rebuilt.
-    pub fn filter_counts_masked(
+    /// Every matching document, without scoring, sorting, or applying a page limit.
+    /// The caller can count folded rows without making a hit for each hidden printing.
+    pub fn matching_documents<'a>(
+        &'a self,
+        query: &'a Query,
+        mask: &crate::EligibleMask,
+    ) -> impl Iterator<Item = DocView<'a>> {
+        self.text_matches(&query.text, mask, !query.filters.is_empty())
+            .into_iter()
+            .filter(move |&ord| self.passes(ord as usize, &query.filters))
+            .map(|ord| self.view(ord as usize))
+    }
+
+    // With no words, filter counts cover the whole selection. Results need at least one filter.
+    fn text_matches(
         &self,
         text: &str,
-        filters: &Filters,
         mask: &crate::EligibleMask,
-    ) -> FilterCounts {
-        let n = self.meta.docs.len();
-
-        // Nothing is filtered: the precomputed library totals are the answer.
-        if filters.is_empty() && text.trim().is_empty() && mask.len() == n && mask.allows_all() {
-            return self.doc_lists().totals.clone();
-        }
-
+        all_when_empty: bool,
+    ) -> Vec<u32> {
         let (raw_tokens, phrases) = parse_query_text(text);
         let qtokens = self.resolve_tokens(raw_tokens);
-        let base: Vec<u32> = if qtokens.is_empty() {
-            (0..n)
+        if qtokens.is_empty() {
+            if !all_when_empty {
+                return Vec::new();
+            }
+            (0..self.meta.docs.len())
                 .filter(|&i| mask.allows(i))
                 .map(|i| i as u32)
                 .collect()
@@ -562,7 +553,25 @@ impl SearchIndex {
                 docs.dedup();
             }
             docs
-        };
+        }
+    }
+
+    /// [`SearchIndex::filter_counts_eligible`] over a mask that the caller built once for its
+    /// selection. The mask is read, not rebuilt.
+    pub fn filter_counts_masked(
+        &self,
+        text: &str,
+        filters: &Filters,
+        mask: &crate::EligibleMask,
+    ) -> FilterCounts {
+        let n = self.meta.docs.len();
+
+        // Nothing is filtered: the precomputed library totals are the answer.
+        if filters.is_empty() && text.trim().is_empty() && mask.len() == n && mask.allows_all() {
+            return self.doc_lists().totals.clone();
+        }
+
+        let base = self.text_matches(text, mask, true);
         if base.is_empty() {
             return FilterCounts::default();
         }
@@ -1195,59 +1204,30 @@ impl SearchIndex {
     ) -> Vec<u32> {
         let last = qtokens.len() - 1;
         let n = self.meta.docs.len();
-        let mut sets: Vec<Vec<u32>> = Vec::with_capacity(qtokens.len());
-        let mut seen = vec![0u32; n];
-        let mut stamp = 0u32;
+        // A document advances at most once per word, even when several of its terms
+        // share a prefix. Only documents that matched every previous word can advance.
+        let mut matched = vec![0usize; n];
+        let mut docs = Vec::new();
         for (i, q) in qtokens.iter().enumerate() {
             let (exp, _) = self.expand(q, i == last);
-            if exp.is_empty() {
-                return Vec::new();
-            }
-            stamp += 1;
-            let mut docs = Vec::new();
+            let mut any = false;
             for (ti, _) in exp {
                 for p in self.postings.iter(ti) {
                     let d = p.doc as usize;
-                    if d < n && seen[d] != stamp {
-                        seen[d] = stamp;
-                        docs.push(p.doc);
+                    if d < n && matched[d] == i {
+                        matched[d] += 1;
+                        any = true;
+                        if i == last && accept(d) {
+                            docs.push(p.doc);
+                        }
                     }
                 }
             }
-            if docs.is_empty() {
-                return Vec::new();
-            }
-            sets.push(docs);
-        }
-        if sets.len() == 1 {
-            return sets
-                .into_iter()
-                .flatten()
-                .filter(|&d| accept(d as usize))
-                .collect();
-        }
-        let min_idx = sets
-            .iter()
-            .enumerate()
-            .min_by_key(|(_, s)| s.len())
-            .map(|(i, _)| i)
-            .unwrap_or(0);
-        // Count membership across the remaining sets using `seen`.
-        seen.fill(0);
-        for (idx, set) in sets.iter().enumerate() {
-            if idx == min_idx {
-                continue;
-            }
-            for &d in set {
-                seen[d as usize] += 1;
+            if !any {
+                break;
             }
         }
-        let needed = (sets.len() - 1) as u32;
-        sets[min_idx]
-            .iter()
-            .copied()
-            .filter(|&d| seen[d as usize] == needed && accept(d as usize))
-            .collect()
+        docs
     }
 
     fn make_hit<T: PhaseTimer>(&self, ord: u32, score: f32, m: &Matcher, timer: &mut T) -> Hit {
@@ -1385,17 +1365,12 @@ fn contains_phrase(haystack: &str, phrase: &[String]) -> bool {
     // `live[i]`: the first `i + 1` words of the phrase end at the current word.
     let last = phrase.len() - 1;
     let mut live = vec![false; phrase.len()];
-    let mut found = false;
-    for_each_word(haystack, |word, _, _| {
-        if found {
-            return;
-        }
+    any_word(haystack, |word, _, _| {
         for i in (0..=last).rev() {
             live[i] = (i == 0 || live[i - 1]) && word == phrase[i];
         }
-        found = live[last];
-    });
-    found
+        live[last]
+    })
 }
 
 fn phrase_proximity_bonus(text: &str, qtokens: &[String]) -> f32 {
@@ -1405,13 +1380,9 @@ fn phrase_proximity_bonus(text: &str, qtokens: &[String]) -> f32 {
     let last = qtokens.len() - 1;
     // `live[i]`: the first `i + 1` query words end at the current word, adjacent and in order.
     let mut live = vec![false; qtokens.len()];
-    let mut adjacent = false;
     let mut positions: Vec<(usize, usize)> = Vec::new();
     let mut pos = 0;
-    for_each_word(text, |word, _, _| {
-        if adjacent {
-            return;
-        }
+    let adjacent = any_word(text, |word, _, _| {
         for (i, q) in qtokens.iter().enumerate().rev() {
             let hit = word == q || (i == last && word.starts_with(q.as_str()));
             live[i] = hit && (i == 0 || live[i - 1]);
@@ -1419,8 +1390,8 @@ fn phrase_proximity_bonus(text: &str, qtokens: &[String]) -> f32 {
                 positions.push((pos, i));
             }
         }
-        adjacent = live[last];
         pos += 1;
+        live[last]
     });
     if adjacent {
         return BOOST_PHRASE;
@@ -1671,13 +1642,28 @@ fn table_row(body: &str, at: usize) -> Option<(usize, usize)> {
 }
 
 fn snippet(body: &str, m: &Matcher) -> Snippet {
-    let matched: Vec<(usize, usize, usize)> = scan(body)
-        .into_iter()
-        .filter_map(|t| m.token_index(&t.norm).map(|qi| (t.start, t.end, qi)))
-        .collect();
+    let mut matched = Vec::new();
+    // One query word fixes the window at its first match. Only a multi-word
+    // query needs the rest of the body to choose between competing windows.
+    let mut window = None;
+    // A title lookup can supply forms even if the full query found no terms.
+    if !m.exact.is_empty() || !m.prefix.is_empty() || !m.forms.is_empty() {
+        any_word(body, |word, start, end| {
+            if window.is_some_and(|(_, stop)| start >= stop) {
+                return true;
+            }
+            if let Some(qi) = m.token_index(word) {
+                if m.exact.len() <= 1 && matched.is_empty() {
+                    window = Some(window_bounds(body, start));
+                }
+                matched.push((start, end, qi));
+            }
+            false
+        });
+    }
     let mut anchor = matched.first().map_or(0, |m| m.0);
     let (mut start, mut end) = if m.exact.len() <= 1 || matched.is_empty() {
-        window_bounds(body, anchor)
+        window.unwrap_or_else(|| window_bounds(body, anchor))
     } else {
         // Pick the 200-char window covering the most distinct query tokens, breaking ties by
         // tightest span and then earliest offset (#792).

@@ -30,6 +30,15 @@ Cast Iron is a rules reference for Pathfinder First Edition (PF1e) that works wi
 2. Unpack the zip.
 3. Open the HTML file in a current browser. It needs no server and no installation.
 
+### Share a rule
+
+Choose **Share** beside the entry title. You can send the whole entry or choose a heading.
+Use the share sheet or **Copy Cast Iron link**. Anyone with the link can read the rule online
+without downloading the library. A link from Prepared Cast Iron opens the website too.
+
+If a message opens the link in a separate browser, copy it and choose **Open a Cast Iron link**
+on Home in the installed app. This works offline with a downloaded library.
+
 ### Move your stars and saved work
 
 In Settings, choose **Save a backup** in one of the two, then **Restore a backup** in the other. The backup file holds your stars, book choices, saved tools and settings.

@@ -37,7 +37,7 @@ pub fn Legal() -> impl IntoView {
         {move || legal.with(|state| match state {
             None => view! { <p class="status" role="status">"Loading…"</p> }.into_fresh(),
             Some(Err(error)) => super::util::unreadable(error.to_string()),
-            Some(Ok(legal)) => legal_view(legal).into_fresh(),
+            Some(Ok(legal)) => legal_view(legal, true).into_fresh(),
         })}
         <section aria-labelledby="software">
             <h2 id="software" tabindex="-1">"App libraries"</h2>
@@ -104,7 +104,15 @@ fn breakable(text: &str) -> AnyView {
         .into_any()
 }
 
-fn legal_view(legal: &Rc<LegalNotices>) -> impl IntoView + use<> {
+pub(super) fn visitor_notices(legal: Shared<LegalNotices>) -> impl IntoView {
+    lazy_details(
+        "entry-notices",
+        "Legal and attribution".to_string(),
+        move || legal_view(&legal, false).into_fresh(),
+    )
+}
+
+fn legal_view(legal: &LegalNotices, with_index: bool) -> impl IntoView + use<> {
     let licenses = legal
         .licenses
         .iter()
@@ -206,7 +214,7 @@ fn legal_view(legal: &Rc<LegalNotices>) -> impl IntoView + use<> {
         .map(|(id, name)| Row::part(Some(Stop::Anchor(id.to_string())), name, None))
         .collect::<Vec<_>>();
     view! {
-        <PageIndex page=Page::Legal rows=index />
+        {with_index.then(|| view! { <PageIndex page=Page::Legal rows=index /> })}
         <section aria-labelledby="community-use">
             <h2 id="community-use" tabindex="-1">"Community Use notice"</h2>
             <pre class="legal-text">{breakable(&legal.community_use_notice)}</pre>

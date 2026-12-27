@@ -167,6 +167,7 @@ struct Inner {
     rule_lists: LoadOnce<Option<Rc<RuleLists>>>,
     stats: LoadOnce<Rc<StatIndex>>,
     stat_texts: LoadOnce<Option<Rc<StatTexts>>>,
+    stat_texts_loaded: RwSignal<bool>,
     feat_prerequisites: LoadOnce<Option<Rc<FeatPrerequisites>>>,
     favored_class_options: LoadOnce<Option<Rc<FavoredClassOptions>>>,
     race_facts: LoadOnce<Option<Rc<RaceFactsIndex>>>,
@@ -390,6 +391,7 @@ impl Library {
             rule_lists: LoadOnce::default(),
             stats: LoadOnce::default(),
             stat_texts: LoadOnce::default(),
+            stat_texts_loaded: RwSignal::new(false),
             feat_prerequisites: LoadOnce::default(),
             favored_class_options: LoadOnce::default(),
             race_facts: LoadOnce::default(),
@@ -751,16 +753,15 @@ impl Library {
         }
     }
 
-    /// The eligibility snapshot for the current active-book selection. Every call at the same
-    /// `selection_revision` shares one eligible id set, so a page that asks per entry kind does
-    /// not rebuild the 31k-id set each time. A new revision, or a new library, rebuilds it.
+    /// A snapshot keeps its book choice even across a later change in another tab.
     pub fn discovery(&self) -> crate::discovery::Discovery {
         let revision = self.0.selection_revision.get_untracked();
-        let eligible = self.0.discovery.ids.get(revision, || {
-            BookMembership::new(&self.0.disabled_books.borrow())
-                .visible_ids(&self.0.catalog.entries)
-        });
-        crate::discovery::Discovery::new(self.clone(), eligible, revision)
+        let disabled = self
+            .0
+            .discovery
+            .disabled
+            .get(revision, || self.0.disabled_books.borrow().clone());
+        crate::discovery::Discovery::new(self.clone(), disabled, revision)
     }
 
     /// One value of selection `revision`, built at most once per revision. A snapshot from an
@@ -1153,16 +1154,12 @@ impl Library {
     /// graph and the two merged revisions' printed links; every later call reuses the same value.
     pub async fn revisions(&self) -> Result<Option<Rc<EffectiveRevisions>>, LibraryError> {
         let revision = self.0.selection_revision.get_untracked();
-        let known = || match self.0.revisions.borrow().as_ref() {
-            Some((of, state)) if *of == revision => Some(state.clone()),
-            _ => None,
-        };
-        if let Some(state) = known() {
+        if let Some(state) = self.ready_revisions(revision) {
             return Ok(state);
         }
         let _turn = self.0.revisions_turn.lock().await;
         // Whoever had the turn before may have worked it out.
-        if let Some(state) = known() {
+        if let Some(state) = self.ready_revisions(revision) {
             return Ok(state);
         }
         let keep = |state: Option<Rc<EffectiveRevisions>>| {
@@ -1277,13 +1274,39 @@ impl Library {
         .await
     }
 
-    /// The short texts of the terms in stat blocks, read when the first note opens. `Ok(None)` for
+    /// An open label can fill in its catalog links as each optional read completes.
+    pub fn track_stat_details(&self) {
+        self.0.stat_texts_loaded.track();
+        self.0.revisions_loaded.track();
+    }
+
+    /// An individual preview must never hold up navigation for a read.
+    pub fn ready_stat_texts(&self) -> Option<Rc<StatTexts>> {
+        self.0.stat_texts.borrow().clone().flatten()
+    }
+
+    /// Outer None means the graph is still loading. Inner None means this library has none.
+    pub fn ready_revisions(&self, revision: u64) -> Option<Option<Rc<EffectiveRevisions>>> {
+        self.0
+            .revisions
+            .borrow()
+            .as_ref()
+            .filter(|(of, _)| *of == revision)
+            .map(|(_, state)| state.clone())
+    }
+
+    /// The short texts of the terms in stat blocks, preloaded with a creature. `Ok(None)` for
     /// a library built before the file (#1155).
     pub async fn stat_texts(&self) -> Result<Option<Rc<StatTexts>>, LibraryError> {
-        self.lazy(&self.0.stat_texts, STAT_TERMS_FILE, |texts: StatTexts| {
-            texts
-        })
-        .await
+        let result = self
+            .lazy(&self.0.stat_texts, STAT_TERMS_FILE, |texts: StatTexts| {
+                texts
+            })
+            .await;
+        if result.is_ok() && self.0.stat_texts_loaded.try_get_untracked() == Some(false) {
+            self.0.stat_texts_loaded.set(true);
+        }
+        result
     }
 
     /// The prerequisite line of each feat, for the rows of the feat list. `Ok(None)` for a
@@ -1429,7 +1452,7 @@ fn catalog_has(catalog: &Catalog, id: &EntryId) -> bool {
         .is_ok()
 }
 
-fn resolve_in(catalog: &Catalog, aliases: &AliasIndex, id: &EntryId) -> Resolution {
+pub(crate) fn resolve_in(catalog: &Catalog, aliases: &AliasIndex, id: &EntryId) -> Resolution {
     if catalog_has(catalog, id) {
         return Resolution::Canonical(id.clone());
     }
@@ -1520,7 +1543,10 @@ fn commit_plan(
 }
 
 /// The manifest row of a library file, by the name the reader uses (its logical path).
-fn manifest_row<'a>(manifest: &'a ContentManifest, relative: &str) -> Option<&'a ManifestFile> {
+pub(crate) fn manifest_row<'a>(
+    manifest: &'a ContentManifest,
+    relative: &str,
+) -> Option<&'a ManifestFile> {
     let logical = format!("{}/{relative}", manifest.content_version);
     manifest
         .files

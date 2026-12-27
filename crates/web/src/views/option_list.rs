@@ -226,6 +226,7 @@ fn options_route(
         id: class.clone(),
         anchor: None,
         book: book.clone(),
+        chain: None,
         section: Some(Section::Options),
         arch: ArchFilter {
             options: Box::new(options),

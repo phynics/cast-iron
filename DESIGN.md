@@ -244,6 +244,7 @@ A breadcrumb lists the pages between a tab destination and the current page. The
 | Quick reference, Attack routine, Dice, Spellcasting, Fractional bonuses, Encounter | `Tools` |
 | The creature list that adds to the encounter | `Tools › Encounter` |
 | Entry opened with `?book=` that is in the book (an add-on too) | `{Book} › {Chapter}`, both links; the chapter is the chapter page. The book alone when the entry is the chapter's own row, sits outside every listed chapter, or belongs to the book without a place in a chapter |
+| Feat opened from a chain that still contains it (`?chain=`) | `Feats › Feat chains › {Head}` |
 | Add-on entry (variant, mythic, Stamina, revision, third-party change) opened any other way | none |
 | Rule entry opened any other way | its parent entries, root first; none when it has no parent |
 | Any other entry | `{Kind}` then its parent entries, root first (`Spells` on Fireball, `Class options` on a class option) |
@@ -389,9 +390,15 @@ From 64rem the list stands beside the chain. The largest chain shows until the r
 
 The head gives the distinct total and the number of next steps. `Lead further` groups the branches and `End here` the plain feat links. A branch is a native disclosure, built on first opening. Opening one closes its siblings. The head and each branch have a separate arrow link on the same line, named `Open {feat}` and at least 44 px square. Tab reaches each action separately. Enter and Space toggle a summary. An indent and a rule mark each step, with less space taken at large text sizes.
 
-A feat stands under its last necessary prerequisites. A row that needs another feat says `Also needs {feat}`, omitting either-or choices. Independent routes remain. A cycle says `repeats`, and a truncated walk says `The chain goes on beyond this point.` The chain on a feat’s own page (`Prerequisite chain`) stays unfolded.
+A feat stands under its last necessary prerequisites. A row that needs another feat says `Also needs {feat}`, omitting either-or choices. Independent routes remain. A cycle says `repeats`, and a truncated walk says `The chain goes on beyond this point.` A feat with several ancestors offers the tree under a closed `Prerequisite chain` row.
 
-Choosing a head writes `?open=<feat id>` by replacing the current history entry. Closing clears it. Back from a feat returns to the chain with its disclosures and place restored. Nested folds stay out of the address.
+Choosing a head writes `?open=<feat id>` by replacing the current history entry. Closing clears it. Back from a feat returns to the chain with its disclosures and place restored. Nested folds stay out of the address. The arrow of a head or branch and the link of a leaf carry the selected head as `?chain=<feat id>` on the entry. A book address takes precedence.
+
+### Feat page
+
+The type and book share the metadata line. The printed flavour is muted. A bold prerequisites line stands between hairlines, followed by a `Benefit` heading at `--step-1`. Keep the links, revision labels and later rules in print order. Omit missing fields.
+
+After the sources, `Next in the chain` shows the first three next steps, in the order of Feat chains, with branch counts. Its heading counts all next steps. `Show all {N}` opens the rest. `Whole chain, {total}` opens the chain at this feat, even when it has prerequisites of its own. Both counts follow the active books and revisions. A feat with no followers omits the section.
 
 ### Search
 
@@ -536,7 +543,7 @@ Pool, result and list belong to the page and clear when the reader leaves it.
 `#/entry/<id>` is the entry page. From the top at 390 px, the shipped order is:
 
 1. The breadcrumb (see Breadcrumbs).
-2. The head: the `h1` with the star beside it, the metadata line (kind, as a link to its list, or as plain text for a rule, which no list holds; the parent where there is one, book, an add-on's `Variant of …` fragment), and the muted `.entry-facts` line where the entry has typed facts to classify it (see Class page, Parent and classification). A weapon with a damage and a critical has `Use in Attack routine` as the last line, a `.page-link`, also when its book is off. An archetype has `Combines with 33 of 62 archetypes` there.
+2. The head: the `h1` followed by Share and the star, the metadata line (kind, as a link to its list, or as plain text for a rule, which no list holds; the parent where there is one, book, an add-on's `Variant of …` fragment), and the muted `.entry-facts` line where the entry has typed facts to classify it (see Class page, Parent and classification). A weapon with a damage and a critical has `Use in Attack routine` as the last line, a `.page-link`, also when its book is off. An archetype has `Combines with 33 of 62 archetypes` there.
 3. Notices: a book that is turned off, a revision in force, and a collision of revisions.
 4. The original-text disclosure of a revised entry.
 5. On a class page, the summary card, the spell list box and the page index. On an archetype page, the card of its trades. On any entry, the page index from four headings on. On a creature that prints several stat sets, the `Stat sets` list (see Stat sets).
@@ -546,6 +553,14 @@ Pool, result and list belong to the page and clear when the reader leaves it.
 9. The reading footer, when the entry was opened from a book (see Books, Reading footer).
 10. `Refers to` and `Mentioned in` (see Reference panels).
 11. The entry footer: each distinct copyright notice, the licence sentence with `Legal and attribution`, and a closed `Provenance` disclosure.
+
+**Share a rule** ([decision](docs/decisions/2026-12-26-one-entry-link-before-and-after-installation.md)).
+The 44 px Share button opens the heading picker, share sheet action where supported, Copy and
+a selectable address. The star keeps the right edge. Home offers **Open a Cast Iron link**
+below Categories for links copied from another browser.
+
+Before installation, a shared entry opens with its title, Share, kind and sources. The printed
+body and notices are available immediately. **Download for offline use** opens setup at the same address.
 
 The sections below are the parts of the page that have rules of their own.
 
@@ -574,7 +589,7 @@ A creature that prints several stat sets (two or more `##` sections with a `Chal
 
 An add-on (variant, mythic version, Stamina rules, a third-party change or revision) is its own entry from its own book. It appears only while that book is active. An inactive base never hides it. Search, lists, facets, backlinks, stars and Recent already work per entry, so an add-on needs no second filter model. There is no rule-set switch and no gated body block.
 
-**The add-on's own page.** The metadata line ends with one link fragment: `Variant of {base}`, `Mythic version of {base}`, `Stamina rules for {base}`, `Changes {book} makes to {base}`, or `Revision of {base}`. The last appears only on the revision entry's own page. There is no `Base …` stat row; a value appears once. The kind in the line is the word of the search row (`Mythic`, `Stamina`, `Changes`) when the add-on is stored as a rule, never `Rule`; a mythic feat keeps the `Feat` link. Search rows read `Mythic · {book}`, `Stamina · {book}`, or `Changes · {book}`; a class option reads `{Group singular} · {book}`. Outside a book the page has no breadcrumb; opened from a book (`?book=`) it has the book's (see Breadcrumbs).
+**The add-on's own page.** The metadata line ends with one link fragment: `Variant of {base}`, `Mythic version of {base}`, `Stamina rules for {base}`, `Changes {book} makes to {base}`, or `Revision of {base}`. The last appears only on the revision entry's own page. There is no `Base …` stat row; a value appears once. The kind in the line is the word of the search row (`Mythic`, `Stamina`, `Changes`) when the add-on is stored as a rule, never `Rule`; a mythic feat keeps its type link. Search rows read `Mythic · {book}`, `Stamina · {book}`, or `Changes · {book}`; a class option reads `{Group singular} · {book}`. A book or chain supplies its breadcrumb when it was opened from one (see Breadcrumbs).
 
 **The entry's own text ends with one muted `Sources:` line** when the entry has typed citations:
 `Sources: Ultimate Combat p. 221; Advanced Player's Guide p. 12`. Each publication uses its
@@ -600,7 +615,7 @@ so an unconverted entry and a converted one read the same.
 
 **The base page,** after the body, in this order:
 
-- each mythic version: an `h2` `Mythic`, the add-on's title as an `h3` link, its text expanded, then its own muted `Sources` line;
+- Each mythic version of a feat opens from a closed row with its title and book. On a spell, versions stand open under `Mythic`. Each keeps its title link, text and own muted `Sources` line.
 - third-party changes: an `h2` with the book title, in the same form, its own `Sources` line after the text;
 - Stamina: one collapsed `details.rel-disclosure` `Stamina · {book}` with a 44 px summary, whose opened body ends with its `Sources` line;
 - on a spell, `Variants`: a `.rel-list` of rows, each the title with a muted line `Bard 6, Cleric 5, Druid 6 · Core Rulebook`.
@@ -613,15 +628,15 @@ No box, no tint and no accent rule; only the stat block has those.
 
 **Class page.** `Class options` is a `.jump-list` of `.jump` rectangles `{Group} {count}`, each opening `#/browse/kind/class_option?facet=group:{slug}`. The list page has the H1 `Class options`, a count line, and a group filter menu that reads the group facet from the search index (`option-groups.json` gives its labels); a class `.scope-pill` appears only when a group serves several classes. Archetype rows show a muted `Replaces {items}` from `replaces`. Option rows show only `{book}`, because the group is the selected filter.
 
-**Parent and classification.** An entry that belongs to a parent (a class option, an archetype, a racial trait) names it in the metadata line, as a link. A class option of a higher tier adds its level as plain text: `Witch major hex · Witch · From level 10 · {book}`. Typed facts that classify the entry (feat types, a trait's detail, an archetype's replaced and altered features, a one-power option's tag) form the `.entry-facts` line under it. No end panel repeats them.
-- A feat reads `Feat · {book}` with its types in the facts line (`Combat`, `Combat · Teamwork`).
+**Parent and classification.** An entry that belongs to a parent (a class option, an archetype, a racial trait) names it in the metadata line, as a link. A class option of a higher tier adds its level as plain text: `Witch major hex · Witch · From level 10 · {book}`. Typed facts that classify the entry (a trait's detail, an archetype's replaced and altered features, a one-power option's tag) form the `.entry-facts` line under it. No end panel repeats them.
+- A feat reads `Combat feat · {book}` or `Combat, Teamwork feat · {book}`. Without a printed type the link reads `Feat`.
 - A trait reads `{Category} trait · {book}`; the kind link opens the Traits list filtered to that category. The trait's detail (`Half-Elf`) is its facts line. A trait with no category keeps `Trait`.
 - A racial trait reads `Alternate racial trait` or `Standard racial trait` (a link to the Racial traits list), then its race as a link, then the book. A race whose book is off keeps its link and ends with the `Inactive` Label.
 - An archetype reads `Archetype · {Class}`, one link per class, then the book. It has no facts line: its card says what it replaces and alters (see Archetype page).
 
 **A revision in force.** A `.notice` reads `Revised by {book}. Changed: {fields}.`, or `Removed by {book}.` / `Merged by {book}.` followed by the printed sentence. Each changed field row carries the Label `changed` (plain muted `.tag`, never accent or bold), then a collapsed `details.rel-disclosure` `Original text · {book}` with a 44 px summary; its body ends with the base's own `Sources` line. The page's `Sources` line follows the revision's text: a revision with typed rows replaces the base citation, and a revision with none keeps the base's rows. A removed or merged page shows the revision's citation under the printed sentence. A list row adds the revision's book as its muted line. Removed feats leave the list, and one prose line under it states the count. When two or more revisions are in force the page shows the original plus `Revised by` and a `.rel-list`; there is no substitution and no last-writer-wins. A removed or merged feat is not in force: its page has no `Requirements`, and the line `The rules below apply only to the original feat.` (`.hint`) stands above its add-on sections when it has any (#985).
 
-**Lists and chains.** A mythic feat is its own row sorting right after its base (`Dodge`, `Dodge, Mythic`); there is no `+ Mythic` row tag. The `Leads to` panel and the chain marker ignore add-ons. Under a revision, the chain shows the revision's prerequisites with a revised notice. The chain-marker figures are measured again when the corpus gains add-ons.
+**Lists and chains.** A mythic feat is its own row sorting right after its base (`Dodge`, `Dodge, Mythic`); there is no `+ Mythic` row tag. The `Next in the chain` panel and the chain marker ignore add-ons. Under a revision, the chain shows the revision's prerequisites with a revised notice. The chain-marker figures are measured again when the corpus gains add-ons.
 
 **Never:** pills (the `.scope-pill` stays the only one here), cards, coloured borders, row tags, inline diff colours, or an activation control on an entry.
 
@@ -692,15 +707,15 @@ unless one of its cells spans rows.
 
 #### Relationship sections
 
-Relationship panels are sections, not cards: an `h2` at `--step-1`, hairline or chip rows, a muted hint under the heading when the relation needs one. They follow the add-on sections in the same stack and the same unboxed form. A feat's `Requirements` lists the feats it names; the printed prerequisite line stays in the body and appears once. A feat whose body prints no `Prerequisites` line keeps `As printed:` in the panel, so no text is lost, and a feat that names no active feat and prints its line in the body has no panel. A prestige class has `Feats and skills in the requirements`, chips that link what its `Requirements` section names; the section itself stays in the body and is not printed again, and a class that names nothing has no panel.
+Relationship panels are sections, not cards: an `h2` at `--step-1`, hairline or chip rows, a muted hint under the heading when the relation needs one. On feats they precede the add-ons. A feat's `Requirements` lists named prerequisites when the printing lacks links or an alternative needs an `or` label; the printed prerequisite line stays in the body and appears once. A feat whose body prints no `Prerequisites` line keeps `As printed:` in the panel, so no text is lost, and a feat that names no active feat and prints its line in the body has no panel. A prestige class has `Feats and skills in the requirements`, chips that link what its `Requirements` section names; the section itself stays in the body and is not printed again, and a class that names nothing has no panel.
 
-A count beside a panel heading is Label text inside the heading (`Leads to 61`), so the heading's accessible name keeps it. A relationship list (`Leads to`, `Alternate racial traits`) shows 8 rows, then a `Show all {N}` disclosure; `Alternate racial traits` caps each of its groups.
+A count beside a panel heading is Label text inside the heading (`Next in the chain 25`), so the heading's accessible name keeps it. Each group of `Alternate racial traits` shows 8 rows before `Show all {N}`. A feat shows 3 next steps.
 
 **Race pages** (#985, #1104). The end panel, `Alternate racial traits {N}`, is the list that the cart is filled from: one list, each row the trait's name over a muted line with what it replaces and its book. See Race page. A race without a cart keeps the older panel: one group per book, and a link in each row.
 
 #### Reference panels
 
-`Refers to` holds what the text of an entry links to, and `Mentioned in` holds the entries whose text links to it (#1012). Each is a `details.ref-fold` with a 2 px accent rule above it, the name in `--font-display` and the count as Label text. From 64 rem both stand open in the side panel, which has no box: a hairline at its left parts it from the text. Below that, and at every width on a class, prestige-class or race page and on any page with an index, they are closed rows at the end of the page. A panel with nothing to show is absent, and so is `Mentioned in` with a library that has no reverse index.
+`Refers to` holds what the text of an entry links to, and `Mentioned in` holds the entries whose text links to it (#1012). Each is a `details.ref-fold` with a 2 px accent rule above it, the name in `--font-display` and the count as Label text. From 64 rem both stand open in the side panel, which has no box: a hairline at its left parts it from the text. Below that, and at every width on a feat, class, prestige-class or race page and on any page with an index, they are closed rows at the end of the page. A panel with nothing to show is absent, and so is `Mentioned in` with a library that has no reverse index.
 
 - **A line for each kind** (`.ref-line`). The kind in weight 700, then the names as links, A to Z, in one running line: `Feats Craft Poppet, Demon Grafter`. The books are left out. The kinds keep the order of the Kind filter. For a screen reader the names are a list that the kind names.
 - **Tap targets.** The names are inline links in a running line, so they are the exception to the 44 px target: the lines are 34 px apart (2.125 rem), and each name is a box as high as its line, so the boxes of two lines never overlap. A comma and a gap of 0.5 em divide two names. The panel headings and the rows of long kinds keep 44 px. With a fine pointer the lines are 1.95 em apart. A small gap parts one kind from the next. In the side panel the names are `--step--1`. A name stays in one piece and breaks only when it is wider than the column.
@@ -727,10 +742,12 @@ Printed statistics read as in the books: run-in lines between two accent rules, 
 **Notes on a line.** On a creature, a label is a button (`.term`) when its line has a term with a short text ([decision](docs/decisions/2026-12-25-a-stat-line-explains-its-terms.md)). A press opens one note with every such term of the line.
 
 - **What gets a note.** Universal monster rules, spells, feats, the creature's own abilities, and the values AC, space and reach, CMB and critical range. A name that no entry or more than one entry has gets no text. A line without a text keeps a plain label. Only creatures have notes.
-- **Mark.** A dotted underline in `--control-edge`, in `--accent` under a pointer and while the note is open. A solid underline stays the sign of a link, and the words of the line get no new links. Paper shows no mark.
+- **Mark.** A dotted underline in `--control-edge`, in `--accent` under a pointer and while the note is open. A solid underline marks a link. In Melee, Ranged and Special Attacks, link the first mention of each universal monster rule unless the creature has its own ability of that name. Other links stay when the note has no route to the same destination ([decision](docs/decisions/2026-12-27-creature-attack-links.md)). Paper shows no mark.
 - **Note** (`.term-note`). The surface, border and shadow of the link preview, at most 30 rem wide and 480 px high, with its own scroll. A row has the name as a link to the entry, the book with its page, and one sentence. An ability of the creature says `Below` and leads down the page. A term without a sentence is its name alone.
 - **Behaviour.** A second press, a press elsewhere or Escape closes it. The focus stays on the label, and Tab goes into the note. It opens under the line, or above it when there is more room, and moves with the page. Nothing on the page moves.
 - **Press area.** It reaches past the word; in the strip it is the whole cell, under any link in it.
+
+**Individual links in creature statistics.** Hover or keyboard focus shows a ready text in the inline rule preview. A first touch shows that one term below its line, or above when space requires it. Tint the word and show an `Open` link naming the destination. The reader can pause before tapping the word again or using `Open`. Another link replaces the note. A dotted label opens its own note. A press elsewhere, Escape, page scroll or navigation closes the preview. A link without ready text opens immediately ([decision](docs/decisions/2026-12-27-touch-a-creature-rule.md)).
 
 #### Class summary card
 
@@ -1245,11 +1262,11 @@ A filtered list that has no rows says so in one sentence and offers the way out:
 
 ### Recovery and unavailable pages (#445)
 
-A page that cannot show what was asked for follows `Entry unavailable`: an H1 that names the state (`Book unavailable`, never the raw id), then one `.error` with `role="alert"` that says what happened and, where it matters, what was kept (only where the page has no content to show), then, below the box and not inside it, one or two links out (`Browse all books`, `go to Home`). A state that still shows content uses a `.notice` instead and says what the page does: the kind list reads `That book isn't in your library, so this list shows all spells.`, and a search with a missing book shows the muted `.inactive-books-hint` line with a `Remove it` action. The book-choice recovery screen puts the alert, one sentence of next steps, and `Try again` (filled) and `Reset book choices` (bordered) together, and keeps the engine's own text under a closed `Details for a bug report` disclosure with the shared chevron. The storage failure screen (a store the browser will not open: a private window or strict privacy settings) has the installer's masthead and column, the `h1` `Cast Iron can't open its storage`, one `.error` with `role="alert"` (`This browser won't let Cast Iron save its library on this device. A private window or strict privacy settings can cause this.`), one sentence of next steps (`Open Cast Iron in a normal window, or allow site data for this site, then try again.`), `Try again` (filled, 44 px, reloads the page) and the engine's text under the closed `Details for a bug report` disclosure. A quota error during a download is not this screen; the installer shows it. The removed-book line above Books is a `.notice`, because the page still shows Books. No message shows an id, a path, a file name, a slot, a schema or a manifest; the engine's text sits under the closed `Details for a bug report` disclosure.
+A page that cannot show what was asked for follows `Entry unavailable`: an H1 that names the state (`Book unavailable`, never the raw id), then one `.error` with `role="alert"` that says what happened and, where it matters, what was kept (only where the page has no content to show), then, below the box and not inside it, links out (`Browse all books`, `go to Home`). A state that still shows content uses a `.notice` instead and says what the page does: the kind list reads `That book isn't in your library, so this list shows all spells.`, and a search with a missing book shows the muted `.inactive-books-hint` line with a `Remove it` action. The book-choice recovery screen puts the alert, one sentence of next steps, and `Try again` (filled) and `Reset book choices` (bordered) together, and keeps the engine's own text under a closed `Details for a bug report` disclosure with the shared chevron. The storage failure screen (a store the browser will not open: a private window or strict privacy settings) has the installer's masthead and column, the `h1` `Cast Iron can't open its storage`, one `.error` with `role="alert"` (`This browser won't let Cast Iron save its library on this device. A private window or strict privacy settings can cause this.`), one sentence of next steps (`Open Cast Iron in a normal window, or allow site data for this site, then try again.`), `Try again` (filled, 44 px, reloads the page) and the engine's text under the closed `Details for a bug report` disclosure. A quota error during a download is not this screen; the installer shows it. The removed-book line above Books is a `.notice`, because the page still shows Books. No message shows an id, a path, a file name, a slot, a schema or a manifest; the engine's text sits under the closed `Details for a bug report` disclosure.
 
 | State | `h1` | Message | Links |
 |---|---|---|---|
-| Entry unavailable (the link names no entry) | `Entry unavailable`, or the catalog title when the stub exists | `.error`: `This entry isn't in your library. The link may come from another version of Cast Iron.` | `Search for it` (to a search for the last id segment), `go to Home` |
+| Entry unavailable (the link names no entry) | `Entry unavailable`, or the catalog title when the stub exists | `.error`: `This entry isn't in your library. The link may come from another version of Cast Iron.` | `Search for it` (to a search for the last id segment), `go to Home`, `Check now for updates in About` |
 | Entry unavailable (its file is missing or damaged) | same | `.error`: `Part of the library can't be read on this device.`, with the details disclosure | `Verify library in About`, `go to Home` |
 | Not in this library (a retired entry) | `Not in this library` | `.notice`: `This saved entry is not part of the current library ({reason}).` | `Go to Home`, a plain link |
 | Page not found | `Page not found` | `.error`: `There is nothing at this address. The link may be old or mistyped.` The address is not printed | `Search the rules`, `go to Home` |

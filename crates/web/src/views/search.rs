@@ -120,15 +120,6 @@ fn facet_menu_spec(field: &str) -> Option<(MenuSpec, (&'static str, &'static str
     const CREATURES: (&str, &str) = ("creature", "creatures");
     const ITEMS: (&str, &str) = ("item", "items");
     const DEITIES: (&str, &str) = ("deity", "deities");
-    let own = |field, group, all_label, find_label, list_label, singular, plural| MenuSpec {
-        field,
-        group,
-        all_label,
-        find_label,
-        list_label,
-        singular,
-        plural,
-    };
     // The list label of a list-page menu is its kind-scoped name: `Creature type`.
     let scoped = |spec: MenuSpec| MenuSpec {
         group: spec.list_label,
@@ -136,30 +127,8 @@ fn facet_menu_spec(field: &str) -> Option<(MenuSpec, (&'static str, &'static str
     };
     Some(match field {
         "school" => (menus::SCHOOL_MENU, SPELLS),
-        "class" => (
-            own(
-                "class",
-                "Spell class",
-                "All classes",
-                "Find a class",
-                "Spell class",
-                "class",
-                "classes",
-            ),
-            SPELLS,
-        ),
-        "spell_level" => (
-            own(
-                "spell_level",
-                "Spell level",
-                "All levels",
-                "Find a level",
-                "Spell level",
-                "level",
-                "levels",
-            ),
-            SPELLS,
-        ),
+        "class" => (menus::SPELL_CLASS_MENU, SPELLS),
+        "spell_level" => (menus::SPELL_LEVEL_MENU, SPELLS),
         "feat_type" => (scoped(menus::FEAT_TYPE_MENU), ("feat", "feats")),
         "creature_type" => (scoped(menus::CREATURE_TYPE_MENU), CREATURES),
         "cr" => (menus::CR_MENU, CREATURES),
@@ -170,18 +139,7 @@ fn facet_menu_spec(field: &str) -> Option<(MenuSpec, (&'static str, &'static str
         "item_category" => (scoped(menus::ITEM_CATEGORY_MENU), ITEMS),
         "slot" => (menus::ITEM_SLOT_MENU, ITEMS),
         "race_group" => (scoped(menus::RACE_GROUP_MENU), ("race", "races")),
-        "class_type" => (
-            own(
-                "class_type",
-                "Class type",
-                "All class types",
-                "Find a class type",
-                "Class type",
-                "class type",
-                "class types",
-            ),
-            ("class", "classes"),
-        ),
+        "class_type" => (menus::SEARCH_CLASS_TYPE_MENU, ("class", "classes")),
         "trait_category" => (scoped(menus::TRAIT_CATEGORY_MENU), ("trait", "traits")),
         "archetype_class" => (
             scoped(menus::ARCHETYPE_CLASS_MENU),
@@ -445,20 +403,29 @@ fn publication_page(
 ) -> PublicationPage {
     let filter = normalize(filter);
     let selected_set: BTreeSet<&str> = cast_iron_sort::set_of(selected.iter().map(String::as_str));
-    let name_matches =
-        |source: &SourceInfo| filter.is_empty() || normalize(&source.title).contains(&filter);
-    let with_results = sources.iter().filter(|s| count_of(&s.id) > 0).count();
-    let tiers_with_results: BTreeSet<Tier> =
-        cast_iron_sort::set_of(sources.iter().filter(|s| count_of(&s.id) > 0).map(Tier::of));
-    let only_tier = if tiers_with_results.len() == 1 {
-        tiers_with_results.iter().next().copied()
-    } else {
-        None
-    };
-    let matches = sources
-        .iter()
-        .filter(|s| count_of(&s.id) > 0 && name_matches(s))
-        .count();
+    let mut with_results = 0usize;
+    let mut matches = 0;
+    let mut tiers = BTreeSet::new();
+    let mut candidates = Vec::new();
+    for source in sources {
+        let count = count_of(&source.id);
+        let pinned = selected_set.contains(source.id.as_str());
+        if count == 0 && !pinned {
+            continue;
+        }
+        let tier = Tier::of(source);
+        let matched =
+            count > 0 && (filter.is_empty() || normalize(&source.title).contains(&filter));
+        if count > 0 {
+            with_results += 1;
+            tiers.insert(tier);
+            matches += usize::from(matched);
+        }
+        if pinned || matched {
+            candidates.push((tier, source, count, pinned, matched));
+        }
+    }
+    let only_tier = tiers.first().copied().filter(|_| tiers.len() == 1);
     let name_box = !filter.is_empty();
     // A name box is an explicit request to see every match. So is "Show all publications".
     let unlimited = show_all || name_box;
@@ -474,25 +441,15 @@ fn publication_page(
         .filter(|tier| choices.get(tier).copied() != Some(false));
     let takes_budget = |tier: Tier| !tier.collapsed_by_default() || Some(tier) == one_tier_default;
 
-    // Candidates by tier: pinned selections, plus every publication with results that the name
-    // box matches. Selected first, then count, then title.
-    let mut candidates: Vec<(Tier, &SourceInfo, usize, bool)> = sources
-        .iter()
-        .filter_map(|source| {
-            let count = count_of(&source.id);
-            let pinned = selected_set.contains(source.id.as_str());
-            (pinned || (count > 0 && name_matches(source))).then(|| {
-                let tier = Tier::of(source);
-                (tier, source, count, pinned)
-            })
-        })
-        .collect();
-    cast_iron_sort::sort_by(&mut candidates, |a, b| {
-        a.0.cmp(&b.0)
-            .then_with(|| b.3.cmp(&a.3))
-            .then_with(|| b.2.cmp(&a.2))
-            .then_with(|| a.1.title.to_lowercase().cmp(&b.1.title.to_lowercase()))
-            .then_with(|| a.1.id.cmp(&b.1.id))
+    // Within each tier, pinned selections come first, then count, then title.
+    cast_iron_sort::sort_by_cached_key(&mut candidates, |&(tier, source, count, pinned, _)| {
+        (
+            tier,
+            !pinned,
+            std::cmp::Reverse(count),
+            source.title.to_lowercase(),
+            &source.id,
+        )
     });
 
     // Selected publications with results spend the budget first, unless their tier lists
@@ -501,11 +458,11 @@ fn publication_page(
     let mut budget = PUBLICATION_TOP.saturating_sub(
         candidates
             .iter()
-            .filter(|(tier, _, count, pinned)| *pinned && *count > 0 && !expanded(*tier))
+            .filter(|(tier, _, count, pinned, _)| *pinned && *count > 0 && !expanded(*tier))
             .count(),
     );
     let mut groups: Vec<PublicationGroup> = Vec::new();
-    for (tier, source, count, pinned) in candidates {
+    for (tier, source, _, pinned, counted) in candidates {
         if groups.last().is_none_or(|group| group.tier != tier) {
             groups.push(PublicationGroup {
                 tier,
@@ -518,7 +475,6 @@ fn publication_page(
             });
         }
         let group = groups.last_mut().expect("a group was just pushed");
-        let counted = count > 0 && name_matches(source);
         let listed = if pinned || expanded(tier) {
             true
         } else if takes_budget(tier) && budget > 0 {
@@ -1420,9 +1376,7 @@ pub fn Search() -> impl IntoView {
     let kind_counts = Memo::new(move |_: Option<&Vec<(EntryKind, usize)>>| {
         count_library.selection_revision().track();
         let state = revisions.get().flatten();
-        count_library
-            .discovery()
-            .kind_counts_counted(|id| state.as_ref().is_none_or(|state| !state.hides(id)))
+        count_library.discovery().kind_counts(state.as_deref())
     });
     // One pass over the eligible entries for every publication chip. Computing this inside
     // each chip's count closure rebuilt the whole discovery set once per source, which is
@@ -2732,6 +2686,7 @@ impl Rows {
                         .and_then(|note| note.anchor.clone())
                         .or_else(|| alias.clone()),
                     book: None,
+                    chain: None,
                     section: None,
                     arch: Default::default(),
                 }
@@ -3037,82 +2992,22 @@ mod tests {
         );
     }
 
-    /// Counts for a search state over a small index, as the Search view asks for them.
-    fn counts_for(state: &SearchState, active: &[&str]) -> FilterCounts {
-        use cast_iron_search::{DocInput, IndexBuilder};
-        let doc = |id: &str, title: &str, kind: &str, source: &str, school: &str| DocInput {
-            id: id.into(),
-            title: title.into(),
-            kind: kind.into(),
-            source: source.into(),
-            section: "S".into(),
-            facets: vec![("school".into(), school.into())],
-            text: "flame".into(),
-            ..DocInput::default()
-        };
-        let mut builder = IndexBuilder::new();
-        for d in [
-            doc("spell:a", "Fire Bolt", "spell", "core", "evocation"),
-            doc("spell:b", "Fire Wall", "spell", "apg", "evocation"),
-            doc("spell:c", "Fire Shield", "spell", "core", "abjuration"),
-            doc("feat:a", "Fire Mastery", "feat", "core", "none"),
-        ] {
-            builder.add(d);
-        }
-        let index = builder.build();
-        index.filter_counts_eligible(&state.q, &state.query(0).filters, |id| active.contains(&id))
-    }
-
     #[test]
-    fn counts_of_an_empty_search_are_the_active_book_totals() {
-        let all = ["spell:a", "spell:b", "spell:c", "feat:a"];
-        let c = counts_for(&SearchState::default(), &all);
-        assert_eq!((c.kind("spell"), c.kind("feat")), (3, 1));
-        assert_eq!((c.source("core"), c.source("apg")), (3, 1));
-        assert_eq!(c.facet("school", "evocation"), 2);
-    }
-
-    #[test]
-    fn a_kind_filter_leaves_kind_counts_and_narrows_source_and_facet_counts() {
-        let all = ["spell:a", "spell:b", "spell:c", "feat:a"];
+    fn the_page_passes_its_words_and_filters_to_the_engine() {
         let state = SearchState {
             q: "fire".into(),
-            kinds: vec![EntryKind::Spell],
-            ..SearchState::default()
-        };
-        let c = counts_for(&state, &all);
-        assert_eq!((c.kind("spell"), c.kind("feat")), (3, 1));
-        assert_eq!((c.source("core"), c.source("apg")), (2, 1));
-        assert_eq!(c.facet("school", "none"), 0);
-        assert_eq!(c.total, 3);
-    }
-
-    #[test]
-    fn a_source_filter_narrows_kind_and_facet_counts() {
-        let all = ["spell:a", "spell:b", "spell:c", "feat:a"];
-        let state = SearchState {
-            q: "fire".into(),
+            kinds: vec![EntryKind::Spell, EntryKind::Feat],
             sources: vec!["apg".into()],
-            ..SearchState::default()
+            facets: vec![("school".into(), "evocation".into())],
+            ..Default::default()
         };
-        let c = counts_for(&state, &all);
-        assert_eq!((c.kind("spell"), c.kind("feat")), (1, 0));
-        assert_eq!((c.source("core"), c.source("apg")), (3, 1));
-        assert_eq!(c.facet("school", "evocation"), 1);
-        assert_eq!(c.facet("school", "abjuration"), 0);
-    }
-
-    #[test]
-    fn an_active_book_change_changes_the_counts() {
-        let state = SearchState {
-            q: "fire".into(),
-            ..SearchState::default()
-        };
-        let both = counts_for(&state, &["spell:a", "spell:b", "spell:c", "feat:a"]);
-        let core = counts_for(&state, &["spell:a", "spell:c", "feat:a"]);
-        assert_eq!((both.kind("spell"), core.kind("spell")), (3, 2));
-        assert_eq!((both.source("apg"), core.source("apg")), (1, 0));
-        assert_eq!((both.total, core.total), (4, 3));
+        let query = state.query(usize::MAX);
+        assert_eq!(query.text, state.q);
+        assert_eq!(query.limit, usize::MAX);
+        assert_eq!(query.filters.kinds, ["spell", "feat"]);
+        assert_eq!(query.filters.sources, state.sources);
+        assert_eq!(query.filters.facets, state.facets);
+        assert!(SearchState::default().query(0).filters.is_empty());
     }
 
     #[test]

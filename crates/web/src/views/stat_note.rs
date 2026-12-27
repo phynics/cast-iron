@@ -10,11 +10,10 @@ use crate::route::{self, Route};
 use crate::views::link_preview::visible_band;
 use crate::views::sources::{SourceRow, citation_text};
 use cast_iron_schema::headings::{RESERVED_ANCHOR_KEYS, keyed_headings, slugify};
-use cast_iron_schema::stat_terms::{StatTerm, StatTexts, own_name, own_text};
+use cast_iron_schema::stat_terms::{StatTerm, own_name, own_text};
 use cast_iron_schema::{Block, EntryId, RuleEntry};
 use leptos::leptos_dom::helpers::WindowListenerHandle;
 use leptos::prelude::*;
-use leptos::task::spawn_local;
 use std::cell::Cell;
 use std::rc::Rc;
 use web_sys::{Event, HtmlElement};
@@ -49,7 +48,7 @@ pub enum Term {
 pub struct Line {
     pub block: usize,
     pub label: String,
-    terms: Rc<Vec<Term>>,
+    pub(super) terms: Rc<Vec<Term>>,
 }
 
 /// The lines of an entry that have a note, and the paragraphs that need an address because a note
@@ -59,6 +58,8 @@ pub fn lines(library: &Library, entry: &RuleEntry) -> (Vec<Line>, Vec<(usize, St
     if entry.stat_terms.is_empty() {
         return (Vec::new(), named);
     }
+    // A saved link can target a paragraph even when the browser cannot show its note.
+    let notes = supports_notes();
     let headings = keyed_headings(&entry.body);
     let mut anchor_of = |at: usize, name: &str| {
         if let Some((_, key)) = named.iter().find(|(own, _)| *own == at) {
@@ -107,7 +108,7 @@ pub fn lines(library: &Library, entry: &RuleEntry) -> (Vec<Line>, Vec<(usize, St
             }
         }
         let explains = |term: &Term| !matches!(term, Term::Own { text: None, .. });
-        if terms.iter().any(explains) {
+        if notes && terms.iter().any(explains) {
             lines.push(Line {
                 block: line.0 as usize,
                 label: line.1.clone(),
@@ -118,8 +119,15 @@ pub fn lines(library: &Library, entry: &RuleEntry) -> (Vec<Line>, Vec<(usize, St
     (lines, named)
 }
 
+fn supports_notes() -> bool {
+    document().create_element("button").is_ok_and(|button| {
+        button.matches(":popover-open").is_ok()
+            && js_sys::Reflect::has(&button, &"popoverTargetElement".into()).unwrap_or(false)
+            && js_sys::Reflect::get(&button, &"showPopover".into()).is_ok_and(|v| v.is_function())
+    })
+}
+
 /// One term, ready to draw.
-#[derive(Clone)]
 struct Row {
     name: String,
     place: String,
@@ -129,20 +137,27 @@ struct Row {
     anchor: Option<String>,
 }
 
-fn entry_row(
-    library: &Library,
-    texts: &StatTexts,
-    revisions: Option<&crate::revisions::EffectiveRevisions>,
-    id: &EntryId,
-) -> Option<Row> {
+fn entry_row(library: &Library, id: &EntryId) -> Option<Row> {
     let stub = library.stub(id)?;
+    let selection = library.selection_revision().get_untracked();
+    let revisions = library.ready_revisions(selection);
+    // The catalog destination is safe immediately. Never show a base feat's text
+    // until we know whether the reader's books revise, merge or remove it.
+    let texts = library.ready_stat_texts();
     let text_of = |id: &EntryId| {
+        let texts = texts.as_ref()?;
+        if revisions.is_none() && stub.kind == cast_iron_schema::EntryKind::Feat {
+            return None;
+        }
         let at = texts.terms.binary_search_by(|row| row.id.cmp(id)).ok()?;
         Some(&texts.terms[at])
     };
     // A revision that is on takes the place of its base, as on the page of the entry. A removed or
     // merged feat keeps its name and has no text.
-    let revision = revisions.and_then(|revisions| revisions.view().in_force(id));
+    let revision = revisions
+        .as_ref()
+        .and_then(|state| state.as_ref())
+        .and_then(|revisions| revisions.view().in_force(id));
     let (shown, stub) = match revision {
         Some(active) if active.is_revised() => (
             text_of(&active.revision),
@@ -173,18 +188,22 @@ fn entry_row(
     })
 }
 
-async fn rows(library: &Library, terms: &[Term], page: &Route) -> Vec<Row> {
-    let mut texts = None;
-    let mut revisions = None;
-    if terms.iter().any(|term| matches!(term, Term::Entry(_))) {
-        texts = library.stat_texts().await.ok().flatten();
-        revisions = library.revisions().await.ok().flatten();
+/// The same citation, book selection and revision as the dotted label. A title alone
+/// is not a preview. Monster rules need no revision graph.
+pub(super) fn ready(library: &Library, id: &EntryId) -> Option<(String, String, String)> {
+    if !library.is_entry_active(id) {
+        return None;
     }
-    let texts = texts.unwrap_or_default();
+    let row = entry_row(library, id)?;
+    (!row.text.is_empty()).then_some((row.name, row.place, row.text))
+}
+
+fn rows(library: &Library, terms: &[Term], page: &Route) -> Vec<Row> {
+    library.track_stat_details();
     terms
         .iter()
         .filter_map(|term| match term {
-            Term::Entry(id) => entry_row(library, &texts, revisions.as_deref(), id),
+            Term::Entry(id) => entry_row(library, id),
             Term::Own { name, text, anchor } => {
                 let mut target = page.clone();
                 if let Route::Entry { anchor: at, .. } = &mut target {
@@ -207,8 +226,9 @@ pub fn label(line: Line, id: String) -> AnyView {
     let library = use_library();
     let current = route::use_route();
     let note = NodeRef::<leptos::html::Div>::new();
-    let content = RwSignal::new(Vec::<Row>::new());
+    let open = RwSignal::new(false);
     let Line { label, terms, .. } = line;
+    let terms = super::util::Shared::from_rc(terms);
     // They listen while the note is open.
     let listeners = StoredValue::new(Vec::<WindowListenerHandle>::new());
     let ignore = move || {
@@ -224,34 +244,37 @@ pub fn label(line: Line, id: String) -> AnyView {
         let Some(note) = note.get_untracked() else {
             return;
         };
-        if !is_open(&note) {
+        let opened = is_open(&note);
+        open.set(opened);
+        if !opened {
             let _ = note.remove_attribute("data-placed");
-            content.set(Vec::new());
             return;
         }
-        let (library, terms) = (library.clone(), terms.clone());
-        spawn_local(async move {
-            let found = rows(&library, &terms, &current.get_untracked()).await;
-            if content.try_set(found).is_some() {
-                return;
-            }
-            request_animation_frame(move || {
-                if !is_open(&note) {
-                    return;
-                }
-                place(&note);
-                let scrolled = note.clone();
-                let handles = vec![
-                    window_event_listener(leptos::ev::scroll, move |_| cut_at_bars(&scrolled)),
-                    window_event_listener(leptos::ev::resize, move |_| place(&note)),
-                ];
-                let _ = listeners.try_set_value(handles);
-            });
-        });
+        let scrolled = note.clone();
+        listeners.set_value(vec![
+            window_event_listener(leptos::ev::scroll, move |_| cut_at_bars(&scrolled)),
+            window_event_listener(leptos::ev::resize, move |_| place(&note)),
+        ]);
     };
     let shown = move || {
-        content
-            .get()
+        if !open.get() {
+            return Vec::new();
+        }
+        // Only the open label subscribes to the creature's preload. The same terms in
+        // the same order let Leptos update each row in place, keeping its link focused.
+        request_animation_frame(move || {
+            if let Some(note) = note.try_get_untracked().flatten()
+                && is_open(&note)
+            {
+                place(&note);
+                if let Some(link) = document().active_element()
+                    && note.contains(Some(&link))
+                {
+                    super::util::scroll_nearest(&link);
+                }
+            }
+        });
+        rows(&library, &terms, &current.get_untracked())
             .into_iter()
             .map(|row| {
                 let Row {
@@ -311,7 +334,14 @@ fn is_open(note: &HtmlElement) -> bool {
 /// Places the note under its line, or above it when there is more room, in the coordinates of the
 /// page: it scrolls with the line.
 fn place(note: &HtmlElement) {
-    let (Some(label), Some(window)) = (note.previous_element_sibling(), web_sys::window()) else {
+    if let Some(label) = note.previous_element_sibling() {
+        place_at(note, &label, false);
+    }
+}
+
+/// A label popover scrolls with the page. A touch preview is fixed until the next scroll.
+pub(super) fn place_at(note: &HtmlElement, label: &web_sys::Element, fixed: bool) {
+    let Some(window) = web_sys::window() else {
         return;
     };
     let Some(root) = document().document_element() else {
@@ -339,7 +369,13 @@ fn place(note: &HtmlElement) {
     let is_below = below >= height || below >= above;
     let height = height.min(if is_below { below } else { above }).max(96.0);
     set("max-height", height);
-    let scrolled = |offset: Result<f64, _>| offset.unwrap_or_default();
+    let scrolled = |offset: Result<f64, _>| {
+        if fixed {
+            0.0
+        } else {
+            offset.unwrap_or_default()
+        }
+    };
     let y = match is_below {
         true => line.bottom() + GAP,
         false => line.top() - GAP - height,

@@ -2217,6 +2217,65 @@ fn prefix_truncation_is_deterministic_and_leaves_exact_terms_alone() {
 // ---- eligibility masks ------------------------------------------------------------------
 
 #[test]
+fn unranked_matches_are_the_same_documents_as_the_ranked_search() {
+    let mut docs = corpus();
+    docs.push(doc("rule:ac", "Armor Class", "rule", "core", "", &[]));
+    docs.push(doc(
+        "rule:grapple",
+        "Grapple Conditions",
+        "rule",
+        "core",
+        "",
+        &[],
+    ));
+    let idx = build(docs);
+    for mask in [
+        idx.eligible_mask(|_| true),
+        idx.eligible_mask(|doc| doc.source != "apg"),
+    ] {
+        for text in [
+            "",
+            "!",
+            "f",
+            "fire",
+            "fire fire",
+            "fire b",
+            "fireball",
+            "fireballs",
+            "magic missile",
+            "\"wall of fire\"",
+            "ac",
+            "grappled",
+            "zzzx",
+        ] {
+            for filters in [
+                Filters::default(),
+                mk_filters(&["spell"], &[], &[]),
+                mk_filters(&[], &["core"], &[("school", "evocation")]),
+            ] {
+                let query = Query {
+                    text: text.into(),
+                    filters,
+                    limit: usize::MAX,
+                };
+                let mut ranked: Vec<_> = idx
+                    .search_summaries_masked(&query, &mask)
+                    .into_iter()
+                    .map(|hit| hit.id)
+                    .collect();
+                let mut matches: Vec<_> = idx
+                    .matching_documents(&query, &mask)
+                    .map(|doc| doc.id)
+                    .collect();
+                ranked.sort_unstable();
+                matches.sort_unstable();
+                assert_eq!(ranked, matches, "{query:?}");
+            }
+        }
+    }
+}
+
+#[test]
 fn a_mask_is_computed_once_and_reused_by_every_pass() {
     let idx = build(vec![
         doc("spell:a", "Fire Bolt", "spell", "core", "flame", &[]),
@@ -2739,6 +2798,8 @@ fn a_title_lookup_highlights_the_name_and_stops_a_correction() {
     assert_eq!(hits[0].title_matches, vec![(0, 4)]);
     let hits = idx.search(&q("weapon focus (zweihander)"));
     assert_eq!(hits[0].title_matches, vec![(0, 6), (7, 12)]);
+    assert_eq!(hits[0].snippet.text, "Choose one weapon.");
+    assert_eq!(hits[0].snippet.matches, [(11, 17)]);
     assert_eq!(suggest(&idx, "weapon focus (zweihander)"), None);
 }
 

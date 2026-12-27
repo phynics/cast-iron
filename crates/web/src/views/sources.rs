@@ -145,7 +145,6 @@ pub fn citation_text(row: &SourceRow) -> String {
 }
 
 /// The whole line, for tests and for callers that only need its text.
-#[cfg(test)]
 pub fn line_text(rows: &[SourceRow]) -> String {
     if rows.is_empty() {
         return String::new();
@@ -300,6 +299,7 @@ pub fn expanded_line(expanded: &[Expansion], library: &Library) -> AnyView {
                     id: id.clone(),
                     anchor: None,
                     book: None,
+                    chain: None,
                     section: None,
                     arch: Default::default(),
                 }

@@ -414,7 +414,7 @@ const corebook = corpus.catalog.sources.find((row: any) => row.id === "core-rule
 /** Words that name the old book-state vocabulary (#582): a reader turns books on and off. */
 const OLD_STATE_WORDS = /disabled|enabled|reactivate/i;
 
-test("An unknown entry says so in plain words and offers a search, not Settings", async ({ page }) => {
+test("An unknown entry offers search and an explicit update check in About", async ({ page }) => {
   await installLibrary(page);
   await page.goto("#/entry/ref/spell/does-not-exist");
   const main = page.locator("main");
@@ -428,7 +428,11 @@ test("An unknown entry says so in plain words and offers a search, not Settings"
   expect(text).not.toContain("ref/");
   expect(text).not.toMatch(DEVELOPER_WORDS);
   expect(text).not.toMatch(OLD_STATE_WORDS);
-  await expect(main.locator('a[href^="#/settings"]')).toHaveCount(0);
+  // Shared links may name a newer rule. The only Settings destination is the update check.
+  const update = main.locator('a[href^="#/settings"]');
+  await expect(update).toHaveCount(1);
+  await expect(update).toHaveAccessibleName("Check now for updates in About");
+  await expect(update).toHaveAttribute("href", "#/settings/about");
   await expect(main.getByRole("link", { name: "Search for it", exact: true })).toHaveAttribute(
     "href",
     "#/search?q=does%20not%20exist",
