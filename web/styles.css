@@ -5321,7 +5321,7 @@ main,
   font-size: var(--step-1);
 }
 
-.rel-addon h3 a {
+:is(.rel-addon, .rel-mythic) h3 a {
   display: inline-flex;
   align-items: center;
   min-height: var(--touch);
@@ -5475,9 +5475,8 @@ main,
   min-height: var(--touch);
 }
 
-/* A Stamina add-on folds under its base as one row: no box, tint or left rule, and the
-   summary is a full touch target. */
-.rel-disclosure.rel-stamina > summary {
+/* Feat add-ons and the longer prerequisite tree use the same disclosure row. */
+.rel-disclosure:is(.rel-stamina, .rel-mythic, .feat-ancestors) > summary {
   min-height: var(--touch);
   font-weight: 600;
   overflow-wrap: anywhere;
@@ -5573,18 +5572,54 @@ main,
   background: var(--bg);
 }
 
-.rel-cols {
-  column-gap: var(--space-5);
+/* The printed feat fields stay in the text column, including at large type. */
+.rich .feat-flavour {
+  color: var(--ink-muted);
 }
 
-@media (min-width: 40rem) {
-  .rel-cols {
-    columns: 2;
-  }
+.rich .feat-prereq {
+  padding-block: var(--space-2);
+  border-block: var(--border);
+  font-weight: 600;
+}
 
-  .rel-cols li {
-    break-inside: avoid;
-  }
+.feat-prereq > strong:first-child {
+  display: inline-block;
+  max-width: 100%;
+  margin-right: var(--space-2);
+  color: var(--ink-muted);
+}
+
+.rich .feat-benefit,
+.feat-next-head h2 {
+  margin: 0;
+  font-size: var(--step-1);
+}
+
+.rich .feat-rules {
+  margin-top: var(--space-1);
+}
+
+.feat-next-head,
+.feat-next li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  column-gap: var(--space-3);
+}
+
+.feat-next-head .page-link,
+.feat-next-head .page-link span {
+  min-width: 0;
+  overflow-wrap: break-word;
+}
+
+.rel-list.feat-next a {
+  flex: 1 1 auto;
+  min-height: var(--touch);
+  max-width: 100%;
+  overflow-wrap: break-word;
 }
 
 @media (pointer: fine) {

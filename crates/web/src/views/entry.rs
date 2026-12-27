@@ -382,6 +382,7 @@ fn EntryInner(id: EntryId, anchor: Option<String>, book: Option<String>) -> impl
             id: id.clone(),
             anchor: anchor.clone(),
             book: book.clone(),
+            chain: live.chain(),
             section: live.section(),
             arch: live.arch(),
         };
@@ -692,8 +693,6 @@ fn EntryView(
             }
         });
     }
-    // The effective graph already walks a revised feat's prerequisites under the original id,
-    // so the chain, Requirements and Leads to panels agree with the revised text.
     let chain = parent_chain(&library, &entry.id);
     // The breadcrumb names pages only: the kind list and the parent entries. A printed section
     // (a creature's Monsters > Dragon > Chromatic > Red included) is not a page (#571).
@@ -826,7 +825,7 @@ fn EntryView(
         };
         Some((phrase, relation.target.clone()))
     });
-    // The same test decides the breadcrumb: an add-on has none outside a book.
+    // An add-on has no breadcrumb outside a book or a chain.
     let is_addon = addon_of.is_some();
     let addon_base = addon_of.map(|(phrase, base)| {
         let title = library
@@ -1427,6 +1426,7 @@ fn EntryView(
             id,
             anchor,
             book,
+            chain,
             section: Some(section),
             arch,
         } = current.get()
@@ -1438,6 +1438,7 @@ fn EntryView(
                 id,
                 anchor,
                 book,
+                chain,
                 section: None,
                 arch,
             });
@@ -1454,14 +1455,30 @@ fn EntryView(
     });
     // A page with an index has no side panel: its rows stay folded at every width. Any other entry
     // folds them below 64 rem and shows them open in the side panel from there.
-    let fold_refs = has_index || is_class || kind == EntryKind::Race;
+    let fold_refs = has_index || is_class || matches!(kind, EntryKind::Race | EntryKind::Feat);
     let wide = crate::views::util::at_least_64rem();
     let refs_open = Signal::derive(move || !fold_refs && wide.get());
+    // The same feat can belong to several chains. A shared link may arrive
+    // with different books or revisions, so validate its origin before using it.
+    let chain_trail = live.chain().and_then(|head| {
+        let followers = indexes.relations.as_ref()?.descendants(&head);
+        if kind != EntryKind::Feat
+            || followers.is_empty()
+            || (entry.id != head && !followers.contains(&entry.id))
+        {
+            return None;
+        }
+        let title = library.stub(&head)?.title.clone();
+        Some(vec![
+            Crumb::new("Feat chains", Route::feat_chains()),
+            Crumb::new(title, Route::FeatChains { open: Some(head) }),
+        ])
+    });
     let trail_facts = EntryFacts {
         kind,
-        addon: is_addon,
+        addon: is_addon && chain_trail.is_none(),
         kind_crumb: Crumb::new(kind.label(), Route::browse_kind(kind)),
-        parents: parent_crumbs,
+        parents: chain_trail.unwrap_or(parent_crumbs),
     };
     // The printed ability tag of a single-power class option, which has no head of its own (owner
     // ruling 63, #540): after the title, in parentheses, in the muted italic of a feature head's
@@ -1511,7 +1528,7 @@ fn EntryView(
         {page_head.map(|(head, _)| head)}
         {stat_sets}
         {contents}
-        <RichBody body=rendered_body class_page anchor=live_anchor changed=changed_labels marks=section_marks features_lead named stat_lines entry=entry.id.clone() book=live_book power_title archetype_list=archetype_slot features inserts=body_inserts companion_sheet />
+        <RichBody feat=kind == EntryKind::Feat body=rendered_body class_page anchor=live_anchor changed=changed_labels marks=section_marks features_lead named stat_lines entry=entry.id.clone() book=live_book power_title archetype_list=archetype_slot features inserts=body_inserts companion_sheet />
         {source_line(&body_sources, &library, None)}
         {expanded_line(&entry.expanded_in, &library)}
         {printings_line(&indexes.printings)}
@@ -1689,6 +1706,7 @@ fn bonus_spells_link(line: String) -> Callback<(), AnyView> {
                     id,
                     anchor: Some(class_summary::BONUS_SPELLS_ANCHOR.into()),
                     book: None,
+                    chain: None,
                     section: None,
                     arch: Default::default(),
                 }
@@ -1707,6 +1725,10 @@ fn bonus_spells_link(line: String) -> Callback<(), AnyView> {
 /// A rule that adds to another entry says how, as search does: `Mythic`, not `Rule` (#985).
 fn kind_link(entry: &RuleEntry) -> (Option<Route>, String) {
     match &entry.fields {
+        TypedFields::Feat(fields) if !fields.feat_types.is_empty() => (
+            Some(Route::browse_kind(EntryKind::Feat)),
+            format!("{} feat", fields.feat_types.join(", ")),
+        ),
         TypedFields::Trait(fields) if !fields.category.trim().is_empty() => (
             Some(Route::browse_kind_facets(
                 EntryKind::Trait,
@@ -1741,11 +1763,9 @@ fn kind_link(entry: &RuleEntry) -> (Option<Route>, String) {
     }
 }
 
-/// The typed facts that classify an entry, under its metadata line: a feat's types, a trait's
-/// detail. Empty when the entry has none.
+/// A trait's detail, under the metadata line.
 fn head_facts(entry: &RuleEntry) -> Vec<String> {
     match &entry.fields {
-        TypedFields::Feat(fields) => fields.feat_types.clone(),
         TypedFields::Trait(fields) => fields.detail.iter().cloned().collect(),
         _ => Vec::new(),
     }
@@ -2039,7 +2059,7 @@ mod tests {
     }
 
     #[test]
-    fn a_feat_names_its_types_and_a_trait_its_detail_in_the_facts_line() {
+    fn a_feat_names_its_types_in_the_kind_link_and_a_trait_its_detail_in_the_facts_line() {
         let feat = |types: &[&str]| {
             of_kind(
                 EntryKind::Feat,
@@ -2050,10 +2070,10 @@ mod tests {
             )
         };
         assert_eq!(
-            head_facts(&feat(&["Combat", "Teamwork"])),
-            ["Combat", "Teamwork"]
+            kind_link(&feat(&["Combat", "Teamwork"])).1,
+            "Combat, Teamwork feat"
         );
-        assert!(head_facts(&feat(&[])).is_empty());
+        assert_eq!(kind_link(&feat(&[])).1, "Feat");
         let tr = |detail: Option<&str>| {
             of_kind(
                 EntryKind::Trait,

@@ -21,6 +21,7 @@
 version = "1.6.1"
 corpus = "v1.0.0"
 app = [
+  "Feat pages separate prerequisites and benefits, then show the next feats and a link to the whole chain.",
   "On a phone, see your filters for animal forms, monster rules and occult rituals and switch class option groups without scrolling sideways.",
   "Spellcasting counts spells known at each level and lets you mark extra spells.",
   "On phones, the page index stays where you scroll after you lift your finger.",

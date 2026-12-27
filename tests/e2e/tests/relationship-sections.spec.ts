@@ -2,8 +2,7 @@ import type { Page } from "@playwright/test";
 import { installedTest as test, expect } from "./fixtures";
 import { installLibrary } from "./helpers";
 
-// Relationship panels are sections with label counts (#573). Refers to and Mentioned in fold
-// below 64 rem, and a long relationship list shows 8 rows and then `Show all {N}` (#572).
+// Relationship panels are sections with label counts (#573). Feat links fold at every width (#1268).
 
 const POWER_ATTACK = "#/entry/ref/feat/power-attack";
 const LEADS = 'section[aria-labelledby="rel-leads"]';
@@ -43,7 +42,7 @@ test("Relationship panels on Power Attack are unboxed sections with Label counts
     expect(count.weight).toBe("400");
   }
   // The count stays in the heading, so its accessible name keeps it.
-  await expect(page.getByRole("heading", { level: 2, name: /^Leads to [\d,]+$/ })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 2, name: /^Next in the chain [\d,]+$/ })).toBeVisible();
   // The body prints the prerequisites and names no feat, so there is no Requirements panel.
   await expect(page.locator("#rel-prereq")).toHaveCount(0);
 });
@@ -57,7 +56,7 @@ test("Class page fold counts have no border", async ({ page }) => {
   }
 });
 
-test("Mentioned in folds below 64 rem and Leads to shows 8 rows with Show all", async ({ page }) => {
+test("Mentioned in folds on a phone and Next in the chain shows 3 rows with Show all", async ({ page }) => {
   await open(page, POWER_ATTACK, 390, 844);
   const refs = page.locator("#entry-backlinks");
   await expect(refs).toBeVisible();
@@ -69,7 +68,7 @@ test("Mentioned in folds below 64 rem and Leads to shows 8 rows with Show all", 
   }
 
   const leads = page.locator(LEADS);
-  await expect(leads.locator("ul.rel-list > li")).toHaveCount(8);
+  await expect(leads.locator("ul.rel-list > li")).toHaveCount(3);
   const more = leads.locator("details.backlink-more");
   await expect(more).toHaveCount(1);
   const summary = more.locator("> summary");
@@ -79,7 +78,7 @@ test("Mentioned in folds below 64 rem and Leads to shows 8 rows with Show all", 
   // The closed row holds no rows.
   await expect(more.locator("li")).toHaveCount(0);
   await summary.click();
-  await expect(more.locator("li")).toHaveCount(total - 8);
+  await expect(more.locator("li")).toHaveCount(total - 3);
   await expect(summary).toBeFocused();
 
   // The same page without the open row stays short on a phone.
@@ -88,20 +87,15 @@ test("Mentioned in folds below 64 rem and Leads to shows 8 rows with Show all", 
   expect(height).toBeLessThan(4000);
 });
 
-test("Power Attack shows both lists open beside the body from 64 rem", async ({ page }) => {
+test("Power Attack folds references below the rules on desktop too", async ({ page }) => {
   await open(page, POWER_ATTACK, 1280, 900);
   const panel = page.locator(".entry > .entry-refs");
-  await expect(panel).toBeVisible();
-  const folds = panel.locator("details.ref-fold");
-  await expect(folds.filter({ hasText: /^Mentioned in/ })).toHaveCount(1);
-  for (const fold of await folds.all()) await expect(fold).toHaveAttribute("open", "");
-  const body = (await page.locator(".entry > .rich").first().boundingBox())!;
-  const box = (await panel.boundingBox())!;
-  expect(box.x).toBeGreaterThan(body.x + body.width - 1);
-  expect(Math.abs(box.y - body.y)).toBeLessThan(48);
-  // Going narrow folds them; a reader's own toggle survives until the width crosses 64 rem.
-  await page.setViewportSize({ width: 390, height: 844 });
-  for (const fold of await folds.all()) await expect(fold).not.toHaveAttribute("open", "");
+  await expect(panel.locator("#entry-backlinks > summary")).toBeVisible();
+  for (const fold of await panel.locator("details.ref-fold").all()) {
+    await expect(fold).toHaveJSProperty("open", false);
+  }
+  const box = (await page.locator(LEADS).boundingBox())!;
+  expect((await panel.boundingBox())!.y).toBeGreaterThanOrEqual(box.y + box.height);
 });
 
 test("The panel of a race holds the alternate traits only, and each says what it replaces", async ({ page }) => {

@@ -58,6 +58,7 @@ pub fn StatSetList(sets: Vec<StatSet>, id: EntryId) -> impl IntoView {
                 id: id.clone(),
                 anchor: Some(set.anchor.clone()),
                 book: book.clone(),
+                chain: None,
                 section: None,
                 arch: Default::default(),
             };

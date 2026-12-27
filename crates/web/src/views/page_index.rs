@@ -260,6 +260,7 @@ impl Page {
                 id,
                 anchor,
                 book,
+                chain: current.with(Route::chain),
                 section,
                 arch: current.with(Route::arch),
             },

@@ -300,6 +300,7 @@ pub fn expanded_line(expanded: &[Expansion], library: &Library) -> AnyView {
                     id: id.clone(),
                     anchor: None,
                     book: None,
+                    chain: None,
                     section: None,
                     arch: Default::default(),
                 }

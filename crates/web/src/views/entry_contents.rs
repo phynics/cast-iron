@@ -262,6 +262,7 @@ pub fn JumpLink(
         id,
         anchor: Some(anchor.clone()),
         book,
+        chain: current.with_untracked(Route::chain),
         section: None,
         arch: Default::default(),
     };

@@ -1,8 +1,8 @@
 ---
 title: "Entry breadcrumbs and the masthead tab"
 date: 2026-11-23
-status: current
-superseded_by: []
+status: partly-superseded
+superseded_by: ["2026-12-27-feat-rules-and-next-steps"]
 issues: [571]
 prs: []
 area: ui

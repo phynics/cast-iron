@@ -12,7 +12,7 @@ use crate::library::Library;
 use crate::race_sections::Listed;
 use crate::route::Route;
 use crate::views::backlinks::{GROUP_PREVIEW, show_all};
-use crate::views::chains::chain_tree;
+use crate::views::chains;
 use crate::views::fresh::IntoFresh as _;
 use crate::views::icons;
 use crate::views::race_traits::{Bodies, TraitTexts, panel_traits, replaces_view};
@@ -175,7 +175,7 @@ pub fn prerequisite_links(entry: &RuleEntry) -> Vec<(EntryId, bool)> {
     }
 }
 
-fn title_of(library: &Library, id: &EntryId) -> String {
+pub(super) fn title_of(library: &Library, id: &EntryId) -> String {
     library
         .stub(id)
         .map_or_else(|| id.to_string(), |s| s.title.clone())
@@ -219,6 +219,7 @@ fn group_view(class: &'static str, heading: String, items: Vec<RelRow>, cap: usi
 enum Detail {
     Text(String),
     Replaces(TraitTexts),
+    Followers(usize),
 }
 
 /// A link row with an optional muted line.
@@ -239,6 +240,7 @@ fn capped_list(class: &'static str, mut items: Vec<RelRow>, cap: usize) -> AnyVi
                         view! { <span class="muted rel-meta">{text}</span> }.into_any()
                     }
                     Detail::Replaces(texts) => replaces_view(id, texts),
+                    Detail::Followers(n) => chains::count(n).into_any(),
                 });
                 view! {
                     <li>
@@ -588,42 +590,56 @@ fn mythic_panel(library: &Library, id: &EntryId, all: Option<&Relations>) -> Opt
     )
 }
 
-/// One collapsed Stamina disclosure on a base page. The summary names the add-on's book; the
-/// shard-backed rules text is created on the first open and kept through close and reopen, so
-/// a closed row reads nothing. No title, box or tint: the summary is the heading.
+/// A feat's add-ons read their shards only after the reader opens the row.
 #[component]
-fn StaminaAddon(library: Library, id: EntryId) -> impl IntoView {
+fn FeatAddon(library: Library, id: EntryId, mythic: bool) -> impl IntoView {
     let book = source_title(&library, &id);
-    let keep = format!("stamina {id}");
+    let (class, keep, title) = if mythic {
+        (
+            "rel-disclosure rel-mythic",
+            format!("mythic {id}"),
+            title_of(&library, &id),
+        )
+    } else {
+        (
+            "rel-disclosure rel-stamina",
+            format!("stamina {id}"),
+            "Stamina".to_string(),
+        )
+    };
     let opened = RwSignal::new(false);
     let on_toggle = move |event: leptos::ev::Event| {
-        if opened.get_untracked() {
-            return;
+        if !opened.get_untracked() && event_target::<web_sys::HtmlDetailsElement>(&event).open() {
+            opened.set(true);
         }
-        opened.set(event_target::<web_sys::HtmlDetailsElement>(&event).open());
     };
     view! {
-        <details class="rel-disclosure rel-stamina" data-keep=keep on:toggle=on_toggle>
-            <summary>{icons::chevron_right("disclosure-chevron")}{format!("Stamina · {book}")}</summary>
-            {move || opened.get().then(|| view! {
-                <AddonBody library=library.clone() id=id.clone() loading="Loading the Stamina rules…" />
+        <details class=class data-keep=keep on:toggle=on_toggle>
+            <summary>{icons::chevron_right("disclosure-chevron")}{format!("{title} · {book}")}</summary>
+            {move || opened.get().then(|| if mythic {
+                view! { <MythicAddon library=library.clone() id=id.clone() /> }.into_fresh()
+            } else {
+                view! { <AddonBody library=library.clone() id=id.clone() loading="Loading the Stamina rules…" /> }.into_fresh()
             })}
         </details>
     }
 }
 
-/// The collapsed Stamina rows a base page shows, one per eligible add-on, after the Mythic
-/// section. The add-on's own page carries the same text; this is a second way to reach it.
-fn stamina_panel(library: &Library, id: &EntryId, all: Option<&Relations>) -> Vec<AnyView> {
+fn feat_addons(
+    library: &Library,
+    id: &EntryId,
+    all: Option<&Relations>,
+    label: RelationLabel,
+) -> Vec<AnyView> {
     let Some(relations) = all else {
         return Vec::new();
     };
     let discovery = library.discovery();
-    addons_of_label(relations, id, RelationLabel::Stamina, |addon| {
+    addons_of_label(relations, id, label, |addon| {
         discovery.is_eligible(addon.as_str())
     })
     .into_iter()
-    .map(|addon| view! { <StaminaAddon library=library.clone() id=addon /> }.into_fresh())
+    .map(|addon| view! { <FeatAddon library=library.clone() id=addon mythic=label == RelationLabel::Mythic /> }.into_fresh())
     .collect()
 }
 
@@ -682,6 +698,44 @@ fn body_prints_prerequisites(body: &[Block]) -> bool {
     })
 }
 
+/// Use the same outline and branch-first order as the chain browser. A
+/// printed prerequisite edge can skip a mandatory step, so counting raw
+/// edges here would give a different answer from the page we link to.
+fn next_feats(library: &Library, id: &EntryId, graph: &Relations) -> Option<AnyView> {
+    let (tree, total) = chains::outline(library, graph, id);
+    if total == 0 || tree.next.is_empty() {
+        return None;
+    }
+    let mut next = tree.next;
+    cast_iron_sort::sort_by_key(&mut next, |child| child.next.is_empty());
+    let n = next.len();
+    let rows = next
+        .into_iter()
+        .map(|child| {
+            let count = (!child.next.is_empty())
+                .then(|| Detail::Followers(graph.descendants(&child.id).len()));
+            let title = title_of(library, &child.id);
+            (child.id, title, count)
+        })
+        .collect();
+    let href = Route::FeatChains {
+        open: Some(id.clone()),
+    }
+    .href();
+    Some(view! {
+        <section class="rel" aria-labelledby="rel-leads">
+            <div class="feat-next-head">
+                <h2 id="rel-leads">"Next in the chain "<span class="rel-count">{fmt::count(n)}</span></h2>
+                <a class="page-link" href=href>
+                    <span>{format!("Whole chain, {}", fmt::count(total))}</span>
+                    {icons::chevron_right_large()}
+                </a>
+            </div>
+            {capped_list("rel-list feat-next", rows, 3)}
+        </section>
+    }.into_fresh())
+}
+
 fn feat_panels(
     library: &Library,
     entry: &RuleEntry,
@@ -689,6 +743,9 @@ fn feat_panels(
     replaced: bool,
 ) -> Vec<AnyView> {
     let mut out = Vec::new();
+    if let Some(graph) = relations.filter(|_| !replaced) {
+        out.extend(next_feats(library, &entry.id, graph));
+    }
     // A feat that a revision removed or merged has no requirements in force. The printed ones are
     // in the original text above.
     let text = match &entry.fields {
@@ -697,12 +754,18 @@ fn feat_panels(
         }
         _ => None,
     };
-    let named: Vec<_> = prerequisite_links(entry)
+    let mut named: Vec<_> = prerequisite_links(entry)
         .into_iter()
         .filter(|(id, _)| !replaced && library.is_entry_active(id))
         .collect();
-    // The body prints a `Prerequisites` line for most feats, so the panel lists the feats it names
-    // and nothing else. A feat whose body prints none keeps the line here, so no text is lost.
+    // Preserve the complete group when an alternative needs its "or" mark,
+    // or the printing lacks a link. Otherwise the printed line already does the job.
+    if named
+        .iter()
+        .all(|(id, alt)| !alt && entry.links.iter().any(|link| &link.target == id))
+    {
+        named.clear();
+    }
     let printed = text.filter(|_| !body_prints_prerequisites(&entry.body));
     if printed.is_some() || !named.is_empty() {
         let printed = printed.map(|t| {
@@ -736,52 +799,19 @@ fn feat_panels(
         );
     }
     if let Some(relations) = relations {
-        let chain = relations.prerequisite_chain(&entry.id);
-        if !chain.next.is_empty() {
-            let n = relations.ancestors(&entry.id).len();
-            let tree = chain_tree(library, &chain);
-            let title = entry.title.clone();
-            out.push(
-                view! {
-                    <section class="rel" aria-labelledby="rel-chain">
-                        <h2 id="rel-chain">"Prerequisite chain "<span class="rel-count">{fmt::count(n)}</span></h2>
-                        <p class="hint">
-                            {format!("Each indented feat is a prerequisite of the feat it sits under. {title} is at the top.")}
-                        </p>
-                        <ul class="chain chain-root">
-                            <li>
-                                <span class="chain-self" aria-current="true">{entry.title.clone()}</span>
-                                {tree}
-                            </li>
-                        </ul>
-                    </section>
-                }
-                .into_fresh(),
-            );
-        }
-        let mut leads: Vec<(EntryId, String)> = relations
-            .leads_to(&entry.id)
-            .into_iter()
-            .map(|id| (id.clone(), title_of(library, id)))
-            .collect();
-        cast_iron_sort::sort_by_key(&mut leads, |(id, title)| (sort_key(title), id.clone()));
-        if !leads.is_empty() {
-            let n = leads.len();
-            let leads: Vec<RelRow> = leads
-                .into_iter()
-                .map(|(id, title)| (id, title, None))
-                .collect();
-            let list = capped_list("rel-list rel-cols", leads, GROUP_PREVIEW);
-            out.push(
-                view! {
-                    <section class="rel" aria-labelledby="rel-leads">
-                        <h2 id="rel-leads">"Leads to "<span class="rel-count">{fmt::count(n)}</span></h2>
-                        <p class="hint">"Feats that name this feat in their prerequisites."</p>
-                        {list}
-                    </section>
-                }
-                .into_fresh(),
-            );
+        let n = relations.ancestors(&entry.id).len();
+        if n > 1 {
+            let chain = relations.prerequisite_chain(&entry.id);
+            let tree = chains::chain_tree(library, &chain);
+            out.push(view! {
+                <details class="rel-disclosure feat-ancestors" data-keep="prerequisites">
+                    <summary id="rel-chain">{icons::chevron_right("disclosure-chevron")}"Prerequisite chain "<span class="rel-count">{fmt::count(n)}</span></summary>
+                    <p class="hint">"Each indented feat is a prerequisite of the feat it sits under."</p>
+                    <ul class="chain chain-root">
+                        <li><span class="chain-self" aria-current="true">{entry.title.clone()}</span>{tree}</li>
+                    </ul>
+                </details>
+            }.into_fresh());
         }
     }
     out
@@ -1074,9 +1104,20 @@ pub fn Related(
         }
         EntryKind::PrestigeClass => panels.extend(prestige_panel(&library, &entry)),
         EntryKind::Feat => {
-            panels.extend(mythic_panel(&library, &entry.id, all_relations));
+            panels.extend(feat_panels(&library, &entry, relations, replaced));
+            panels.extend(feat_addons(
+                &library,
+                &entry.id,
+                all_relations,
+                RelationLabel::Mythic,
+            ));
             panels.extend(changes_panel(&library, &entry.id, all_relations));
-            panels.extend(stamina_panel(&library, &entry.id, all_relations));
+            panels.extend(feat_addons(
+                &library,
+                &entry.id,
+                all_relations,
+                RelationLabel::Stamina,
+            ));
             if replaced && !panels.is_empty() {
                 panels.insert(
                     0,
@@ -1086,7 +1127,6 @@ pub fn Related(
                     .into_fresh(),
                 );
             }
-            panels.extend(feat_panels(&library, &entry, relations, replaced));
         }
         EntryKind::Spell => {
             panels.extend(mythic_panel(&library, &entry.id, all_relations));
@@ -1313,7 +1353,7 @@ mod tests {
     }
 
     #[test]
-    fn a_base_page_stacks_a_mythic_add_on_only_while_its_own_book_is_active() {
+    fn a_base_page_offers_a_mythic_add_on_only_while_its_own_book_is_active() {
         let relations = labelled_edges(&[
             ("c/base/mythic", "addon", "c/base", Some("mythic")),
             ("c/other/stamina", "addon", "c/other", Some("stamina")),
@@ -1523,7 +1563,7 @@ mod tests {
     }
 
     #[test]
-    fn a_spell_base_stacks_its_mythic_add_on_exactly_as_a_feat_does() {
+    fn a_spell_base_uses_the_same_mythic_eligibility_as_a_feat() {
         let relations = labelled_edges(&[
             (
                 "c/spell/base/mythic",
