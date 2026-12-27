@@ -408,7 +408,13 @@ impl Restore {
     ///
     /// On Back and Forward the browser also scrolls by itself, and can do so while the page on
     /// screen is still the one being left (#941). The browser's entry tells.
-    pub fn scrolled(&mut self, entry: Option<u32>, y: f64, now: f64) -> bool {
+    pub fn scrolled_with_limit(
+        &mut self,
+        entry: Option<u32>,
+        y: f64,
+        now: f64,
+        limit: impl FnOnce() -> Option<f64>,
+    ) -> bool {
         let Some(page) = self.page.as_mut().filter(|page| Some(page.entry) == entry) else {
             return false;
         };
@@ -426,6 +432,10 @@ impl Restore {
                         self.parts > 0
                             && matches!(page.to, Target::Offset(wanted) if (offset - wanted).abs() <= 1.0)
                     };
+                    // An earlier part may have grown the page. Only measure its
+                    // limit for a possible clamp, never on ordinary scrolls.
+                    let clamped =
+                        || limit().is_some_and(|max| max + 1.0 < *at && (y - max).abs() <= 1.0);
                     match *report {
                         ScrollReport::None => {
                             *report = if requested(y) {
@@ -436,7 +446,7 @@ impl Restore {
                             return false;
                         }
                         ScrollReport::Requested { from }
-                            if requested(*at) && (y - from).abs() <= 1.0 =>
+                            if requested(*at) && (y - from).abs() <= 1.0 && clamped() =>
                         {
                             *at = y;
                             *report = ScrollReport::Unasked;
@@ -528,6 +538,12 @@ mod tests {
 
     const A: u32 = 1;
     const B: u32 = 2;
+
+    impl Restore {
+        fn scrolled(&mut self, entry: Option<u32>, y: f64, now: f64) -> bool {
+            self.scrolled_with_limit(entry, y, now, || panic!("unexpected layout measurement"))
+        }
+    }
 
     fn control(selector: &str) -> Control {
         Control {
@@ -646,7 +662,7 @@ mod tests {
     fn a_late_report_then_a_clamp_keeps_the_hit_even_when_results_take_over_a_second() {
         for drawn in [258.0, 701.0, 1296.0] {
             let mut restore = back_to_pending_hits();
-            assert!(!restore.scrolled(Some(A), 0.0, 103.0));
+            assert!(!restore.scrolled_with_limit(Some(A), 0.0, 103.0, || Some(0.0)));
             assert_eq!(y(&restore, A), Some(2416.0));
             restore.part_done();
             assert_eq!(
@@ -659,6 +675,36 @@ mod tests {
     }
 
     #[test]
+    fn a_return_to_the_top_is_the_readers_if_the_first_part_grew_the_page() {
+        for limit in [Some(0.0), Some(500.0), Some(3000.0), None] {
+            let mut restore = back_to_pending_hits();
+            restore.part_added();
+            restore.part_done();
+            assert_eq!(
+                goes_to(&mut restore, 2416.0, 95.0),
+                Some(Target::Offset(2416.0))
+            );
+            assert!(!restore.settled(2416.0));
+
+            // Only an unchanged short page still ends at zero. If it grew, a
+            // scrollbar or screen reader can have taken the reader to the top.
+            let reader_moved = restore.scrolled_with_limit(Some(A), 0.0, 103.0, || limit);
+            restore.part_done();
+            if limit == Some(0.0) {
+                assert!(!reader_moved);
+                assert_eq!(
+                    goes_to(&mut restore, 0.0, 1296.0),
+                    Some(Target::Offset(2416.0))
+                );
+            } else {
+                assert!(reader_moved);
+                assert_eq!(y(&restore, A), Some(0.0));
+                assert_eq!(goes_to(&mut restore, 0.0, 258.0), None);
+            }
+        }
+    }
+
+    #[test]
     fn a_late_report_does_not_override_input_or_rebase_an_unrelated_scroll() {
         let mut restore = back_to_pending_hits();
         restore.reader_acts(None);
@@ -666,7 +712,7 @@ mod tests {
         assert_eq!(goes_to(&mut restore, 0.0, 258.0), None);
 
         let mut restore = back_to_pending_hits();
-        assert!(!restore.scrolled(Some(A), 0.0, 103.0));
+        assert!(!restore.scrolled_with_limit(Some(A), 0.0, 103.0, || Some(0.0)));
         assert!(restore.scrolled(Some(A), 75.0, 120.0));
         assert_eq!(y(&restore, A), Some(75.0));
 

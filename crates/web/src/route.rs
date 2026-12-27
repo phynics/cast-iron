@@ -2209,7 +2209,11 @@ pub fn has_arrived() -> bool {
 /// Records the offset of the entry on screen. Call it from a window `scroll` listener.
 pub fn remember_scroll() {
     let (entry, y) = (browser_entry(), scrolled_to());
-    if restore(|restore| restore.scrolled(entry, y, js::now_ms())) {
+    let limit = || {
+        let root = document().scrolling_element()?;
+        Some(f64::from(root.scroll_height() - root.client_height()))
+    };
+    if restore(|restore| restore.scrolled_with_limit(entry, y, js::now_ms(), limit)) {
         if HELD_AT.get().is_some_and(|at| (y - at).abs() > 1.0) {
             hold_page(false);
         }
