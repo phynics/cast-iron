@@ -1041,7 +1041,13 @@ fn EntryView(
     let rendered_body = if hide_body {
         Vec::new()
     } else {
-        spell_level_body(&entry.body, &entry.fields)
+        let mut body = spell_level_body(&entry.body, &entry.fields);
+        if kind == EntryKind::Spell
+            && let Some(lists) = indexes.spell_lists.as_deref()
+        {
+            super::related::series_levels(&entry.id, &mut body, lists);
+        }
+        body
     };
     // A class page opens with its summary card. The printed paragraphs that the card replaces
     // leave the body, so no fact shows twice; every other paragraph stays.
@@ -1509,6 +1515,7 @@ fn EntryView(
             {facts}
             {combines}
             {use_weapon}
+            {super::spells::versions(&library, &entry.id)}
             {super::forms::choose(&entry.id)}
             {crate::views::summon::opener(&entry)}
         </header>

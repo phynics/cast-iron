@@ -483,6 +483,28 @@ fn spell_level_rows(lists: &SpellLists, id: &EntryId) -> Vec<(String, u8)> {
     rows
 }
 
+/// Keep the page's printed links (including related spells) and give just the
+/// numbered versions their class levels, using the same index as the Variants panel.
+pub(super) fn series_levels(id: &EntryId, body: &mut [Block], lists: &SpellLists) {
+    let Some(series) = crate::graph::SERIES.iter().find(|s| s.page == id.as_str()) else {
+        return;
+    };
+    for block in body {
+        let Block::List { items, .. } = block else {
+            continue;
+        };
+        for item in items {
+            if let [Block::Paragraph { content, .. }] = item.as_mut_slice()
+                && let [Inline::Link { target, .. }] = content.as_slice()
+                && series.members.contains(&target.as_str())
+                && let Some(levels) = levels_line(&spell_level_rows(lists, target))
+            {
+                content.push(Inline::text(format!(" · {levels}")));
+            }
+        }
+    }
+}
+
 /// The muted levels line of a variants row: `Bard 6, Cleric 5, Druid 6`, with level 0 reading
 /// as `Cantrips` through the shared formatter. `None` when the index lists no class for the
 /// spell, so the row falls back to its book alone.
