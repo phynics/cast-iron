@@ -131,10 +131,11 @@ installedTest("Attack links use the line matches and preserve the printed words 
 
 const attack = (page: Page, name: string) =>
   page.locator(".stat-block dd").getByRole("link", { name, exact: true });
-installedTest("Without native popovers the printed SQ links stay usable", async ({ page }) => {
+installedTest("Without native popovers saved ability links and printed SQ links stay usable", async ({ page }) => {
   await installLibrary(page);
   await page.evaluate(() => Reflect.deleteProperty(HTMLElement.prototype, "showPopover"));
-  await open(page, "ref/monster/akhlut");
+  await open(page, "ref/monster/akhlut?a=snow-vision");
+  await expect(page.locator("#h-snow-vision")).toBeInViewport();
   await expect(page.locator(".stat-block .term")).toHaveCount(0);
   const links = page.locator(".stat-block dd a.xref");
   await expect(links).toHaveText(["grab", "change shape", "beast shape III", "hold breath"]);

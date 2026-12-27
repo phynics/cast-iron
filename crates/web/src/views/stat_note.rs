@@ -55,10 +55,11 @@ pub struct Line {
 /// leads to them. A term whose books are all off is left out, as a list leaves out its row.
 pub fn lines(library: &Library, entry: &RuleEntry) -> (Vec<Line>, Vec<(usize, String)>) {
     let mut named: Vec<(usize, String)> = Vec::new();
-    // The link policy can displace a destination only if its label can open a note.
-    if entry.stat_terms.is_empty() || !supports_notes() {
+    if entry.stat_terms.is_empty() {
         return (Vec::new(), named);
     }
+    // A saved link can target a paragraph even when the browser cannot show its note.
+    let notes = supports_notes();
     let headings = keyed_headings(&entry.body);
     let mut anchor_of = |at: usize, name: &str| {
         if let Some((_, key)) = named.iter().find(|(own, _)| *own == at) {
@@ -107,7 +108,7 @@ pub fn lines(library: &Library, entry: &RuleEntry) -> (Vec<Line>, Vec<(usize, St
             }
         }
         let explains = |term: &Term| !matches!(term, Term::Own { text: None, .. });
-        if terms.iter().any(explains) {
+        if notes && terms.iter().any(explains) {
             lines.push(Line {
                 block: line.0 as usize,
                 label: line.1.clone(),
