@@ -1800,6 +1800,24 @@ pub fn provide_route() {
             return;
         }
         crate::focus_guard::begin_navigation();
+        // Safari can carry the old offset through the one-screen loading view, even after
+        // reporting zero there (#1272). Leave the long list at the top while it can still
+        // scroll. The click saved its row and offset, and the new history entry has no id
+        // yet, so this scroll cannot overwrite them. The arrival frame still owns the landing.
+        if matches!(
+            route,
+            Route::Entry {
+                anchor: None,
+                section: None,
+                ..
+            }
+        ) && read.with_untracked(|shown| matches!(shown, Route::Search { .. }))
+            && browser_entry().is_none()
+            && CONTINUE_AT.with_borrow(Option::is_none)
+            && scrolled_to() > 1.0
+        {
+            scroll_to_top();
+        }
         write.set(route);
     });
     on_cleanup(move || handle.remove());
@@ -2151,7 +2169,7 @@ thread_local! {
     static RESTORE: RefCell<Restore> = RefCell::default();
     /// The page that Continue reading is about to open, and the place in it. It is no part of the
     /// address, so a copied link does not carry it. The next arrival takes it.
-    static CONTINUE_AT: Cell<Option<(Route, Place)>> = const { Cell::new(None) };
+    static CONTINUE_AT: RefCell<Option<(Route, Place)>> = const { RefCell::new(None) };
     /// Whether [`settle`] runs in the next frame.
     static SETTLES: Cell<bool> = const { Cell::new(false) };
     /// The disclosures that a restore has opened or closed and that have yet to report it. Their

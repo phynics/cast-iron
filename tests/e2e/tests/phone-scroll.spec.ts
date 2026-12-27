@@ -99,8 +99,24 @@ test("A deep spell result opens at the title and Back restores the filtered row 
   const link = page.locator(`.results a[href="${href}"]`);
   await link.evaluate(el => el.scrollIntoView({ block: "center" }));
   await afterRouteFrame(page);
-  expect(await offset(page)).toBeGreaterThan(1500);
+  const searchY = await offset(page);
+  expect(searchY).toBeGreaterThan(1500);
   const at = await top(link);
+  const searchId = await page.evaluate(() => history.state.scrollId);
+  // Safari can report zero on the loading view, then bring the old offset back.
+  // Check that the app moves the still-scrollable list before replacing it.
+  const early = () => page.evaluate(() => (window as unknown as { listResets: number[] }).listResets);
+  await page.evaluate(() => {
+    const resets: number[] = [];
+    Object.assign(window, { listResets: resets });
+    const scroll = window.scrollTo.bind(window);
+    window.scrollTo = ((...args: unknown[]) => {
+      if (args[1] === 0 && location.hash.startsWith("#/entry/") && document.querySelector(".results")) {
+        resets.push(scrollY);
+      }
+      return (scroll as (...args: unknown[]) => void)(...args);
+    }) as typeof window.scrollTo;
+  });
   // Hold the actual cached text until the short loading page has painted. This
   // makes the guard observable even where the browser never follows the footer.
   await page.evaluate(() => {
@@ -122,6 +138,12 @@ test("A deep spell result opens at the title and Back restores the filtered row 
   const root = page.locator("html");
   await expect(root).toHaveAttribute("data-restoring", "");
   expect(await offset(page)).toBe(0);
+  expect(await early()).toEqual([searchY]);
+  const saved = await page.evaluate(id => {
+    const places = JSON.parse(sessionStorage.getItem("cast-iron.places")!);
+    return new Map(places.entries).get(id);
+  }, searchId);
+  expect(saved).toMatchObject({ y: searchY, control: { selector: `[id="hit-${entry.id}"]`, top: at } });
   await page.evaluate(() => window.dispatchEvent(new Event("resume-entry")));
   const title = page.getByTestId("entry-title");
   await expect(title).toHaveText(entry.title);
@@ -143,4 +165,13 @@ test("A deep spell result opens at the title and Back restores the filtered row 
   await page.goForward();
   await expect(title).toHaveText(entry.title);
   await expect.poll(() => offset(page)).toBe(120);
+  expect(await early()).toEqual([searchY]);
+
+  await page.goBack();
+  await expect(link).toBeFocused();
+  await afterRouteFrame(page);
+  expect(Math.abs(await top(link) - at)).toBeLessThan(2);
+  await page.goto("#/entry/ref/class/sorcerer?s=spell-table");
+  await expect(page.locator("#spell-table")).toBeInViewport();
+  expect(await early()).toEqual([searchY]);
 });
