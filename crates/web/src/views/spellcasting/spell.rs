@@ -111,9 +111,7 @@ impl Page {
                 if let Some(item) = replacement(sheet, target).filter(|_| target.replaces) {
                     parts.push(item.source);
                 } else if let Some(row) = sheet.row(target.number, target.key) {
-                    let badge = if row.notes.kind == SlotKind::Bonus
-                        && !sheet.class_is_individual(target.class_id, target.number)
-                    {
+                    let badge = if row.is_extra(sheet) {
                         "Extra spell"
                     } else {
                         row.badge().unwrap_or_default()

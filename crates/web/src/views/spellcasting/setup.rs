@@ -72,6 +72,15 @@ pub(super) enum Table {
     Read(Option<Arc<ClassProgression>>),
 }
 
+impl Table {
+    fn progression(&self) -> Option<&ClassProgression> {
+        match self {
+            Table::Read(table) => table.as_deref(),
+            _ => None,
+        }
+    }
+}
+
 impl ClassForm {
     fn new() -> Self {
         Self {
@@ -82,10 +91,7 @@ impl ClassForm {
     }
 
     fn table(&self) -> Option<&ClassProgression> {
-        match &self.table {
-            Table::Read(table) => table.as_deref(),
-            _ => None,
-        }
+        self.table.progression()
     }
 
     fn is_new(&self) -> bool {
@@ -162,11 +168,7 @@ impl Page {
         let Some(class) = sheet.class(class_id) else {
             return String::new();
         };
-        let table = match self.table(&class.list) {
-            Table::Read(table) => table,
-            _ => None,
-        };
-        sheet.known_line(class, number, table.as_deref())
+        sheet.known_line(class, number, self.table(&class.list).progression())
     }
 }
 
@@ -531,11 +533,9 @@ fn by_hand_sheet(page: Page) -> AnyView {
         });
         let set = on(move |total: i32| {
             form.update(|form| {
-                let Table::Read(table) = &form.table else {
-                    return;
-                };
+                // Count from the slots on screen even while the class table is on its way.
                 form.draft
-                    .count(&form.start, table.as_deref(), level, total as u8);
+                    .count(&form.start, form.table.progression(), level, total as u8);
                 form.error.clear();
             });
         });

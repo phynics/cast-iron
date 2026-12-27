@@ -113,7 +113,7 @@ fn slot_row(page: Page, target: Target) -> AnyView {
         row.map(|row| {
             // Of a domain slot it goes without saying, so the other case is said.
             let kept = match (row.notes.kind, row.notes.nonconvertible) {
-                (SlotKind::Bonus, _) if !own_slot.get() => "Extra spell",
+                _ if row.is_extra(sheet) => "Extra spell",
                 (SlotKind::Domain, false) => "Can be given up",
                 (SlotKind::Domain, true) | (_, false) => "",
                 _ => "Cannot be given up",

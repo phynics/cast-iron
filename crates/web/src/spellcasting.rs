@@ -1368,15 +1368,13 @@ impl Worksheet {
 
     fn pool_to_slots(&mut self, class_id: u32, index: usize) -> Result<(), &'static str> {
         let level = &mut self.levels[index];
-        let Some(at) = level
+        // A lower class level can remove the pool while keeping its spells.
+        let pool = level
             .pools
             .iter()
             .position(|pool| pool.class_id == class_id)
-        else {
-            return Ok(());
-        };
-        let pool = level.pools.remove(at);
-        let mut used = usize::from(pool.used);
+            .map(|at| level.pools.remove(at));
+        let mut used = pool.as_ref().map_or(0, |pool| usize::from(pool.used));
         let mut filled = 0;
         for row in level.rows.iter_mut().filter(|row| row.class_id == class_id) {
             // A bonus spell known does not grant a bonus slot when changing to prepared casting.
@@ -1387,6 +1385,9 @@ impl Worksheet {
                 used -= 1;
             }
         }
+        let Some(pool) = pool else {
+            return Ok(());
+        };
         check(
             used == 0,
             "Restore the spent slots of this class before changing how it spends slots.",
@@ -2206,6 +2207,57 @@ mod tests {
             level.rows.iter().filter(|row| row.spell.is_none()).count(),
             2
         );
+    }
+
+    #[test]
+    fn an_extra_spell_kept_without_a_pool_takes_one_standard_slot_when_prepared() {
+        let mut sheet = Worksheet::new(
+            "Sorcerer".into(),
+            Style::Known,
+            "Sorcerer".into(),
+            false,
+            Some(4),
+            Some(12),
+            None,
+            vec![template(1, 7), template(2, 3)],
+            false,
+        )
+        .unwrap();
+        let class_id = sheet.classes[0].id;
+        sheet = sheet
+            .apply(Change::AddRow {
+                class_id,
+                number: 2,
+                spell: Some(spell("invisibility")),
+                kind: SlotKind::Standard,
+            })
+            .unwrap();
+        let key = sheet.level(2).unwrap().rows[0].key;
+        sheet = sheet
+            .apply(Change::Notes {
+                number: 2,
+                key,
+                class_id: None,
+                notes: SlotNotes {
+                    kind: SlotKind::Bonus,
+                    label: "Gift".into(),
+                    ..Default::default()
+                },
+            })
+            .unwrap();
+        sheet = sheet.apply(fill(class_id, vec![template(1, 5)])).unwrap();
+        assert!(sheet.level(2).unwrap().pool(class_id).is_none());
+        sheet = sheet
+            .apply(restyle(&sheet.classes[0], Style::Individual))
+            .unwrap();
+        sheet = sheet
+            .apply(fill(class_id, vec![template(1, 7), template(2, 3)]))
+            .unwrap();
+        let row = sheet.row(2, key).unwrap();
+        assert_eq!(row.spell, Some(spell("invisibility")));
+        assert_eq!(row.notes.label, "Gift");
+        assert_eq!(row.notes.kind, SlotKind::Standard);
+        assert_eq!(sheet.level(2).unwrap().rows.len(), 3);
     }
 
     #[test]

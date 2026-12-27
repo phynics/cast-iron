@@ -166,6 +166,13 @@ impl Row {
         self.spell.is_none() && !self.spent
     }
 
+    pub fn is_extra(&self, sheet: &Worksheet) -> bool {
+        self.notes.kind == SlotKind::Bonus
+            && sheet
+                .class(self.class_id)
+                .is_some_and(|class| class.style == Style::Known)
+    }
+
     /// The word that sets this slot apart, or the reader's own note.
     pub fn badge(&self) -> Option<&'static str> {
         self.notes

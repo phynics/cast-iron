@@ -96,6 +96,7 @@ impl ClassDraft {
         }
         self.cantrips = table.has_cantrips;
         self.specialty = table.default_specialty;
+        self.special_by_hand();
     }
 
     pub fn choose_style(&mut self, style: Style) {
