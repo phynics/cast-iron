@@ -179,6 +179,14 @@ impl DialogEntries {
 
 pub(super) const INSTALL_GUIDE: &str = "install-guide";
 
+/// The page index can cover the cart. When both are open, the cart owns the last step
+/// back to the page and must finish any jump the index started.
+#[derive(Clone, Copy)]
+struct CartPanel {
+    open: RwSignal<bool>,
+    link: StoredValue<Option<String>>,
+}
+
 /// A panel has one entry on a phone. A link in it leaves from the page underneath, so a
 /// subsequent Back goes straight to the old place. The install dialog restores its own opener.
 pub(super) fn phone_panel(
@@ -188,6 +196,13 @@ pub(super) fn phone_panel(
     let wide = super::util::at_least_64rem();
     let current = route::use_route();
     let link = StoredValue::new(None::<String>);
+    let cart = if field == super::cart::BAR_ID {
+        provide_context(CartPanel { open, link });
+        None
+    } else {
+        use_context::<CartPanel>()
+    };
+    let opened_on = StoredValue::new(None::<String>);
     // Sections and Install can cover an open cart.
     let entries = DialogEntries::new(field, &[super::cart::BAR_ID]);
     let returned = move |_, own: bool| {
@@ -195,29 +210,40 @@ pub(super) fn phone_panel(
             open.set(false);
         }
         let target = link.try_update_value(Option::take).flatten();
+        let original = opened_on.try_update_value(Option::take).flatten();
         if !route::is_current_arrival() {
             return;
         }
         // Removing an archetype replaces the address while the cart is open. Keep those
-        // edits on the page entry before hashchange can bring the old picks back.
-        if field == super::cart::BAR_ID {
+        // edits on the page entry before hashchange can bring the old picks back. Skipping
+        // a stale marker on Forward never opened the cart and has no edits to carry over.
+        if let Some(original) = original
+            && original == route::current_hash()
+        {
             let address = current.with_untracked(|route| route.href());
-            if address != route::current_hash()
+            if address != original
                 && let Ok(history) = window().history()
             {
                 route::replace_url_keeping_state(&history, &address);
             }
         }
         if let Some(hash) = target {
+            if let Some(cart) = cart
+                && cart.open.get_untracked()
+            {
+                cart.link.set_value(Some(hash));
+                cart.open.set(false);
+                return;
+            }
             // Setting location.hash inside popstate can synchronously fire another popstate.
             let target = route::Route::parse(&hash);
             let from = current.get_untracked();
             if from != target {
                 route::push(&target);
             }
-            // Changing only the trait filter normally leaves the reader in place. A cart
-            // link explicitly asks to go to the list, even from another filter on that list.
-            if from.only_cart_differs(&target)
+            // Repeating a link or changing only a trait filter has no arrival scroll.
+            // A cart link still asks to focus the named heading.
+            if (from == target || from.only_cart_differs(&target))
                 && let Some(anchor) = target.anchor()
             {
                 let anchor = anchor.into_owned();
@@ -239,6 +265,9 @@ pub(super) fn phone_panel(
             }
             entries.set(0);
         } else {
+            if shown && field == super::cart::BAR_ID {
+                opened_on.set_value(Some(route::current_hash()));
+            }
             entries.set(u32::from(shown));
         }
     });

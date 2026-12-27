@@ -116,9 +116,10 @@ fn picked_row(pick: Picked) -> AnyView {
     let label = format!("Remove {name}");
     let rests = href.is_none();
     let text = view! { <b>{name}</b><small>{note}</small> };
+    // This link or label is built once with its fresh row.
     let text = match href {
-        Some(href) => view! { <a href=href>{text}</a> }.into_any(),
-        None => view! { <span>{text}</span> }.into_any(),
+        Some(href) => view! { <a href=href>{text}</a> }.into_fresh(),
+        None => view! { <span>{text}</span> }.into_fresh(),
     };
     view! {
         <li class:cart-rests=rests>

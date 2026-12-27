@@ -130,6 +130,68 @@ test("Back from the race cart preserves the trait and the place in the list", as
   await dismissals(page, bar(page), cart(page), "Arcane Focus");
 });
 
+test("Forward past a closed cart cannot revert the next archetype choice", async ({ page }) => {
+  await openRogue(page);
+  await add(page, "Scout");
+  await bar(page).tap();
+  await expect(cart(page)).toBeVisible();
+  await page.goBack();
+  await expect(cart(page)).toBeHidden();
+  await add(page, "Thug");
+  const before = page.url();
+  const state = await historyState(page);
+  await page.goForward();
+  await expect.poll(() => historyState(page)).toEqual(state);
+  await afterRouteFrame(page);
+  await expect(picks(page)).toHaveText(["Scout", "Thug"]);
+  expect(page.url()).toBe(before);
+  await page.goBack();
+  await expect(page.locator("#home-title")).toBeVisible();
+});
+
+test("Choosing a section over the open cart closes both before the jump", async ({ page }) => {
+  await openRogue(page);
+  await add(page, "Scout");
+  const before = page.url();
+  await bar(page).tap();
+  await expect(cart(page)).toBeVisible();
+  await tap(page, sections(page));
+  await index(page).getByRole("link", { name: "Class features", exact: true }).tap();
+  const features = page.locator('[data-class-section="features"]');
+  await expect(features).toBeFocused();
+  await expect(features).toBeInViewport();
+  await expect(index(page)).toBeHidden();
+  await expect(cart(page)).toBeHidden();
+  await expect(picks(page)).toHaveText(["Scout"]);
+  await page.goBack();
+  await expect(page).toHaveURL(before);
+  await expect(cart(page)).toBeHidden();
+  await page.goBack();
+  await expect(page.locator("#home-title")).toBeVisible();
+});
+
+test("A repeated cart link scrolls to the picked trait without an extra Back", async ({ page }) => {
+  expect(corpus.entries.has("ref/race/elf")).toBe(true);
+  await page.goto("#/entry/ref/race/elf?a=rel-traits");
+  await expect(page.locator("#rel-traits")).toBeInViewport();
+  await add(page, "Darkvision");
+  const original = page.url();
+  const heading = page.locator("#h-pick-darkvision");
+  for (let visit = 0; visit < 2; visit++) {
+    await bar(page).tap();
+    await cart(page).locator(".cart-items a").tap();
+    await expect(heading).toBeFocused();
+    await expect(heading).toBeInViewport();
+    await expect(cart(page)).toBeHidden();
+    if (visit === 0) {
+      await page.evaluate(() => scrollBy(0, 1700));
+      await expect(heading).not.toBeInViewport();
+    }
+  }
+  await page.goBack();
+  await expect(page).toHaveURL(original);
+});
+
 test("Wide cart and Sections stay visible and add no history", async ({ page }) => {
   await openRogue(page);
   await add(page, "Scout");
