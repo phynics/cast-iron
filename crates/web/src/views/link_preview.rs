@@ -35,9 +35,7 @@ impl Note {
                 .await
                 .ok()
                 .flatten()
-                .and_then(|lists| {
-                    spell_row::line(&lists, id.as_str()).map(|text| spell_row::sentence(text, true))
-                })
+                .and_then(|lists| spell_row::line(&lists, id.as_str()).map(spell_row::punctuated))
         } else {
             None
         };

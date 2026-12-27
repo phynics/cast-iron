@@ -314,13 +314,15 @@ impl Picker {
         let page = self.page;
         let title = page.title(&id);
         let note = self.note(&id, scope);
-        let effect = self.page.lists.with_untracked(|lists| {
-            let text = spell_row::line(lists.as_deref()?, id.as_str())?;
-            Some(spell_row::sentence(text, false))
-        });
+        let effect = self
+            .page
+            .lists
+            .with_untracked(|lists| spell_row::effect(lists.as_deref()?, id.as_str()));
         let description = effect.as_ref().map(|_| format!("pick-{id}"));
-        let effect = effect.map(|text| view! {
-            <small id=description.clone() aria-hidden="true">{text}</small>
+        let effect = effect.map(|text| {
+            view! {
+                <small id=description.clone() aria-hidden="true">{text}</small>
+            }
         });
         let is_one = (self.purpose).with_value(|purpose| matches!(purpose, Purpose::One { .. }));
         let is_on = {

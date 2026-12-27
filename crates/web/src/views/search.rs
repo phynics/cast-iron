@@ -2690,11 +2690,8 @@ impl Rows {
         let (id, note_id) = (format!("hit-snippet-{}", hit.id), hit.id.clone());
         let words = move || {
             if spell_title
-                && let Some(text) = lists.with(|lists| {
-                    let lists = lists.as_ref()?.as_deref()?;
-                    crate::spell_row::line(lists, &note_id)
-                        .map(|line| crate::spell_row::sentence(line, false))
-                })
+                && let Some(text) = lists
+                    .with(|lists| crate::spell_row::effect(lists.as_ref()?.as_deref()?, &note_id))
             {
                 return marked(&text, &[]);
             }

@@ -36,27 +36,32 @@ pub fn line<'a>(lists: &'a SpellLists, id: &str) -> Option<&'a str> {
     (!text.is_empty() && !text.ends_with('…') && !text.ends_with("...")).then_some(text)
 }
 
-/// The compiler removes the last period from list rows. Restore it for
-/// running text, keeping the second sentence only in a preview.
-pub fn sentence(line: &str, full: bool) -> String {
-    let mut text = line;
-    if !full {
-        for (at, _) in line.match_indices(". ") {
-            let next = &line[at + 2..];
-            // “20-ft. radius”, “vs. CMD” and “100 ft. + 10 ft./level”
-            // continue. A detail can start with a number or a signed bonus.
-            if next.starts_with(|c: char| c.is_lowercase())
-                || next.starts_with("+ ")
-                || line[..at].ends_with(" vs")
-                // A printed class restriction precedes the effect on three spells.
-                || matches!(&line[..at], "Wizard only" | "Oracle only")
-            {
-                continue;
-            }
-            text = &line[..=at];
-            break;
+/// Keep the separator with the detail so the two parts also reproduce
+/// the original list row when drawn together.
+pub fn main_sentence(line: &str) -> (&str, &str) {
+    for (at, _) in line.match_indices(". ") {
+        let next = &line[at + 2..];
+        // “20-ft. radius”, “vs. CMD” and “100 ft. + 10 ft./level”
+        // continue. A detail can start with a number or a signed bonus.
+        if next.starts_with(|c: char| c.is_ascii_lowercase())
+            || next.starts_with("+ ")
+            || line[..at].ends_with(" vs")
+            // A printed class restriction precedes the effect on three spells.
+            || matches!(&line[..at], "Wizard only" | "Oracle only")
+        {
+            continue;
         }
+        return line.split_at(at);
     }
+    (line, "")
+}
+
+pub fn effect(lists: &SpellLists, id: &str) -> Option<String> {
+    Some(punctuated(main_sentence(line(lists, id)?).0))
+}
+
+/// The compiler removes the last period from list rows. Restore it in prose.
+pub fn punctuated(text: &str) -> String {
     if text.ends_with(['.', '!', '?', '”', '"']) {
         text.to_string()
     } else {
@@ -280,57 +285,6 @@ pub fn range(printed: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn the_main_sentence_keeps_units_and_modifiers() {
-        for (line, main) in [
-            ("20-ft. cone vs. CMD. Adds a bonus", "20-ft. cone vs. CMD."),
-            ("Gain +2 nat. armor. +4 at level 10", "Gain +2 nat. armor."),
-            (
-                "Reach 100 ft. + 10 ft./level",
-                "Reach 100 ft. + 10 ft./level.",
-            ),
-            ("See within 60 ft. Ignores darkness", "See within 60 ft."),
-            (
-                "Wizard only. Recalls a spell",
-                "Wizard only. Recalls a spell.",
-            ),
-            ("One target", "One target."),
-            ("One target.", "One target."),
-        ] {
-            assert_eq!(sentence(line, false), main);
-            assert_eq!(
-                sentence(line, true),
-                format!("{}.", line.trim_end_matches('.'))
-            );
-        }
-    }
-
-    #[test]
-    fn the_installed_lists_can_lack_a_whole_line_or_have_a_separate_mythic_one() {
-        use cast_iron_schema::{EntryId, SpellListSpell};
-        let id = "ref/spell/test";
-        let mythic = "ref/spell/test/mythic";
-        let mut lists = SpellLists {
-            spells: vec![SpellListSpell(EntryId::parse(id).unwrap(), "Test".into())],
-            ..Default::default()
-        };
-        assert_eq!(line(&lists, id), None);
-        lists.details.push(SpellListDetail::default());
-        for text in ["", "An old cut…", "A second cut..."] {
-            lists.details[0].gist = text.into();
-            assert_eq!(line(&lists, id), None);
-        }
-        lists.details[0].gist = "This spell functions like another".into();
-        assert_eq!(line(&lists, id), Some("This spell functions like another"));
-        assert_eq!(line(&lists, mythic), None);
-        lists.mythic.push((
-            0,
-            EntryId::parse(mythic).unwrap(),
-            "A different effect".into(),
-        ));
-        assert_eq!(line(&lists, mythic), Some("A different effect"));
-    }
 
     #[test]
     fn a_filter_finds_a_spell_under_each_save_and_casting_time_that_it_prints() {
@@ -573,5 +527,55 @@ mod tests {
         ] {
             assert_eq!(range(printed), short, "{printed}");
         }
+    }
+
+    #[test]
+    fn the_main_sentence_keeps_units_and_modifiers() {
+        for (line, main) in [
+            ("20-ft. cone vs. CMD. Adds a bonus", "20-ft. cone vs. CMD."),
+            ("Gain +2 nat. armor. +4 at level 10", "Gain +2 nat. armor."),
+            (
+                "Reach 100 ft. + 10 ft./level",
+                "Reach 100 ft. + 10 ft./level.",
+            ),
+            ("See within 60 ft. Ignores darkness", "See within 60 ft."),
+            (
+                "Wizard only. Recalls a spell",
+                "Wizard only. Recalls a spell.",
+            ),
+            ("One target", "One target."),
+            ("One target.", "One target."),
+        ] {
+            let (first, rest) = main_sentence(line);
+            assert_eq!(punctuated(first), main);
+            assert_eq!(format!("{first}{rest}"), line);
+            assert_eq!(punctuated(line), format!("{}.", line.trim_end_matches('.')));
+        }
+    }
+
+    #[test]
+    fn the_installed_lists_can_lack_a_whole_line_or_have_a_separate_mythic_one() {
+        use cast_iron_schema::{EntryId, SpellListSpell};
+        let id = "ref/spell/test";
+        let mythic = "ref/spell/test/mythic";
+        let mut lists = SpellLists {
+            spells: vec![SpellListSpell(EntryId::parse(id).unwrap(), "Test".into())],
+            ..Default::default()
+        };
+        assert_eq!(line(&lists, id), None);
+        lists.details.push(SpellListDetail::default());
+        for text in ["", "An old cut…", "A second cut..."] {
+            lists.details[0].gist = text.into();
+            assert_eq!(line(&lists, id), None);
+        }
+        lists.details[0].gist = "This spell functions like another".into();
+        assert_eq!(line(&lists, id), Some("This spell functions like another"));
+        assert_eq!(line(&lists, mythic), None);
+        lists.mythic.push((
+            0,
+            EntryId::parse(mythic).unwrap(),
+            "A different effect".into(),
+        ));
+        assert_eq!(line(&lists, mythic), Some("A different effect"));
     }
 }
