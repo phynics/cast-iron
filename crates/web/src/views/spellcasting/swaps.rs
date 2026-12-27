@@ -43,7 +43,6 @@ fn sheet(page: Page, class_id: u32) -> AnyView {
         let choices = choices.filter(|one| known.contains(one) || class.spontaneous == Some(*one));
         choices.collect::<Vec<_>>()
     });
-    let own = page.of_class(class_id, |class| class.spontaneous);
     let ability = live(move || {
         let abilities = abilities.get();
         let mut names: Vec<_> = abilities.iter().map(|one| one.label()).collect();
@@ -59,7 +58,9 @@ fn sheet(page: Page, class_id: u32) -> AnyView {
             }
         };
         let value = derive(move || {
-            let own = own.get();
+            let own = session
+                .with(|sheet| sheet.class(class_id)?.spontaneous)
+                .flatten();
             let at = own.and_then(|own| abilities.iter().position(|one| *one == own));
             at.unwrap_or(none)
         });
@@ -120,32 +121,30 @@ fn sheet(page: Page, class_id: u32) -> AnyView {
 
 /// A saved replacement, which opens its form.
 fn swap_row(page: Page, class_id: u32, key: u32) -> AnyView {
-    let item = memo(move || {
-        let item = (page.session).with(|sheet| {
-            let mut items = sheet.conversions.iter();
-            items.find(|item| item.key == key).cloned()
-        });
-        item.flatten()
-    });
-    let name = derive(move || {
-        let spell = item.with(|item| item.as_ref().map(|item| item.spell.clone()));
-        spell.map_or_else(String::new, |spell| page.title(&spell))
-    });
-    let note = derive(move || {
-        item.with(|item| match item {
-            Some(item) if !item.is_preferred() => item.source.clone(),
-            _ => String::new(),
+    // Only editing needs a copy of the whole record. The row tracks its three labels.
+    fn item(sheet: &Worksheet, key: u32) -> Option<&Conversion> {
+        sheet.conversions.iter().find(|item| item.key == key)
+    }
+    let label = move |text: fn(Page, &Conversion) -> String| {
+        page.of(move |sheet| {
+            item(sheet, key)
+                .map(|item| text(page, item))
+                .unwrap_or_default()
         })
+    };
+    let name = label(|page, item| page.title(&item.spell));
+    let note = label(|_, item| {
+        if item.is_preferred() {
+            String::new()
+        } else {
+            item.source.clone()
+        }
     });
-    let level = derive(move || {
-        item.with(|item| {
-            item.as_ref()
-                .map_or_else(String::new, |item| ordinal(item.minimum))
-        })
-    });
+    let level = label(|_, item| ordinal(item.minimum));
     let edit = move |opener| {
-        if let Some(item) = item.get_untracked() {
-            page.open_form(SwapForm::of(class_id, item), opener);
+        let saved = page.session.with(|sheet| item(sheet, key).cloned());
+        if let Some(saved) = saved.flatten() {
+            page.open_form(SwapForm::of(class_id, saved), opener);
         }
     };
     Row::open(name, on(edit)).note(note).value(level).view()
