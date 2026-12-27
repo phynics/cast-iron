@@ -15,12 +15,16 @@ async function choose(page: Page, spell: string) {
 }
 
 async function filter(page: Page, field: string, label: string) {
-  const button = page.getByRole("button", { name: new RegExp(`^${field}:`) });
+  const button = page.locator(".list-controls").getByRole("button", { name: new RegExp(`^${field}[: ]`) });
   await button.press("Enter");
   const option = page.getByRole("checkbox", { name: new RegExp(`^${field} ${label},`, "i") });
   await option.press("Space");
   await expect(option).toBeFocused();
-  await page.keyboard.press("Escape");
+  if (await page.getByRole("dialog").isVisible()) {
+    await page.getByRole("button", { name: /^Show [\d,]+ forms?$/ }).press("Enter");
+  } else {
+    await page.keyboard.press("Escape");
+  }
   await expect(button).toBeFocused();
 }
 
@@ -77,7 +81,7 @@ installedTest("Back keeps the filtered list position and reset keeps the spell",
   await expect(page).toHaveURL(list);
   await expect(link).toBeInViewport();
   await expect.poll(() => page.evaluate(() => scrollY)).toBeCloseTo(before, 0);
-  await page.getByRole("link", { name: "Reset filters" }).click();
+  await page.getByRole("link", { name: "Show all forms" }).click();
   await expect(page).toHaveURL(/#\/forms\/beast-shape-2$/);
   await result(page, tiger.title).click();
   await expect(page.locator(".stat-block")).toContainText("+4 Strength, −2 Dexterity");
@@ -160,6 +164,17 @@ installedTest("Grab-only attacks stay with the grant and out of ordinary damage"
 installedTest("Opening Size leaves focus on a checkbox reached before the next frame", async ({ page }) => {
   await choose(page, "Beast Shape I");
   const medium = page.getByRole("checkbox", { name: /^Size Medium,/ });
+  const phone = page.getByRole("button", { name: "Size Any" });
+  if (await phone.isVisible()) {
+    await phone.press("Enter");
+    await medium.press("Space");
+    await expect(medium).toBeFocused();
+    await expect(medium).toBeChecked();
+    await page.keyboard.press("Escape");
+    await expect(phone).toBeFocused();
+    await expect(page).toHaveURL(/#\/forms\/beast-shape-1$/);
+    return;
+  }
   await page.evaluate(async () => {
     const size = document.getElementById("filter-btn-size")!;
     size.focus();
@@ -178,25 +193,47 @@ installedTest("Opening Size leaves focus on a checkbox reached before the next f
 });
 
 for (const mode of ["keyboard", "tap"] as const) {
-  installedTest(`A pending name edit lets Size focus its first choice (${mode})`, async ({ page }) => {
+  installedTest(`A pending name edit keeps focus inside Size (${mode})`, async ({ page }) => {
     await choose(page, "Beast Shape I");
     // Schedule the name replacement and the menu opening in the same frame.
     await page.getByRole("searchbox", { name: "Find by name" }).evaluate((input: HTMLInputElement, mode) => {
       input.focus();
       input.value = "wolf";
       input.dispatchEvent(new Event("input", { bubbles: true }));
-      const size = document.getElementById("filter-btn-size")!;
+      const size = document.querySelector<HTMLButtonElement>("#filter-btn-size, .named-fields button")!;
       // Safari can leave focus on the body when a reader taps the button.
       if (mode === "keyboard") size.focus();
       else input.blur();
       size.click();
     }, mode);
     await expect(page).toHaveURL(/name=wolf/);
-    const all = page.getByRole("link", { name: "All sizes", exact: true });
-    await expect(all).toBeFocused();
-    await expect(all).toBeInViewport();
+    const initial = await page.getByRole("dialog").isVisible()
+      ? page.getByRole("heading", { name: "Filter forms" })
+      : page.getByRole("link", { name: "All sizes", exact: true });
+    await expect(initial).toBeFocused();
+    await expect(initial).toBeInViewport();
     await page.keyboard.press("Escape");
-    await expect(page.locator("#filter-btn-size")).toBeFocused();
+    await expect(page.locator(".list-controls").getByRole("button", { name: /^Size[: ]/ })).toBeFocused();
     await expect(result(page, wolf.title)).toBeVisible();
   });
 }
+
+installedTest("Clear changes just one field and Show all keeps the spell at 320 px with large text", async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 640 });
+  await page.evaluate(() => { document.documentElement.style.fontSize = "200%"; });
+  await page.goto("#/forms/beast-shape-1?facet=size:medium&facet=ability:scent&name=wolf");
+  const fields = page.locator(".named-fields");
+  await expect(fields.getByRole("button", { name: "Size Medium" })).toBeVisible();
+  await fields.getByRole("button", { name: /^Ability scent$/i }).click();
+  const sheet = page.getByRole("dialog");
+  await sheet.getByRole("button", { name: "Clear" }).click();
+  await expect(sheet.getByRole("button", { name: "Ability Any" })).toBeVisible();
+  await sheet.getByRole("button", { name: /^Show [\d,]+ forms?$/ }).click();
+  await expect(page).toHaveURL(/#\/forms\/beast-shape-1\?facet=size:medium&name=wolf$/);
+  await expect(result(page, wolf.title)).toBeVisible();
+  await page.getByRole("link", { name: "Show all forms" }).click();
+  await expect(page).toHaveURL(/#\/forms\/beast-shape-1$/);
+  await expect(page.getByRole("searchbox", { name: "Find by name" })).toHaveValue("");
+  await expect(result(page, tiger.title)).toHaveCount(0);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
+});

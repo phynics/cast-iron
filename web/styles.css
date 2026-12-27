@@ -9053,9 +9053,21 @@ label.choice-row {
   font-size: var(--step-0);
 }
 
-/* The Options section of a class page (#739): one chip per option group, then the group's list in
-   the archetype list's form. The chips are Navigation (rectangles, never pills) and scroll
-   sideways on a phone, so a class with several long group names keeps one row. */
+/* The class index already pins a bar above Options. Its group picker scrolls with the text. */
+.opt-section > .part-choice {
+  position: static;
+}
+
+/* A single group stays a direct link. Let a long label wrap at larger text sizes. */
+.opt-section .opt-chips li:only-child {
+  max-width: 100%;
+}
+
+.opt-section .opt-chips li:only-child .jump {
+  white-space: normal;
+  flex-wrap: wrap;
+}
+
 .opt-chips {
   position: relative; /* the offset parent of the chips, for `reveal_link` */
   display: flex;
@@ -13977,6 +13989,41 @@ button.cast-cell:enabled {
   }
 }
 
+/* Give the name the magnifier's space when large text leaves a narrow field. */
+:is(.animal-forms, .rule-lists, .opt-section) .list-filter {
+  container: search-field / inline-size;
+}
+
+@container search-field (max-width: 11.99rem) {
+  .list-filter > .search-field-icon ~ input[type="search"] {
+    padding-inline: var(--space-1);
+  }
+
+  .list-filter input:placeholder-shown::-webkit-search-cancel-button {
+    display: none;
+  }
+}
+
+/* Give School and Ability room for a full word beside a short level or size.
+   At larger text sizes the fields stack, both in the sheet and on the page. */
+:is(.animal-forms, .rule-lists) .field-row > .named-field {
+  flex: 1 1 7.5rem;
+  min-width: min-content;
+  max-width: 100%;
+}
+
+@container (max-width: 15rem) {
+  :is(.animal-forms, .rule-lists) .field-row > .named-field {
+    flex-basis: 100%;
+    min-width: 0;
+  }
+
+  /* In a narrow sheet the label and value are flex items in a row. */
+  :is(.animal-forms, .rule-lists) .named-field > span {
+    min-width: 0;
+  }
+}
+
 /* The spell fixes the scope above the optional animal form filters (#1231). */
 .form-scope {
   border-block: 1px solid var(--line);
@@ -13986,10 +14033,6 @@ button.cast-cell:enabled {
 
 .form-switch {
   display: block;
-}
-
-.animal-forms .lenses {
-  margin-block: var(--space-2);
 }
 
 /* A match can be the last ability on the line. Keep all of them visible. */

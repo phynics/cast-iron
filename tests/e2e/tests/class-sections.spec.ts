@@ -333,7 +333,7 @@ test.describe("Class pages by touch", () => {
     await page.setViewportSize({ width: 390, height: 700 });
     const options = row(page, optionsOf(ROGUE).text);
     const groups = ["rogue-talent", "advanced-rogue-talent"].map((slug) => optionGroups.find((group) => group.slug === slug)!);
-    const chips = page.getByRole("navigation", { name: "Option groups" }).getByRole("link");
+    const picker = page.getByRole("navigation", { name: "Option groups" }).getByRole("button");
     const talents = page.locator(".opt-rows > li");
     const address = `#/entry/${ROGUE}?s=options`;
     const session = await page.context().newCDPSession(page);
@@ -371,10 +371,13 @@ test.describe("Class pages by touch", () => {
       await expectAtTop(page, "options");
     }
     await session.detach();
-    await expect(chips).toHaveText(groups.map((group) => `${group.label}${group.entries.length}`));
+    const sheet = page.getByRole("dialog", { name: "Option groups" });
+    const groupName = (index: number) => `Group ${groups[index].label} ${groups[index].entries.length}`;
+    await expect(picker).toHaveAccessibleName(groupName(0));
     for (const index of [1, 0]) {
-      await tap(chips.nth(index));
-      await expect(chips.nth(index)).toHaveAttribute("aria-current", "true");
+      await tap(picker);
+      await sheet.getByRole("link", { name: new RegExp(`^${groups[index].label}`) }).tap();
+      await expect(picker).toHaveAccessibleName(groupName(index));
       await expect(talents).toHaveCount(groups[index].entries.length);
     }
   });
