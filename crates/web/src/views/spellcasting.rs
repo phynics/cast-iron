@@ -113,6 +113,7 @@ struct Page {
     lists: RwSignal<Option<Rc<SpellLists>>, LocalStorage>,
     /// Whether the spell lists are read, or there are none.
     has_read: RwSignal<bool>,
+    tables: RwSignal<Vec<(String, setup::Table)>>,
     /// The range and the saving throw of the spells on the page, for their rows.
     facts: RwSignal<BTreeMap<EntryId, String>>,
     /// The spell below which the reader chooses what to give up.
@@ -234,6 +235,7 @@ pub fn Spellcasting() -> impl IntoView {
         library: StoredValue::new_local(library.clone()),
         lists: RwSignal::new_local(None),
         has_read: RwSignal::new(false),
+        tables: RwSignal::new(Vec::new()),
         facts: session.facts,
         giving: RwSignal::new(None),
         slot: RwSignal::new(Target::default()),
@@ -263,6 +265,7 @@ pub fn Spellcasting() -> impl IntoView {
     // Another tab may have changed the worksheet while this one was out of view.
     crate::views::util::on_return(move || session.refresh_on_mount());
     page.load_facts();
+    setup::read_tables(page);
 
     let stage = memo(move || {
         let ready = keeper.is_ready();
