@@ -4,15 +4,15 @@ use crate::facets::facet_label;
 use crate::forms::Spell;
 use crate::library::{Library, use_library};
 use crate::list_filter::{FacetValue, Names, RowFacets, needle};
-use crate::route::{ListSort, Route, use_route};
-use crate::views::browse::focus_heading_later;
+use crate::route::{Route, use_route};
 use crate::views::categories::CREATURE_SIZE_MENU;
 use crate::views::crumbs::{Crumb, Crumbs};
-use crate::views::filter_menu::{MenuSpec, MenuState, one_open};
-use crate::views::list_controls::{Controls, menu};
+use crate::views::filter_menu::MenuSpec;
+use crate::views::fresh::IntoFresh as _;
+use crate::views::list_controls::TITLE_ID;
 use crate::views::live_list::{Facets, RouteWith};
-use crate::views::name_filter::{FILTER_BY_NAME, name_field};
-use crate::views::util::{Shared, local_resource, set_title, sort_key};
+use crate::views::name_filter::NameEdit;
+use crate::views::util::{local_resource, set_title, sort_key};
 use cast_iron_schema::EntryId;
 use cast_iron_schema::forms::AnimalForm;
 use leptos::prelude::*;
@@ -51,7 +51,7 @@ pub fn page(spell: Spell, id: Option<EntryId>) -> impl IntoView {
     view! {
         <div class="list-page animal-forms">
             <Crumbs items=trail />
-            <h1 tabindex="-1">{title}</h1>
+            <h1 id=TITLE_ID tabindex="-1">{title}</h1>
             {move || forms.with(|loaded| match loaded {
                 None => view! { <p role="status">"Loading forms…"</p> }.into_any(),
                 Some(Err(error)) => super::util::unreadable(error.to_string()),
@@ -71,6 +71,7 @@ pub fn page(spell: Spell, id: Option<EntryId>) -> impl IntoView {
     }
 }
 
+// The scope and form details are built once when the forms resource settles.
 fn scope(spell: Spell) -> AnyView {
     let limits = if spell == Spell::First {
         "Small or Medium animals. Climb, fly (average) and swim up to 30 ft."
@@ -88,7 +89,7 @@ fn scope(spell: Spell) -> AnyView {
             <a href="#/entry/ref/spelldef/polymorph">"Polymorph rules"</a>
         </p>
     }
-    .into_any()
+    .into_fresh()
 }
 
 pub(super) const ABILITY: MenuSpec = MenuSpec {
@@ -175,7 +176,6 @@ fn list(library: &Library, forms: &[AnimalForm], spell: Spell) -> AnyView {
     });
     let total = items.len();
     let names = Names::new(items.iter().map(|row| row.title.as_str()));
-    let facets = Shared::new(facets);
     let route = use_route();
     let state = Memo::new(
         move |previous: Option<&(Facets, String)>| match route.get() {
@@ -187,52 +187,29 @@ fn list(library: &Library, forms: &[AnimalForm], spell: Spell) -> AnyView {
             _ => previous.cloned().unwrap_or_default(),
         },
     );
-    let applied = Memo::new(move |_| state.with(|s| s.0.clone()));
-    let name = Memo::new(move |_| state.with(|s| s.1.clone()));
-    let named = Memo::new(move |_| names.matching(&name.with(|n| needle(n))));
-    let shown = {
-        let fields = facets.clone();
-        Memo::new(move |_| applied.with(|chosen| named.with(|mask| fields.rows(chosen, mask))))
-    };
-    let controls = Controls {
-        noun: ("form", "forms"),
-        facets: signal_local(Some(Ok(facets))).0,
-        name,
-        named,
-        applied,
-        sort: Memo::new(|_| ListSort::Name),
-        route_with: RouteWith::new(Box::new(move |facets, name, _| Route::Forms {
+    let (controls, shown) = super::rule_lists::controls(
+        ("form", "forms"),
+        facets,
+        names,
+        state,
+        RouteWith::new(Box::new(move |facets, name, _| Route::Forms {
             spell,
             facets,
             name,
         })),
-    };
-    let field = name_field(
-        FILTER_BY_NAME.into(),
-        name.into(),
-        |route, name| match route {
-            Route::Forms { spell, facets, .. } => Some(Route::Forms {
-                spell,
-                facets,
-                name,
-            }),
-            _ => None,
-        },
     );
-    let (size_menu, ability_menu) = (MenuState::new(), MenuState::new());
-    let (size, sizes) = menu(&controls, CREATURE_SIZE_MENU, size_menu);
-    let (ability, abilities) = menu(&controls, ABILITY, ability_menu);
-    one_open(&[size_menu, ability_menu]);
-    let count = move || {
-        let n = shown.with(Vec::len);
-        if applied.with(Vec::is_empty) && name.with(String::is_empty) {
-            return crate::fmt::pluralize(total, "form", "forms").into_any();
-        }
-        view! {
-            {format!("{n} of {total} forms · ")}
-            <a class="count-action" href=spell.list().href() on:click=focus_heading_later>"Reset filters"</a>
-        }.into_any()
-    };
+    let edit = NameEdit::new(move |route, name| match route {
+        Route::Forms {
+            spell: current,
+            facets,
+            ..
+        } if current == spell => Some(Route::Forms {
+            spell,
+            facets,
+            name,
+        }),
+        _ => None,
+    });
     let body = move || {
         let shown = shown.get();
         if shown.is_empty() {
@@ -264,21 +241,19 @@ fn list(library: &Library, forms: &[AnimalForm], spell: Spell) -> AnyView {
         }).collect_view();
         view! { <ul class="entry-list">{entries}</ul> }.into_any()
     };
-    view! {
-        {scope(spell)}
-        {field}
-        <div class="lenses">
-            <div class="filter-row">{size}{ability}</div>
-            {sizes}{abilities}
-        </div>
-        <p class="muted list-count" role="status" aria-live="polite">{count}</p>
-        {body}
-    }
-    .into_any()
+    let list = super::rule_lists::filtered_list(
+        controls,
+        vec![CREATURE_SIZE_MENU, ABILITY],
+        edit,
+        shown,
+        total,
+        super::tool::live(body),
+    );
+    view! { {scope(spell)}{list} }.into_fresh()
 }
 
 fn line(label: &'static str, value: impl Into<String>) -> AnyView {
-    view! { <div class="stat-row"><dt>{label}</dt>" "<dd>{value.into()}</dd></div> }.into_any()
+    view! { <div class="stat-row"><dt>{label}</dt>" "<dd>{value.into()}</dd></div> }.into_fresh()
 }
 
 fn detail(library: &Library, form: &AnimalForm, spell: Spell) -> Option<AnyView> {
@@ -323,7 +298,7 @@ fn detail(library: &Library, form: &AnimalForm, spell: Spell) -> Option<AnyView>
             }
             "grab" | "trip" | "pounce" => {
                 let href = format!("#/entry/ref/umr/{}", grant.ability);
-                special.push(view! { <a href=href>{text.to_string()}</a> }.into_any());
+                special.push(view! { <a href=href>{text.to_string()}</a> }.into_fresh());
             }
             _ => senses.push(text.to_string()),
         }
@@ -408,5 +383,5 @@ fn detail(library: &Library, form: &AnimalForm, spell: Spell) -> Option<AnyView>
             {line("Gear","Equipment melds. Constant bonuses continue except armor and shield bonuses. Check spell components and the form’s ability to speak or gesture.")}
         </dl>
 
-    }.into_any())
+    }.into_fresh())
 }

@@ -360,7 +360,8 @@ A list folds entries into one `{title} · N publication entries` disclosure only
 
 `Occult rituals` (`#/lists/occult-rituals`) and `Monster rules` (`#/lists/monster-rules`) are categories without a kind (#1168; `views/rule_lists.rs`). Home leads to them, and their addresses do not depend on that.
 
-- **Head.** It is the head of a kind's list: `h1`, count line, menus, name field. Rituals have `Level` and `School`. Monster rules have `Type`: `Extraordinary (Ex)`, `Supernatural (Su)` and `Spell-Like (Sp)`. The menus are multi-selects.
+- **Head.** The title is followed by `Find by name`, the filters and a count line. Rituals have `Level` and `School`. Monster rules have `Type` with `Extraordinary (Ex)`, `Supernatural (Su)` and `Spell-Like (Sp)`. Animal forms use the same controls after the spell’s limits, with `Size` and `Ability`.
+- **Filters.** Each filter has its own named field on a phone and a multi-select menu from 64rem. In the sheet, `Clear` clears just the open field. Clearing the name leaves the filters in place. On the count line, `Show all` clears both filters and name within the active books and, for animal forms, the chosen spell.
 - **Order.** Rituals stand under a heading for each level (`Level 4`, `16 rituals`). Monster rules run from A to Z.
 - **Row.** The title, then the school or the tags (`Ex, Su`) in muted text, then what the rule does in `--ink`. That line never wraps; it ends in an ellipsis.
 - **Older library.** It has no card, and the address says that the library does not have the list.
@@ -938,17 +939,17 @@ the rule and the list holds the 234 rogue talents (#739; decision
 `docs/decisions/2026-11-27-class-options-section.md`). A prestige class has none.
 
 - **Head.** An `h2` named `Options` with `data-class-section="options"`, in the look of the other
-  stops' headings. No lede: the chips and the list are the section.
-- **Chips.** One per group of the class, in `nav[aria-label="Option groups"]`: the group's label and its
-  count in the reader's active books, in the Navigation form (`.jump`, a rectangle of the card radius,
-  never a pill). The chip that is shown is filled with `--accent` and marked `aria-current="true"`, the
-  form of the page index. The row is one line that scrolls sideways at 390 px (`.opt-chips`); the page
-  itself never does. The row scrolls to the chip that is shown when a link opens a group further along. A group with no option in the active books has no chip. A group of a higher tier
+  stops' headings.
+- **Groups.** On a phone, a class with several groups shows the current label and count in a
+  `Group` field. It opens `Option groups` with a check on the current group. A link switches groups
+  and closes the sheet in one press. The field scrolls with the section under the class index.
+  From 64rem, or with only one group, the links stand directly in `nav[aria-label="Option groups"]`.
+  Each `.jump` shows the label and count in the reader's active books. The current link has
+  `aria-current="true"` and an accent fill. A group with no active options has no link. A group of a higher tier
   (`level` in `option-groups.json`: advanced rogue talents, major and grand hexes) comes after the
-  groups without a level, from the lowest level, so the first chip is never a tier while the class has
+  groups without a level, from the lowest level, so the first group is never a tier while the class has
   another group (#993; decision `docs/decisions/2026-12-23-option-groups-with-a-level.md`).
-- **List.** The form of the archetype list, one column at every width: a find field (`Filter this list
-  by name`), a filter row, a count line and `li.arch-row.opt-row` rows. A tier has the line
+- **List.** The form of the archetype list, one column at every width: a find field (`Find by name`), a filter row, a count line and `li.arch-row.opt-row` rows. A tier has the line
   `From level 10` above the find field (`p.hint.opt-level`); its rows do not repeat it.
   - *Filters.* `Book: All books` (the single-choice menu of "Filter menu", a find field above ten books;
     the count of each book is under the other filters). `Level: All levels` appears only for a group
@@ -1236,7 +1237,7 @@ Loading text is a `.status` line with `role="status"` (see Callouts and status l
 
 ### Empty
 
-A filtered list that has no rows says so in one sentence and offers the way out: `No Combat feats in your active books.` with `Show all feats` and `Manage books` (see Filter menu). The spell lists draw their empty state as `.empty`: a 1 px dashed `--ink-muted` box on `--surface` with the card radius. Search says it in one plain line. Home with no active book shows one line, `No books are active. Manage books`; Manage books itself says `No books are active. Turn some on below.`. When a narrowed list has no rows, its count line reads `0 of 1,885 feats` and drops `Show all`; the block below it offers that link once.
+A filtered list that has no rows says so in one sentence and offers the way out: `No Combat feats in your active books.` with `Show all feats` and `Manage books` (see Filter menu). The spell lists draw their empty state as `.empty`: a 1 px dashed `--ink-muted` box on `--surface` with the card radius. Search says it in one plain line. Home with no active book shows one line, `No books are active. Manage books`; Manage books itself says `No books are active. Turn some on below.`. When a narrowed list has no rows, its count line normally reads `0 of 1,885 feats` and the block below it offers `Show all` once. Animal forms, Monster rules and Occult rituals keep their single `Show all` link on the count line even at zero results.
 
 ### Recovery and unavailable pages (#445)
 
