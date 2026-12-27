@@ -29,7 +29,7 @@ use crate::views::tool::{Sheets, on};
 use crate::views::util::{
     addon_name, kind_and_book, kind_name, local_resource, scroll_nearest, set_title, typing_pause,
 };
-use cast_iron_schema::{EntryId, EntryKind, SourceInfo};
+use cast_iron_schema::{EntryId, EntryKind, SourceInfo, SpellLists};
 use cast_iron_search::{
     FilterCounts, Filters, Hit, HitSummary, Query, SearchIndex, Snippet, normalize,
 };
@@ -905,6 +905,12 @@ pub fn Search() -> impl IntoView {
     let addon_labels = {
         let library = library.clone();
         local_resource(async move { library.relations().await.ok().flatten() })
+    };
+    // Share the optional list read with the picker and previews. A slow or
+    // missing list never holds up the index or the first results.
+    let spell_lists = {
+        let library = library.clone();
+        local_resource(async move { library.spell_lists().await.ok().flatten() })
     };
     // A class-option row names its group's singular label, which lives in `option-groups.json`.
     let option_groups = {
@@ -2041,6 +2047,7 @@ pub fn Search() -> impl IntoView {
                 library: hits_library.clone(),
                 chosen,
                 notes: searched.then_some(rule_notes),
+                spell_lists,
             };
             // An add-on names its label where the kind would stand, and a class option its group.
             let kind_label = |hit: &Hit| -> String {
@@ -2093,7 +2100,7 @@ pub fn Search() -> impl IntoView {
                         label = kind_and_book(&label, Some(&rows.book(&result.hit)));
                     }
                     match result.variants.is_empty() {
-                        true => rows.row(&result.hit, &label),
+                        true => rows.row(&result.hit, &label, result.spell_title),
                         false => rows.group(result, &label),
                     }
                 })
@@ -2591,6 +2598,7 @@ struct Rows {
     /// The books that the reader chose.
     chosen: Vec<String>,
     notes: Option<RwSignal<RuleNotes>>,
+    spell_lists: ReadSignal<Option<Option<Rc<SpellLists>>>, LocalStorage>,
 }
 
 impl Rows {
@@ -2617,18 +2625,36 @@ impl Rows {
         })
     }
 
-    /// The words of the text. On a phone they show only where the name has no match. They are the
-    /// description of the row's link, not part of its name.
-    fn excerpt(&self, hit: &Hit, heading: Option<&Snippet>) -> (Option<String>, Option<AnyView>) {
+    /// A complete spell title match can show the effect in place of the
+    /// excerpt. Keep its text out of the accessible name in either case.
+    fn excerpt(
+        &self,
+        hit: &Hit,
+        heading: Option<&Snippet>,
+        spell_title: bool,
+    ) -> (Option<String>, Option<AnyView>) {
+        let lists = self.spell_lists;
         let notes = self.notes.filter(|_| hit.kind == EntryKind::Rule.slug());
         // The row has its full height from the start, so a late excerpt moves no row under a finger.
         let awaited = notes.is_some() && awaits_excerpt(hit);
         let stored = heading.unwrap_or(&hit.snippet).clone();
-        if !awaited && stored.text.is_empty() {
+        if !awaited && !spell_title && stored.text.is_empty() {
             return (None, None);
         }
         let (id, note_id) = (format!("hit-snippet-{}", hit.id), hit.id.clone());
+        // The text and its wrapping change together when a line arrives.
+        // Share the lookup and leave ordinary excerpts out of the list load.
+        let effect = spell_title.then(|| {
+            let id = note_id.clone();
+            Memo::new(move |_| {
+                lists.with(|lists| crate::spell_row::effect(lists.as_ref()?.as_deref()?, &id))
+            })
+        });
+        let has_effect = move || effect.is_some_and(|line| line.with(Option::is_some));
         let words = move || {
+            if let Some(text) = effect.and_then(|line| line.get()) {
+                return marked(&text, &[]);
+            }
             let noted = notes.and_then(|notes| {
                 notes.with(|notes| note_on(notes, &note_id).and_then(|note| note.excerpt.clone()))
             });
@@ -2636,13 +2662,22 @@ impl Rows {
             marked(&shown.text, &shown.matches)
         };
         let view = view! {
-            <span class="hit-snippet" id=id.clone() aria-hidden="true">{words}</span>
+            <span class="hit-snippet" class:hit-gist=has_effect id=id.clone() aria-hidden="true">{words}</span>
         };
         (Some(id), Some(view.into_any()))
     }
 
+    // A spell found partly by its title and partly by its text still
+    // needs the actual matching excerpt on a phone.
+    fn show_text(hit: &Hit, spell_title: bool) -> bool {
+        hit.title_matches.is_empty()
+            || (!spell_title
+                && crate::spell_row::is_spell(&hit.kind, &hit.id)
+                && !hit.snippet.matches.is_empty())
+    }
+
     /// One result. A rule, and a feature that the words matched, open at their place in the page.
-    fn row(&self, hit: &Hit, label: &str) -> AnyView {
+    fn row(&self, hit: &Hit, label: &str, spell_title: bool) -> AnyView {
         let id = EntryId::parse(hit.id.clone()).ok();
         let is_rule = hit.kind == EntryKind::Rule.slug();
         let link = {
@@ -2671,11 +2706,11 @@ impl Rows {
             None => link(None),
         };
         let title = marked(&hit.title, &hit.title_matches);
-        let (described_by, excerpt) = self.excerpt(hit, None);
+        let (described_by, excerpt) = self.excerpt(hit, None, spell_title);
         let inactive = inactive_hit(&self.library, hit);
         let label = with_inactive(label, inactive);
         view! {
-            <li class="hit" class:inactive-hit=inactive class:hit-text=hit.title_matches.is_empty()>
+            <li class="hit" class:inactive-hit=inactive class:hit-text=Self::show_text(hit, spell_title)>
                 <a class="hit-link" id=format!("hit-{}", hit.id) href=href aria-describedby=described_by>
                     <span class="hit-title">{title}</span>
                     <span class="hit-meta">{label}</span>
@@ -2695,14 +2730,14 @@ impl Rows {
         // words of the text say it.
         let heading = result.heading.as_ref();
         let heading = heading.filter(|_| hit.snippet.matches.is_empty());
-        let (described_by, excerpt) = self.excerpt(hit, heading);
+        let (described_by, excerpt) = self.excerpt(hit, heading, result.spell_title);
         let count = result.variants.len() + 1;
         let printings = std::iter::once(hit).chain(&result.variants);
-        let printings = printings.map(|hit| self.row(hit, &self.book(hit)));
+        let printings = printings.map(|hit| self.row(hit, &self.book(hit), result.spell_title));
         let printings = printings.collect_view();
         let label = with_inactive(label, inactive);
         view! {
-            <li class="hit hit-group" class:inactive-hit=inactive class:hit-text=hit.title_matches.is_empty()>
+            <li class="hit hit-group" class:inactive-hit=inactive class:hit-text=Self::show_text(hit, result.spell_title)>
                 <details class="source-variants">
                     <summary class="hit-link" aria-describedby=described_by>
                         <span class="hit-title">{title}</span>

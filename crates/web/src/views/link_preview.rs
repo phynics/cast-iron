@@ -5,6 +5,7 @@ use super::stat_note;
 use super::util::{kind_and_book, kind_name};
 use crate::library::{Library, Resolution};
 use crate::route::Route;
+use crate::spell_row;
 use cast_iron_schema::headings::plain_text;
 use cast_iron_schema::stat_terms::first_sentence;
 use cast_iron_schema::{Block, EntryId, EntryKind, Inline, ParagraphStyle, RuleEntry};
@@ -45,7 +46,17 @@ impl Note {
 
     async fn read(library: Library, id: &EntryId) -> Option<Self> {
         let entry = library.entry(id).await.ok()?;
-        let excerpt = opening_sentence(&entry)?;
+        let line = if spell_row::is_spell(entry.kind.slug(), id.as_str()) {
+            library
+                .spell_lists()
+                .await
+                .ok()
+                .flatten()
+                .and_then(|lists| spell_row::line(&lists, id.as_str()).map(spell_row::punctuated))
+        } else {
+            None
+        };
+        let excerpt = line.or_else(|| opening_sentence(&entry))?;
         let source = match entry.source_ids.first() {
             Some(publication) => {
                 let title = library.source(publication)?.title.clone();
@@ -81,6 +92,8 @@ fn opening_block(entry: &RuleEntry) -> Option<&Block> {
             if !matches!(content.first(), Some(Inline::Strong { .. })))
     };
     match entry.kind {
+        // Spell entries start with statistics and sometimes a flavour quote.
+        EntryKind::Spell => entry.body.iter().find(unlabelled),
         EntryKind::Deity | EntryKind::Template => {
             let description = entry
                 .body
@@ -503,7 +516,7 @@ fn rule_target(link: &Element, library: &Library, stat: bool) -> Option<EntryId>
     }
     if !matches!(
         library.stub(&id)?.kind,
-        EntryKind::Rule | EntryKind::Deity | EntryKind::Template
+        EntryKind::Rule | EntryKind::Deity | EntryKind::Template | EntryKind::Spell
     ) {
         return None;
     }

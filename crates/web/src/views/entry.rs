@@ -1045,7 +1045,12 @@ fn EntryView(
         if kind == EntryKind::Spell
             && let Some(lists) = indexes.spell_lists.as_deref()
         {
-            super::related::series_levels(&entry.id, &mut body, lists);
+            super::related::series_rows(
+                &entry.id,
+                &mut body,
+                lists,
+                library.manifest().corpus_tag.as_deref(),
+            );
         }
         body
     };

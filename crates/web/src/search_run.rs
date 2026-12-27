@@ -17,6 +17,8 @@ pub(crate) struct SearchHit {
     pub(crate) variants: Vec<Hit>,
     /// The school of a spell. A list of spells shows it in the place of the kind.
     pub(crate) school: Option<String>,
+    /// The title alone answers the query, so a spell can show its effect.
+    pub(crate) spell_title: bool,
     /// For a folded group whose title does not match: the heading that does, with its marks.
     pub(crate) heading: Option<Snippet>,
 }
@@ -307,6 +309,7 @@ impl From<HitSummary> for SearchHit {
             hit: summary.into_hit(),
             variants: Vec::new(),
             school: None,
+            spell_title: false,
             heading: None,
         }
     }
@@ -397,6 +400,9 @@ pub(crate) fn materialize_search_hits(idx: &SearchIndex, query: &Query, hits: &m
     let highlighter = idx.highlighter(query);
     for result in hits.iter_mut() {
         idx.materialize_hit(&highlighter, &mut result.hit);
+        result.spell_title = crate::spell_row::is_spell(&result.hit.kind, &result.hit.id)
+            && !result.hit.title_matches.is_empty()
+            && highlighter.covers_title(&result.hit.title);
         if let Some(doc) = idx.doc(result.hit.ord) {
             let school = doc
                 .facets

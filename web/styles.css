@@ -2186,6 +2186,13 @@ mark {
   }
 }
 
+/* A spell effect is one complete sentence, including on a phone. */
+.results .hit-gist {
+  display: block;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
 .publication-filter {
   display: block;
   margin-bottom: var(--space-2);
@@ -11717,7 +11724,7 @@ button.cast-cell:enabled {
 }
 
 .cast-pick > .tool-row-name > svg {
-  grid-area: 1 / 2 / span 2;
+  grid-area: 1 / 2 / span 3;
   color: var(--accent);
 }
 
