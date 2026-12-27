@@ -317,6 +317,100 @@ test("The spell list box opens the list and each level, and a class without spel
   }
 });
 
+test.describe("Class pages by touch", () => {
+  test.use({ hasTouch: true });
+
+  // A locator tap can scroll a row back into view, hiding a jump that leaves it out of reach.
+  async function tap(control: Locator) {
+    const { x, y, width, height } = (await control.boundingBox())!;
+    await control.page().touchscreen.tap(x + width / 2, y + height / 2);
+  }
+
+  test("A swipe in the Rogue index leaves Options in reach from the top and from a feature (#1274)", async ({ page, browserName }) => {
+    test.skip(browserName !== "chromium", "A swipe needs Chromium's touch input protocol.");
+    await installLibrary(page);
+    await openClass(page, ROGUE, 390);
+    await page.setViewportSize({ width: 390, height: 700 });
+    const options = row(page, optionsOf(ROGUE).text);
+    const groups = ["rogue-talent", "advanced-rogue-talent"].map((slug) => optionGroups.find((group) => group.slug === slug)!);
+    const picker = page.getByRole("navigation", { name: "Option groups" }).getByRole("button");
+    const talents = page.locator(".opt-rows > li");
+    const address = `#/entry/${ROGUE}?s=options`;
+    const session = await page.context().newCDPSession(page);
+    for (const fromFeature of [false, true]) {
+      if (fromFeature) {
+        // The address still names Options. A second tap must jump again without a hash change.
+        await section(page, "features").evaluate((el) => scrollBy(0, el.getBoundingClientRect().top + 600));
+        await expect(button(page)).toContainText(FEATURES.text);
+      } else {
+        await expectCurrent(page, topOf(ROGUE).text);
+        expect(await scrollY(page)).toBe(0);
+      }
+      await tap(button(page));
+      await expect(marked(page)).toBeFocused();
+      await expect(options).not.toBeInViewport();
+      const before = await page.evaluate(() => history.length);
+      const { x, y, width, height } = (await panel(page).boundingBox())!;
+      const point = (fraction: number) => [{ x: x + width / 2, y: y + height * fraction }];
+      await session.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: point(0.9) });
+      for (let i = 1; i <= 8; i++) {
+        await session.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: point(0.9 - i / 10) });
+      }
+      await session.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+      // Pause to read the choices past the index's 300 ms pointerleave timer.
+      await page.waitForTimeout(450);
+      await expect(options).toBeInViewport({ ratio: 0.99 });
+      expect(await page.evaluate(() => history.length)).toBe(before);
+      await tap(options);
+      await expect(panel(page)).toBeHidden();
+      await expect(section(page, "options")).toBeFocused();
+      await expect(talents).toHaveCount(groups[0].entries.length);
+      await settled(page);
+      expect(await hash(page)).toBe(address);
+      await expectCurrent(page, "Options");
+      await expectAtTop(page, "options");
+    }
+    await session.detach();
+    const sheet = page.getByRole("dialog", { name: "Option groups" });
+    const groupName = (index: number) => `Group ${groups[index].label} ${groups[index].entries.length}`;
+    await expect(picker).toHaveAccessibleName(groupName(0));
+    for (const index of [1, 0]) {
+      await tap(picker);
+      await sheet.getByRole("link", { name: new RegExp(`^${groups[index].label}`) }).tap();
+      await expect(picker).toHaveAccessibleName(groupName(index));
+      await expect(talents).toHaveCount(groups[index].entries.length);
+    }
+  });
+
+  test("Repeated taps on Known and Per day keep the chosen Sorcerer level in place (#1267)", async ({ page }) => {
+    await installLibrary(page);
+    const id = "ref/class/sorcerer";
+    await openClass(page, id, 390, "?s=spell-table");
+    await expectAtTop(page, SPELL_TABLE.slug);
+    const strip = page.locator(".spell-strip");
+    for (const name of ["15th", "20th"]) {
+      const level = page.locator(".spell-panel:not([hidden])").getByRole("button", { name: `${name} level`, exact: true });
+      const target = name === "15th" ? 420 : 280;
+      await level.evaluate((el, y) => scrollBy(0, el.getBoundingClientRect().top - y), target);
+      await settled(page);
+      await tap(level);
+      await expect(level).toHaveAttribute("aria-pressed", "true");
+      const y = await scrollY(page);
+      const place = await top(level);
+      for (const label of ["Known", "Per day", "Known", "Per day"]) {
+        const control = strip.getByRole("button", { name: label });
+        await tap(control);
+        await expect(control).toHaveAttribute("aria-pressed", "true");
+        await settled(page);
+        await expect(level).toHaveAttribute("aria-pressed", "true");
+        expect(await top(level)).toBe(place);
+        expect(await scrollY(page)).toBe(y);
+      }
+    }
+    expect(await hash(page)).toBe(`#/entry/${id}?s=spell-table`);
+  });
+});
+
 test("The panel opens at the current row and closes with Escape, a tap beside it, the focus and the button", async ({ page }) => {
   await installLibrary(page);
   // A short index leaves a part of the page beside it.

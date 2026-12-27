@@ -2,7 +2,6 @@
 //! press does.
 
 use super::numbers::level_id;
-use super::picker::{self, Purpose};
 use super::spell::Act;
 use super::*;
 
@@ -51,12 +50,15 @@ fn group(page: Page, class_id: u32, number: u8) -> AnyView {
         };
         format!("{class}{}", level_name(number))
     };
+    // Share the slot summary type with the numbers at the top of the worksheet.
     let pool = page.of(move |sheet| {
-        let pool = sheet.level(number).and_then(|level| level.pool(class_id));
-        pool.map(|pool| (pool.used, pool.available()))
+        if sheet.class_is_individual(class_id, number) {
+            return None;
+        }
+        sheet.slots(class_id, number)
     });
-    let is_whole = derive(move || pool.get().unwrap_or_default().0 == 0);
-    let is_full = derive(move || pool.get().unwrap_or_default().1 == 0);
+    let is_whole = derive(move || pool.get().is_none_or(|slots| slots.left == slots.total));
+    let is_full = derive(move || pool.get().is_none_or(|slots| slots.left == 0));
     let restore = move |()| {
         let restore = Change::Restore {
             class_id: Some(class_id),
@@ -80,14 +82,8 @@ fn group(page: Page, class_id: u32, number: u8) -> AnyView {
     let open = move |event: web_sys::MouseEvent| {
         prepare::open_level(page, class_id, number, pressed(&event));
     };
-    let keys = page.of(move |sheet| {
-        let rows = sheet
-            .level(number)
-            .into_iter()
-            .flat_map(|level| &level.rows);
-        let own = rows.filter(|row| row.class_id == class_id);
-        own.map(|row| row.key).collect::<Vec<_>>()
-    });
+    let keys = page.row_keys(class_id, number);
+    let known = page.of(move |sheet| page.known(sheet, class_id, number));
     let swaps = page.of(move |sheet| {
         let swaps = sheet.replacements(class_id, number);
         swaps.iter().map(|swap| swap.key).collect::<Vec<_>>()
@@ -99,16 +95,6 @@ fn group(page: Page, class_id: u32, number: u8) -> AnyView {
         key,
         replaces,
     };
-    let spells = if number == 0 {
-        "Choose cantrips"
-    } else {
-        "Choose spells"
-    };
-    let choose = Row::open(
-        spells,
-        on(move |opener| picker::open(page, Purpose::Known { class_id, number }, opener)),
-    )
-    .calls(true);
     // A signed button where the words have no room. It stays while it can do nothing, so that a press
     // moves nothing and keeps the focus.
     let count = |name: &'static str,
@@ -133,10 +119,11 @@ fn group(page: Page, class_id: u32, number: u8) -> AnyView {
                 <button type="button" class="text-btn"
                     aria-label=move || format!("Change {}", one_name()) on:click=open>"Change"</button>
             </div>
+            <p class="tool-note">{words(known)}</p>
             <div class="tool-rows">
                 {keyed(keys, move |key| row(page, target(key, false)))}
                 {keyed(swaps, move |key| row(page, target(key, true)))}
-                {when(empty, vec![choose.view()])}
+                {when(empty, vec![prepare::choose(page, class_id, number)])}
             </div>
         </div>
     }

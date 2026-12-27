@@ -124,14 +124,10 @@ fn sheet(page: Page, purpose: Purpose) -> AnyView {
                 let slot = slot.get();
                 page.spell_in(sheet, slot).into_iter().collect()
             }
-            Purpose::Known { class_id, number } => {
-                let rows = sheet
-                    .level(number)
-                    .into_iter()
-                    .flat_map(|level| &level.rows);
-                let own = rows.filter(|row| row.class_id == class_id);
-                own.filter_map(|row| row.spell.clone()).collect()
-            }
+            Purpose::Known { class_id, number } => sheet
+                .rows_of(class_id, number)
+                .filter_map(|row| row.spell.clone())
+                .collect(),
             Purpose::Book => sheet.book.clone(),
             Purpose::One { .. } => Vec::new(),
         });
@@ -148,7 +144,7 @@ fn sheet(page: Page, purpose: Purpose) -> AnyView {
     };
     page.sheets.frame(
         words(picker.title()),
-        words(picker.result()),
+        view! { <span role="status">{words(picker.result())}</span> }.into_any(),
         picker.body(),
         picker.foot(),
     )
@@ -182,7 +178,15 @@ impl Picker {
                 }
             }
             Purpose::One { .. } => String::new(),
-            _ => crate::fmt::pluralize(self.taken.with(BTreeSet::len), "spell", "spells"),
+            purpose => {
+                if let Purpose::Known { class_id, number } = purpose {
+                    let known = self.page.known(sheet, class_id, number);
+                    if !known.is_empty() {
+                        return known;
+                    }
+                }
+                crate::fmt::pluralize(self.taken.with(BTreeSet::len), "spell", "spells")
+            }
         })
     }
 
@@ -425,12 +429,7 @@ impl Picker {
             Purpose::Slot(slot) => self.fill(slot, id, title),
             Purpose::Known { class_id, number } => {
                 let key = session.with(|sheet| {
-                    let rows = sheet
-                        .level(number)
-                        .into_iter()
-                        .flat_map(|level| &level.rows);
-                    let mut own = rows.filter(|row| row.class_id == class_id);
-                    let row = own.find(|row| {
+                    let row = sheet.rows_of(class_id, number).find(|row| {
                         let spell = row.spell.as_ref();
                         spell.is_some_and(|spell| untrack(|| page.canonical(spell)) == id)
                     });

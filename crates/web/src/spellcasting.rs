@@ -1,8 +1,7 @@
 //! The worksheet records choices and expenditures without deciding casting legality.
 
-use crate::class_summary;
-use crate::views::progression;
-use cast_iron_schema::{Block, EntryId, RuleEntry, headings::plain_text};
+use crate::{class_summary, spell_table};
+use cast_iron_schema::{Block, EntryId, RuleEntry};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
 
@@ -297,6 +296,9 @@ pub struct ClassProgression {
     pub has_cantrips: bool,
     /// Index 0 = class level 1 .. index 19 = class level 20.
     pub levels: Vec<Vec<(u8, TableSlot)>>,
+    /// Base spells known by class level and spell level. A dash gives zero, a missing column
+    /// gives no guidance. These counts never include ability bonuses or daily slots.
+    known: Vec<[Option<u8>; 10]>,
 }
 
 impl ClassProgression {
@@ -351,46 +353,13 @@ impl ClassProgression {
     }
 }
 
-fn parse_spell_col_level(header: &str) -> Option<u8> {
-    let header = header.trim().to_lowercase();
-    let digits = header.trim_end_matches(|c: char| c.is_ascii_alphabetic());
-    let suffix = &header[digits.len()..];
-    if digits.is_empty() || !digits.chars().all(|c| c.is_ascii_digit()) {
-        return None;
-    }
-    let level: u8 = digits.parse().ok()?;
-    if level > 9 {
-        return None;
-    }
-    match suffix {
-        "" | "st" | "nd" | "rd" | "th" => Some(level),
-        _ => None,
-    }
-}
-
 fn parse_slot_cell(text: &str) -> Option<TableSlot> {
-    let trimmed = text.trim();
-    if trimmed.is_empty() || matches!(trimmed, "-" | "—" | "–") {
-        return None;
-    }
-    let mut parts = trimmed.split('+');
-    let first = parts.next()?.trim();
-    let base_digits: String = first.chars().take_while(char::is_ascii_digit).collect();
-    if base_digits.is_empty() {
-        return None;
-    }
-    let base: u8 = base_digits.parse().ok()?;
-    let table_specialty = match parts.next() {
-        Some(rest) => {
-            let digits: String = rest
-                .trim()
-                .chars()
-                .take_while(char::is_ascii_digit)
-                .collect();
-            digits.parse().unwrap_or(0)
-        }
-        None => 0,
-    };
+    let mut parts = text.split('+');
+    let base = parts.next()?.trim().parse().ok()?;
+    let table_specialty = parts
+        .next()
+        .and_then(|part| part.trim().parse().ok())
+        .unwrap_or(0);
     Some(TableSlot {
         base,
         table_specialty,
@@ -408,52 +377,50 @@ fn parse_class_progression_parts(
     body: &[Block],
 ) -> Option<ClassProgression> {
     let summary = class_summary::read(fields, body).summary;
-    let spells_table = body.iter().find_map(|block| match block {
-        Block::Table(table) => progression::split(table)?.spells,
-        _ => None,
-    })?;
-    let head = spells_table.head.first()?;
-    let mut cols: Vec<(usize, u8)> = Vec::new();
-    for (idx, cell) in head.cells.iter().enumerate().skip(1) {
-        if let Some(level) = parse_spell_col_level(&plain_text(&cell.content)) {
-            cols.push((idx, level));
-        }
-    }
-    if cols.is_empty() || !cols.iter().any(|(_, level)| *level > 0) {
+    let (_, part) = spell_table::read(body, false)?;
+    let spell_table::Content::Numbers(numbers) = part.content else {
         return None;
-    }
-
-    // The spells-per-day table of a spontaneous class has no 0-level column, so the class's
-    // features also say whether it has cantrips.
+    };
+    let daily = &numbers.sets[0];
+    let known_set = numbers.sets.get(1).filter(|set| set.name == "Known");
+    let mut known = vec![[None; 10]; known_set.map_or(0, |set| set.rows.len())];
+    let mut levels = vec![Vec::new(); daily.rows.len()];
     let mut has_cantrips = fields
         .features()
         .iter()
         .any(|feature| matches!(feature.anchor.as_str(), "cantrips" | "orisons" | "knacks"));
     let mut has_table_specialty = false;
-    let mut levels = Vec::with_capacity(spells_table.body.len());
-    for row in &spells_table.body {
-        let mut row_slots = Vec::new();
-        for &(col_idx, spell_level) in &cols {
-            let Some(cell) = row.cells.get(col_idx) else {
-                continue;
-            };
-            let text = plain_text(&cell.content);
-            if spell_level == 0 {
-                if parse_slot_cell(&text).is_some() {
+    for (index, column) in numbers.columns.iter().enumerate() {
+        let number: u8 = column
+            .trim_end_matches(|c: char| c.is_ascii_alphabetic())
+            .parse()
+            .ok()?;
+        if number > 9 {
+            return None;
+        }
+        for (row, slots) in daily.rows.iter().zip(&mut levels) {
+            if let Some(slot) = row[index].as_deref().and_then(parse_slot_cell) {
+                if number == 0 {
                     has_cantrips = true;
+                } else {
+                    has_table_specialty |= slot.table_specialty > 0;
+                    slots.push((number, slot));
                 }
-                continue;
-            }
-            if let Some(slot) = parse_slot_cell(&text) {
-                if slot.table_specialty > 0 {
-                    has_table_specialty = true;
-                }
-                row_slots.push((spell_level, slot));
             }
         }
-        levels.push(row_slots);
+        if let Some(set) = known_set {
+            for (row, counts) in set.rows.iter().zip(&mut known) {
+                counts[usize::from(number)] = row[index].as_deref().and_then(|text| {
+                    if spell_table::is_dash(text) {
+                        Some(0)
+                    } else {
+                        text.parse().ok()
+                    }
+                });
+            }
+        }
     }
-    if levels.is_empty() {
+    if levels.iter().all(Vec::is_empty) {
         return None;
     }
 
@@ -486,6 +453,7 @@ fn parse_class_progression_parts(
         show_book,
         has_cantrips,
         levels,
+        known,
     })
 }
 
@@ -1400,23 +1368,26 @@ impl Worksheet {
 
     fn pool_to_slots(&mut self, class_id: u32, index: usize) -> Result<(), &'static str> {
         let level = &mut self.levels[index];
-        let Some(at) = level
+        // A lower class level can remove the pool while keeping its spells.
+        let pool = level
             .pools
             .iter()
             .position(|pool| pool.class_id == class_id)
-        else {
-            return Ok(());
-        };
-        let pool = level.pools.remove(at);
-        let mut used = usize::from(pool.used);
+            .map(|at| level.pools.remove(at));
+        let mut used = pool.as_ref().map_or(0, |pool| usize::from(pool.used));
         let mut filled = 0;
         for row in level.rows.iter_mut().filter(|row| row.class_id == class_id) {
+            // A bonus spell known does not grant a bonus slot when changing to prepared casting.
+            row.notes.kind = SlotKind::Standard;
             filled += 1;
             if used > 0 {
                 row.spent = true;
                 used -= 1;
             }
         }
+        let Some(pool) = pool else {
+            return Ok(());
+        };
         check(
             used == 0,
             "Restore the spent slots of this class before changing how it spends slots.",
@@ -1593,7 +1564,7 @@ impl Worksheet {
                 let individual = next.class_is_individual(class_id, number);
                 let row = next.row_mut(number, key)?;
                 row.notes = SlotNotes {
-                    kind: if individual {
+                    kind: if individual || notes.kind == SlotKind::Bonus {
                         notes.kind
                     } else {
                         SlotKind::Standard
@@ -1833,6 +1804,33 @@ mod tests {
     }
 
     #[test]
+    fn the_worksheet_reads_the_librarys_known_columns_separately_from_daily_slots() {
+        let classes = crate::race_summary::tests::library("class-");
+        if classes.is_empty() {
+            return;
+        }
+        let read = |title| {
+            let entry = classes.iter().find(|class| class.title == title).unwrap();
+            parse_class_progression(entry).unwrap()
+        };
+        let sorcerer = read("Sorcerer");
+        assert_eq!(sorcerer.style, Style::Known);
+        assert_eq!(
+            &sorcerer.known[3][..4],
+            &[Some(6), Some(3), Some(1), Some(0)]
+        );
+        let daily = sorcerer.templates(4, Some(16), None);
+        assert_eq!(
+            daily.iter().map(LevelTemplate::total).collect::<Vec<_>>(),
+            [7, 4]
+        );
+        assert_eq!(&read("Bard").known[3][..3], &[Some(6), Some(4), Some(2)]);
+        assert_eq!(&read("Bloodrager").known[3][..2], &[None, Some(2)]);
+        assert!(read("Arcanist").known.is_empty());
+        assert!(read("Wizard").known.is_empty());
+    }
+
+    #[test]
     fn a_class_level_without_slots_says_why() {
         let slot = |base| TableSlot {
             base,
@@ -1840,6 +1838,7 @@ mod tests {
         };
         // The first rows of the paladin's table: none before level 4, then a bonus slot only.
         let paladin = ClassProgression {
+            known: vec![],
             style: Style::Individual,
             ability: Some("Charisma"),
             default_specialty: None,
@@ -2208,6 +2207,57 @@ mod tests {
             level.rows.iter().filter(|row| row.spell.is_none()).count(),
             2
         );
+    }
+
+    #[test]
+    fn an_extra_spell_kept_without_a_pool_takes_one_standard_slot_when_prepared() {
+        let mut sheet = Worksheet::new(
+            "Sorcerer".into(),
+            Style::Known,
+            "Sorcerer".into(),
+            false,
+            Some(4),
+            Some(12),
+            None,
+            vec![template(1, 7), template(2, 3)],
+            false,
+        )
+        .unwrap();
+        let class_id = sheet.classes[0].id;
+        sheet = sheet
+            .apply(Change::AddRow {
+                class_id,
+                number: 2,
+                spell: Some(spell("invisibility")),
+                kind: SlotKind::Standard,
+            })
+            .unwrap();
+        let key = sheet.level(2).unwrap().rows[0].key;
+        sheet = sheet
+            .apply(Change::Notes {
+                number: 2,
+                key,
+                class_id: None,
+                notes: SlotNotes {
+                    kind: SlotKind::Bonus,
+                    label: "Gift".into(),
+                    ..Default::default()
+                },
+            })
+            .unwrap();
+        sheet = sheet.apply(fill(class_id, vec![template(1, 5)])).unwrap();
+        assert!(sheet.level(2).unwrap().pool(class_id).is_none());
+        sheet = sheet
+            .apply(restyle(&sheet.classes[0], Style::Individual))
+            .unwrap();
+        sheet = sheet
+            .apply(fill(class_id, vec![template(1, 7), template(2, 3)]))
+            .unwrap();
+        let row = sheet.row(2, key).unwrap();
+        assert_eq!(row.spell, Some(spell("invisibility")));
+        assert_eq!(row.notes.label, "Gift");
+        assert_eq!(row.notes.kind, SlotKind::Standard);
+        assert_eq!(sheet.level(2).unwrap().rows.len(), 3);
     }
 
     #[test]
