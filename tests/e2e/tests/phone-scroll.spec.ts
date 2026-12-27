@@ -86,15 +86,17 @@ test("Switching Known back to Per day keeps the last rows under the pinned strip
 });
 
 test("A deep spell result opens at the title and Back restores the filtered row (#1272)", async ({ page }) => {
-  const id = "ref/spell/touch-of-combustion";
-  const entry = entries.get(id)!;
-  expect(entry).toBeDefined();
   const search = "#/search?q=fire&kind=spell";
   await page.goto(search);
   await waitResults(page, "fire");
   await afterRouteFrame(page);
-  const link = page.locator(`.results a[href="#/entry/${id}"]`);
-  await expect(link).toBeAttached();
+  // The first fifty hits depend on the active books. Remember the actual link,
+  // so Back must find the same spell even if another row takes its place.
+  const deep = page.locator('.results a.hit-link[href^="#/entry/ref/spell/"]:not([href*="?"])').nth(40);
+  const href = (await deep.getAttribute("href"))!;
+  const entry = entries.get(href.slice("#/entry/".length))!;
+  expect(entry).toBeDefined();
+  const link = page.locator(`.results a[href="${href}"]`);
   await link.evaluate(el => el.scrollIntoView({ block: "center" }));
   await afterRouteFrame(page);
   expect(await offset(page)).toBeGreaterThan(1500);
