@@ -4944,6 +4944,45 @@ main,
   gap: var(--space-3);
 }
 
+.spell-title {
+  display: flex;
+  align-items: baseline;
+  min-width: 0;
+  gap: var(--space-2);
+  flex: 1 1 auto;
+}
+
+/* Above the name's stretched link. Its hit area stays within the row. */
+.spell-versions {
+  position: relative;
+  z-index: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: var(--touch);
+  min-width: var(--touch);
+  font-size: var(--step--1);
+}
+
+.spell-title .spell-versions {
+  flex: none;
+  margin-block: calc(-1 * var(--space-2)) calc(-1 * var(--space-4));
+}
+
+.spell-versions span:last-child {
+  display: none;
+}
+
+@container spell-rows (width < 22rem) {
+  .spell-versions span:first-child { display: none; }
+  .spell-versions span:last-child { display: inline; }
+}
+
+@container spell-rows (width < 18rem) {
+  .spell-title { flex-wrap: wrap; }
+  .spell-title .spell-versions { margin: 0; }
+}
+
 .spell-name {
   flex: 1 1 auto;
   min-width: 0;
@@ -5041,7 +5080,7 @@ main,
 
 /* Density "wide" (shown as Expanded): at most three lines. On a phone the first has the name, the
    school and the book; a book that does not fit wraps to a second line of its box, out of sight. */
-.spell-list[data-density="wide"] .spell-name {
+.spell-list[data-density="wide"] .spell-title {
   flex: 0 1 auto;
 }
 
@@ -5217,7 +5256,7 @@ main,
     display: contents;
   }
 
-  .spell-list[data-density="compact"] .spell-name {
+  .spell-list[data-density="compact"] :is(.spell-title, .mythic-row .spell-name) {
     flex: 0 0 auto;
     min-width: 15rem;
     max-width: 60%;

@@ -233,6 +233,32 @@ fn part(class: &'static str, text: String) -> Option<impl IntoView> {
     (!text.is_empty()).then(|| view! { <span class=class>{text}</span>" " })
 }
 
+/// A separate link at the end of the name line, also on the spell page.
+pub(super) fn versions(library: &Library, id: &EntryId) -> Option<AnyView> {
+    let series = crate::graph::spell_series(id)?;
+    let books = library.discovery();
+    if !books.is_eligible(series.page) {
+        return None;
+    }
+    let page = EntryId::parse(series.page).ok()?;
+    let total = series
+        .members
+        .iter()
+        .filter(|id| books.is_eligible(id))
+        .count();
+    let label = fmt::pluralize(total, "version", "versions");
+    let title = &library.stub(&page)?.title;
+    Some(
+        view! {
+            <a class="spell-versions" href=Route::entry(page).href()
+                aria-label=format!("All {label} of {title}")>
+                <span>{format!("All {label}")}</span><span>"Versions"</span>
+            </a>
+        }
+        .into_any(),
+    )
+}
+
 /// One row. The link wraps the name only, so its accessible name stays the title; a stretched
 /// overlay makes the whole row the tap target. The markup has the reading order: name, save, school,
 /// book, summary. The stylesheet gives each layout its order and draws the dots.
@@ -250,7 +276,10 @@ fn spell_row(library: &Library, spell: ListedSpell<'_>) -> impl IntoView + use<>
     view! {
         <li class="spell-row">
             <div class="spell-row-head">
-                <a class="spell-name" href=Route::entry(spell.id.clone()).href()>{spell.title.to_string()}</a>
+                <span class="spell-title">
+                    <a class="spell-name" href=Route::entry(spell.id.clone()).href()>{spell.title.to_string()}</a>
+                    {versions(library, spell.id)}
+                </span>
                 " "
                 {part("spell-save", row.save)}
                 <span class="spell-tags">
