@@ -5110,6 +5110,7 @@ main,
   }
 
   .spell-list[data-density="wide"] .spell-gist {
+    display: block;
     grid-area: 2 / 1 / auto / -1;
     font-size: var(--step--1);
     overflow: hidden;
@@ -5143,7 +5144,13 @@ main,
     overflow: hidden;
   }
 
-  .spell-list[data-density="wide"] .spell-book {
+  /* Give even the first tag somewhere to wrap if the save leaves too
+     little room for a whole abbreviation. */
+  .spell-list[data-density="wide"] .spell-row:not(.mythic-row) .spell-tags::before {
+    content: "\200b";
+  }
+
+  .spell-list[data-density="wide"] .spell-row:not(.mythic-row) .spell-book {
     flex: none;
   }
 
