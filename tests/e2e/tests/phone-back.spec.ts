@@ -64,6 +64,40 @@ test("Sections dismisses to its button and leaves one Back to Home", async ({ pa
   await dismissals(page, sections(page), index(page));
 });
 
+test("A phone tap on Rogue Options survives Safari moving focus before click (#1274)", async ({ page }) => {
+  const start = "#/entry/ref/class/rogue";
+  await page.goto(start);
+  await expect(sections(page)).toBeVisible();
+  await afterRouteFrame(page);
+  await tap(page, sections(page));
+  const panel = index(page);
+  await expect(panel.locator("a[aria-current]")).toBeFocused();
+  const options = panel.locator('a[href$="?s=options"]');
+  await options.scrollIntoViewIfNeeded();
+  await expect(options).toBeInViewport();
+
+  // Model the default action observed on iPhone Safari. Desktop engines normally
+  // focus the link itself, so their touch emulation alone misses the dismissal.
+  const press = await options.evaluateHandle(link => {
+    const probe = { received: false };
+    window.addEventListener("mousedown", event => {
+      probe.received = link.contains(event.target as Node);
+      if (!event.defaultPrevented) document.getElementById("main")!.focus({ preventScroll: true });
+    }, { once: true });
+    return probe;
+  });
+  await tap(page, options);
+  expect(await press.evaluate(probe => probe.received)).toBe(true);
+  const destination = page.locator('[data-class-section="options"]');
+  await expect(panel).toBeHidden();
+  await expect(destination).toBeFocused();
+  await expect(destination).toBeInViewport();
+  await expect.poll(() => new URL(page.url()).hash).toBe(start + "?s=options");
+  await page.goBack();
+  await expect.poll(() => new URL(page.url()).hash).toBe(start);
+  await expect(panel).toBeHidden();
+});
+
 test("A section jump has one Back, including a second press on the same address", async ({ page }) => {
   await openRogue(page);
   await tap(page, sections(page));
