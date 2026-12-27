@@ -11,10 +11,11 @@ use crate::list_filter::{FacetValue, Names, RowFacets, needle};
 use crate::route::{ListSort, Route, RuleListPage, use_route};
 use crate::views::browse::focus_heading_later;
 use crate::views::filter_menu::MenuSpec;
+use crate::views::fresh::IntoFresh as _;
 use crate::views::list_controls::{Controls, Filters, LIST_ID, TITLE_ID, controls_row};
-use crate::views::live_list::{Facets, LoadedFacets, RouteWith};
+use crate::views::live_list::{Facets, RouteWith};
 use crate::views::name_filter::{FILTER_BY_NAME, NameEdit};
-use crate::views::tool::{Sheets, on};
+use crate::views::tool::{Sheets, live, memo, on};
 use crate::views::util::{Shared, local_resource, set_title, sort_key};
 use cast_iron_schema::EntryId;
 use cast_iron_schema::rule_lists::RuleLists;
@@ -166,7 +167,7 @@ pub fn RuleListView(list: RuleListPage) -> impl IntoView {
 
 fn page(library: &Library, lists: &RuleLists, list: RuleListPage) -> AnyView {
     let (rows, facets) = rows_of(library, lists, list);
-    let (rows, facets) = (Shared::new(rows), Shared::new(facets));
+    let rows = Shared::new(rows);
     let total = rows.len();
     let (one, many) = list.noun();
 
@@ -182,34 +183,22 @@ fn page(library: &Library, lists: &RuleLists, list: RuleListPage) -> AnyView {
             _ => previous.cloned().unwrap_or_default(),
         },
     );
-    let applied = Memo::new(move |_| state.with(|s| s.0.clone()));
-    let name = Memo::new(move |_| state.with(|s| s.1.clone()));
-    let names = Shared::new(Names::new(rows.iter().map(|row| row.title.as_str())));
-    let named = Memo::new(move |_| names.matching(&name.with(|name| needle(name))));
-    let shown = {
-        let facets = facets.clone();
-        Memo::new(move |_| applied.with(|a| named.with(|named| facets.rows(a, named))))
-    };
-
-    let route_with = RouteWith::new(Box::new(move |facets, name, _| Route::RuleList {
-        list,
+    let names = Names::new(rows.iter().map(|row| row.title.as_str()));
+    let (controls, shown) = controls(
+        list.noun(),
         facets,
-        name,
-    }));
-    let loaded: LoadedFacets = signal_local(Some(Ok(facets))).0;
-    let unsorted = Memo::new(|_| ListSort::Name);
+        names,
+        state,
+        RouteWith::new(Box::new(move |facets, name, _| Route::RuleList {
+            list,
+            facets,
+            name,
+        })),
+    );
+    let name = controls.name;
     let specs = match list {
         RuleListPage::Rituals => vec![LEVEL_MENU, crate::views::categories::SCHOOL_MENU],
         RuleListPage::MonsterRules => vec![ABILITY_MENU],
-    };
-    let controls = Controls {
-        noun: list.noun(),
-        facets: loaded,
-        applied,
-        name,
-        sort: unsorted,
-        named,
-        route_with,
     };
     let edit = NameEdit::new(move |route, name| match route {
         Route::RuleList {
@@ -252,12 +241,40 @@ fn page(library: &Library, lists: &RuleLists, list: RuleListPage) -> AnyView {
             .into_any()
     };
     view! {
-        <div class="wide list-page">
+        <div class="wide list-page rule-lists">
             <h1 id=TITLE_ID tabindex="-1">{list.title()}</h1>
-            {filtered_list(controls, specs, edit, shown, total, body.into_any())}
+            {filtered_list(controls, specs, edit, shown, total, live(body))}
         </div>
     }
-    .into_any()
+    .into_fresh()
+}
+
+/// The lists have the same two inputs. Each one supplies its own route and eligible rows.
+pub(super) fn controls(
+    noun: (&'static str, &'static str),
+    facets: RowFacets,
+    names: Names,
+    state: Memo<(Facets, String)>,
+    route_with: RouteWith,
+) -> (Controls, Memo<Vec<usize>>) {
+    let facets = Shared::new(facets);
+    let applied = memo(move || state.with(|s| s.0.clone()));
+    let name = memo(move || state.with(|s| s.1.clone()));
+    let named = memo(move || names.matching(&name.with(|n| needle(n))));
+    let shown = {
+        let facets = facets.clone();
+        memo(move || applied.with(|a| named.with(|mask| facets.rows(a, mask))))
+    };
+    let controls = Controls {
+        noun,
+        facets: signal_local(Some(Ok(facets))).0,
+        applied,
+        name,
+        named,
+        sort: memo(|| ListSort::Name),
+        route_with,
+    };
+    (controls, shown)
 }
 
 /// Monster rules, rituals and animal forms all filter an already eligible set of rows.
@@ -300,12 +317,12 @@ pub(super) fn filtered_list(
     view! {
         <div class="list-parts list-main" id=LIST_ID>
             {row}
-            <p class="muted list-count" role="status" aria-live="polite">{count}</p>
+            <p class="muted list-count" role="status" aria-live="polite">{live(count)}</p>
             {body}
         </div>
         {sheets.dialog(|| false)}
     }
-    .into_any()
+    .into_fresh()
 }
 
 /// The rows at the positions `shown`: the name, then the school or the tags, then the line.

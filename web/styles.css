@@ -13989,6 +13989,14 @@ button.cast-cell:enabled {
   }
 }
 
+/* Give School and Ability room for a full word beside a short level or size.
+   At larger text sizes the fields stack, both in the sheet and on the page. */
+:is(.animal-forms, .rule-lists) .field-row > .named-field {
+  flex: 1 1 7.5rem;
+  min-width: min-content;
+  max-width: 100%;
+}
+
 /* The spell fixes the scope above the optional animal form filters (#1231). */
 .form-scope {
   border-block: 1px solid var(--line);

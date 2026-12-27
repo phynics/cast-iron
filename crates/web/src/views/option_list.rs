@@ -23,7 +23,7 @@ use crate::views::filter_menu::{
 };
 use crate::views::icons;
 use crate::views::name_filter::{FILTER_BY_NAME, NameEdit};
-use crate::views::tool::{Sheets, on};
+use crate::views::tool::{Sheets, derive, live, memo, on};
 use crate::views::util::{Shared, reveal_current, sort_key};
 use cast_iron_schema::{EntryId, OptionGroup, OptionGroupIndex, TypedFields};
 use leptos::prelude::*;
@@ -318,11 +318,11 @@ pub fn OptionsSection(
     let route = use_route();
     let library = crate::library::use_library();
     let groups = Shared::new(groups);
-    let choice = Memo::new(move |_| route.with(|route| *route.arch().options));
+    let choice = memo(move || route.with(|route| *route.arch().options));
     // The route's group, or the class's first when it names none that the class has.
     let shown = {
         let groups = groups.clone();
-        Memo::new(move |_| {
+        memo(move || {
             choice.with(|choice| {
                 option_list::shown_group(&groups, |group| &group.slug, choice.group.as_deref())
                     .map_or(0, |group| {
@@ -417,7 +417,7 @@ pub fn OptionsSection(
     };
     let field = edit.field(
         FILTER_BY_NAME.into(),
-        Signal::derive(move || choice.with(|choice| choice.find.clone())),
+        derive(move || choice.with(|choice| choice.find.clone())),
     );
 
     // The same group links open directly on a wide screen and in a picker on a phone.
@@ -458,7 +458,7 @@ pub fn OptionsSection(
     let picker = move || {
         if groups.len() > 1 && !wide.get() {
             let groups = groups.clone();
-            let value = Signal::derive(move || {
+            let value = derive(move || {
                 let group = &groups[shown.get()];
                 format!("{} {}", group.label, fmt::count(group.entries.len()))
             });
@@ -482,7 +482,7 @@ pub fn OptionsSection(
     };
 
     // The rows that the choices keep, as indexes into the loaded rows.
-    let kept = Memo::new(move |_| {
+    let kept = memo(move || {
         rows.with(|rows| match rows {
             Some(Ok(rows)) => choice.with(|choice| option_list::narrow(rows, choice)),
             _ => Vec::new(),
@@ -510,7 +510,7 @@ pub fn OptionsSection(
         dismiss_on_change(menu, spec, pick);
     }
 
-    let book_text = Signal::derive(move || {
+    let book_text = derive(move || {
         rows.with(|rows| {
             let Some(Ok(rows)) = rows else {
                 return None;
@@ -529,7 +529,7 @@ pub fn OptionsSection(
             ))
         })
     });
-    let book_on = Signal::derive(move || choice.with(|choice| choice.source.is_some()));
+    let book_on = derive(move || choice.with(|choice| choice.source.is_some()));
     let book_panel = {
         let with_group = with_group.clone();
         move || {
@@ -554,13 +554,13 @@ pub fn OptionsSection(
     };
 
     // Only a group whose printed options carry a level has a level menu.
-    let has_levels = Memo::new(move |_| {
+    let has_levels = memo(move || {
         rows.with(|rows| match rows {
             Some(Ok(rows)) => option_list::level_counts(rows, &OptionChoice::default()).len() > 1,
             _ => false,
         })
     });
-    let level_text = Signal::derive(move || {
+    let level_text = derive(move || {
         rows.with(|rows| {
             rows.as_ref().and_then(|rows| rows.as_ref().ok()).map(|_| {
                 let label = choice.with(|choice| choice.level.map(|level| level.to_string()));
@@ -572,7 +572,7 @@ pub fn OptionsSection(
             })
         })
     });
-    let level_on = Signal::derive(move || choice.with(|choice| choice.level.is_some()));
+    let level_on = derive(move || choice.with(|choice| choice.level.is_some()));
     let level_panel = {
         let with_group = with_group.clone();
         move || {
@@ -666,7 +666,7 @@ pub fn OptionsSection(
             <h2 id="opt-section" data-class-section=Section::Options.slug() data-printed-level="3" tabindex="-1">
                 "Options"
             </h2>
-            {picker}
+            {live(picker)}
             {sheets.dialog(|| false)}
             <div class="opt-list">
                 {from_level}
@@ -675,7 +675,7 @@ pub fn OptionsSection(
                     {menu_button(BOOK, book_menu, book_text, book_on)}
                     {move || has_levels.get().then(|| menu_button(LEVEL, level_menu, level_text, level_on))}
                 </div>
-                {book_panel}
+                {live(book_panel)}
                 {move || has_levels.get().then(&level_panel)}
                 <p class="list-count" role="status">
                     {count_line}
@@ -685,7 +685,7 @@ pub fn OptionsSection(
                     })}
                 </p>
                 {move || notice().map(|text| view! { <p class="hint">{text}</p> })}
-                <ul class="entry-list opt-rows">{list}</ul>
+                <ul class="entry-list opt-rows">{live(list)}</ul>
             </div>
         </section>
     }
