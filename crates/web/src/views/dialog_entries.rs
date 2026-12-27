@@ -1,4 +1,4 @@
-//! The history entries of a layer that covers the page: the full-screen dialog of a tool.
+//! The history entries of a layer that covers the page: a tool dialog or a phone panel.
 //!
 //! An open layer has one history entry over the page's own, and a step inside it has one more, so
 //! Back closes one level at a time and the reader stays on the page (#971). A layer that closes by
@@ -6,6 +6,7 @@
 
 use crate::{js, route};
 use leptos::prelude::*;
+use wasm_bindgen::JsCast;
 
 /// How long a step back that the layer asked for can take. The browser reports it with `popstate`.
 const STEP_MS: f64 = 1000.0;
@@ -53,8 +54,12 @@ fn step(shown: u32, entry: u32) -> Step {
 impl DialogEntries {
     /// The entries of the dialog of one tool. Create them with the page.
     pub fn of_tool(keep: &'static [&'static str]) -> Self {
+        Self::new(route::DIALOG_FIELD, keep)
+    }
+
+    fn new(field: &'static str, keep: &'static [&'static str]) -> Self {
         Self {
-            field: route::DIALOG_FIELD,
+            field,
             keep,
             levels: StoredValue::new(0),
             stepping: StoredValue::new(None),
@@ -122,7 +127,20 @@ impl DialogEntries {
     /// the one it gets. `forward` can open the layer again on an entry that it left, and returns
     /// false when the reader is to stay where they are.
     pub fn watch(self, back_to: impl Fn(u32) + 'static, forward: impl Fn() -> bool + 'static) {
-        if route::layer_level(self.field) == 0 {
+        self.listen(
+            Box::new(move |level, own| {
+                if !own {
+                    back_to(level);
+                }
+            }),
+            Box::new(forward),
+        );
+    }
+
+    // A tool has already handled its own close. A panel can still have a link to follow
+    // when its requested step back arrives. Both share the guard against a second step.
+    fn listen(self, back_to: Box<dyn Fn(u32, bool)>, forward: Box<dyn Fn() -> bool>) {
+        if self.field == route::DIALOG_FIELD && route::layer_level(self.field) == 0 {
             route::browser_restores_scroll(true);
         }
         // The entry of a dialog that is gone, such as after a reload, goes.
@@ -133,12 +151,15 @@ impl DialogEntries {
             let entry = route::layer_level(self.field);
             if own {
                 self.follow();
+                if entry == 0 && self.levels.get_value() == 0 {
+                    back_to(entry, true);
+                }
             } else {
                 match step(self.levels.get_value(), entry) {
                     Step::None => {}
                     Step::Push => {
                         self.levels.set_value(entry);
-                        back_to(entry);
+                        back_to(entry, false);
                     }
                     Step::Back(_) => {
                         if !forward() {
@@ -153,6 +174,90 @@ impl DialogEntries {
             }
         });
         on_cleanup(move || popstate.remove());
+    }
+}
+
+pub(super) const INSTALL_GUIDE: &str = "install-guide";
+
+/// A panel has one entry on a phone. A link in it leaves from the page underneath, so a
+/// subsequent Back goes straight to the old place. The install dialog restores its own opener.
+pub(super) fn phone_panel(
+    open: RwSignal<bool>,
+    field: &'static str,
+) -> impl Fn(web_sys::MouseEvent) + Copy {
+    let wide = super::util::at_least_64rem();
+    let current = route::use_route();
+    let link = StoredValue::new(None::<String>);
+    // Sections and Install can cover an open cart.
+    let entries = DialogEntries::new(field, &[super::cart::BAR_ID]);
+    let returned = move |_, own: bool| {
+        if !own {
+            open.set(false);
+        }
+        let target = link.try_update_value(Option::take).flatten();
+        if !route::is_current_arrival() {
+            return;
+        }
+        // Removing an archetype replaces the address while the cart is open. Keep those
+        // edits on the page entry before hashchange can bring the old picks back.
+        if field == super::cart::BAR_ID {
+            let address = current.with_untracked(|route| route.href());
+            if address != route::current_hash()
+                && let Ok(history) = window().history()
+            {
+                route::replace_url_keeping_state(&history, &address);
+            }
+        }
+        if let Some(hash) = target {
+            // Setting location.hash inside popstate can synchronously fire another popstate.
+            let target = route::Route::parse(&hash);
+            let from = current.get_untracked();
+            if from != target {
+                route::push(&target);
+            }
+            // Changing only the trait filter normally leaves the reader in place. A cart
+            // link explicitly asks to go to the list, even from another filter on that list.
+            if from.only_cart_differs(&target)
+                && let Some(anchor) = target.anchor()
+            {
+                let anchor = anchor.into_owned();
+                request_animation_frame(move || {
+                    route::scroll_to_anchor_with(&anchor, true);
+                });
+            }
+        } else if !own && field != INSTALL_GUIDE {
+            super::filter_menu::focus_without_scroll(field);
+        }
+    };
+    entries.listen(Box::new(returned), Box::new(|| false));
+    super::util::effect(move || {
+        let shown = open.get();
+        if shown && wide.get() {
+            // A phone bar has become a desktop column. Install has no desktop column.
+            if field != INSTALL_GUIDE {
+                open.set(false);
+            }
+            entries.set(0);
+        } else {
+            entries.set(u32::from(shown));
+        }
+    });
+
+    move |event| {
+        // A row may already have closed the panel before this click bubbles up. Its
+        // history entry still owns the click until the browser reports the step back.
+        if route::layer_level(field) > 0
+            && super::spellcasting::plain_click(&event)
+            && let Some(element) = event
+                .target()
+                .and_then(|e| e.dyn_into::<web_sys::Element>().ok())
+            && let Ok(Some(anchor)) = element.closest("a[href]")
+            && let Some(href) = anchor.get_attribute("href")
+        {
+            event.prevent_default();
+            link.set_value(Some(href));
+            open.set(false);
+        }
     }
 }
 

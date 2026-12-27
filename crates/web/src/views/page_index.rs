@@ -19,6 +19,7 @@ use crate::page_index::{Note, Row, place_name, row_of};
 use crate::route::{self, Route, Stop, use_route};
 use crate::scroll_mark::{Landed, Layout, ScrollMark};
 use crate::views::filter_menu::focus_without_scroll;
+use crate::views::fresh::IntoFresh;
 use crate::views::icons;
 use crate::views::util::Shared;
 use cast_iron_schema::EntryId;
@@ -285,6 +286,7 @@ pub fn PageIndex(
     let list = NodeRef::<leptos::html::Div>::new();
     let nav = NodeRef::<leptos::html::Nav>::new();
     let open = RwSignal::new(false);
+    let follow_link = super::dialog_entries::phone_panel(open, BUTTON_ID);
     // The row that the address names. An address that names a place this page lacks opens at the
     // top, and an `a=` wins over an `s=`.
     let named = {
@@ -345,7 +347,7 @@ pub fn PageIndex(
     };
     let toggle = move |_| {
         if open.get_untracked() {
-            open.set(false);
+            dismiss();
             return;
         }
         open.set(true);
@@ -366,6 +368,7 @@ pub fn PageIndex(
             }
         });
     };
+    // Each index builds its list once. Its mark and links update in place through signals.
     let link = {
         let (rows, mark) = (rows.clone(), mark.clone());
         move |at: usize| {
@@ -439,7 +442,7 @@ pub fn PageIndex(
                     {note}
                 </a>
             }
-            .into_any()
+            .into_fresh()
         }
     };
     let parts: Vec<usize> = (0..rows.len()).filter(|&at| !rows[at].nested).collect();
@@ -449,10 +452,10 @@ pub fn PageIndex(
         .map(|(n, &at)| {
             let end = parts.get(n + 1).copied().unwrap_or(rows.len());
             let features: Vec<AnyView> = (at + 1..end)
-                .map(|at| view! { <li>{link(at)}</li> }.into_any())
+                .map(|at| view! { <li>{link(at)}</li> }.into_fresh())
                 .collect();
             let features = (!features.is_empty()).then(|| view! { <ol>{features}</ol> });
-            view! { <li>{link(at)}{features}</li> }.into_any()
+            view! { <li>{link(at)}{features}</li> }.into_fresh()
         })
         .collect_view();
     let out = out.map(|out| {
@@ -530,6 +533,7 @@ pub fn PageIndex(
                 id=PANEL_ID
                 class="page-index-list"
                 node_ref=list
+                on:click=follow_link
                 on:pointerenter=pointer_on
                 on:pointerleave=pointer_off
             >
@@ -537,4 +541,5 @@ pub fn PageIndex(
             </div>
         </nav>
     }
+    .into_fresh()
 }

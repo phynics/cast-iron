@@ -1,0 +1,158 @@
+import { expect, installedTest as test, loadCorpus, type Locator, type Page } from "./fixtures";
+import { afterRouteFrame, installLibrary, waitControlled } from "./helpers";
+
+// Exercise touch even in the desktop browser projects. The guide test simulates Safari's
+// user agent only. It cannot establish how an iPhone handles a swipe or Home Screen install.
+test.use({ viewport: { width: 390, height: 844 }, hasTouch: true });
+
+const corpus = loadCorpus();
+const rogue = "#/entry/ref/class/rogue?s=archetypes";
+const sections = (page: Page) => page.locator("#page-index-button");
+const index = (page: Page) => page.locator("#page-index-panel");
+const bar = (page: Page) => page.locator("#cart-bar");
+const cart = (page: Page) => page.locator("#cart-panel");
+const picks = (page: Page) => page.locator(".cart-items b");
+const historyState = (page: Page) => page.evaluate(() => history.state);
+const offset = (page: Page) => page.evaluate(() => scrollY);
+
+test.beforeEach(async ({ page, context }) => {
+  await installLibrary(page);
+  await waitControlled(page);
+  await context.setOffline(true);
+});
+
+// The sticky bar is already in view. Playwright's scrollIntoView before tap would move the page.
+async function tap(page: Page, button: Locator) {
+  const box = (await button.boundingBox())!;
+  await page.touchscreen.tap(box.x + box.width / 2, box.y + box.height / 2);
+}
+
+async function dismissals(page: Page, opener: Locator, panel: Locator, pick?: string, close = opener) {
+  await opener.scrollIntoViewIfNeeded();
+  await afterRouteFrame(page);
+  const before = page.url();
+  const state = await historyState(page);
+  const y = await offset(page);
+  for (const how of ["Back", "Escape", "button"]) {
+    await tap(page, opener);
+    await expect(panel, how).toBeVisible();
+    if (how === "Back") await page.goBack();
+    else if (how === "Escape") await page.keyboard.press("Escape");
+    else await tap(page, close);
+    await expect(panel, how).toBeHidden();
+    await expect(opener, how).toBeFocused();
+    await expect.poll(() => historyState(page), { message: how }).toEqual(state);
+    await afterRouteFrame(page);
+    expect(page.url(), how).toBe(before);
+    expect(Math.abs(await offset(page) - y), how).toBeLessThan(2);
+    if (pick) await expect(picks(page), how).toHaveText([pick]);
+  }
+  await page.goBack();
+  await expect(page.locator("#home-title")).toBeVisible();
+}
+
+async function openRogue(page: Page) {
+  expect(corpus.entries.has("ref/class/rogue")).toBe(true);
+  await page.goto(rogue);
+  await expect(page.locator('[data-class-section="archetypes"]')).toBeInViewport();
+  await afterRouteFrame(page);
+}
+
+test("Sections dismisses to its button and leaves one Back to Home", async ({ page }) => {
+  await openRogue(page);
+  expect(await offset(page)).toBeGreaterThan(1000);
+  await dismissals(page, sections(page), index(page));
+});
+
+test("A section jump has one Back, including a second press on the same address", async ({ page }) => {
+  await openRogue(page);
+  await tap(page, sections(page));
+  await expect(index(page)).toBeVisible();
+  await page.goBack();
+  await expect(sections(page)).toBeFocused();
+  await expect(index(page)).toBeHidden();
+  const features = page.locator('[data-class-section="features"]');
+  const jump = async () => {
+    await tap(page, sections(page));
+    await index(page).getByRole("link", { name: "Class features", exact: true }).tap();
+    await expect(features).toBeFocused();
+    await expect(features).toBeInViewport();
+    await expect(index(page)).toBeHidden();
+  };
+  await jump();
+  const state = await historyState(page);
+  await page.evaluate(() => scrollBy(0, 900));
+  await jump();
+  await expect.poll(() => historyState(page)).toEqual(state);
+  await page.goBack();
+  await expect.poll(() => new URL(page.url()).hash).toBe(rogue);
+  await expect(index(page)).toBeHidden();
+  await page.goBack();
+  await expect(page.locator("#home-title")).toBeVisible();
+});
+
+async function add(page: Page, name: string) {
+  const button = page.getByRole("button", { name: `Add ${name}`, exact: true });
+  await button.evaluate((el) => el.scrollIntoView({ block: "center" }));
+  await button.tap();
+  await expect(bar(page)).toContainText(name);
+  await afterRouteFrame(page);
+}
+
+test("Back from the class cart keeps an edit made while it was open", async ({ page }) => {
+  await openRogue(page);
+  await add(page, "Scout");
+  const scout = page.url();
+  await add(page, "Thug");
+  await bar(page).tap();
+  await cart(page).getByRole("button", { name: "Remove Thug" }).tap();
+  await expect(picks(page)).toHaveText(["Scout"]);
+  await page.goBack();
+  await expect(bar(page)).toBeFocused();
+  await expect(cart(page)).toBeHidden();
+  await expect(page).toHaveURL(scout);
+  await dismissals(page, bar(page), cart(page), "Scout");
+});
+
+test("Back from the race cart preserves the trait and the place in the list", async ({ page }) => {
+  expect(corpus.entries.has("ref/race/elf")).toBe(true);
+  await page.goto("#/entry/ref/race/elf?a=rel-traits");
+  await expect(page.locator("#rel-traits")).toBeInViewport();
+  await add(page, "Arcane Focus");
+  const original = page.url();
+  await bar(page).tap();
+  await cart(page).locator(".cart-left a").filter({ hasText: "Keen Senses" }).tap();
+  await expect(page).toHaveURL(/replaces=keen-senses/);
+  await expect(page.locator("#rel-traits")).toBeInViewport();
+  await page.goBack();
+  await expect(page).toHaveURL(original);
+  await expect(cart(page)).toBeHidden();
+  await dismissals(page, bar(page), cart(page), "Arcane Focus");
+});
+
+test("Wide cart and Sections stay visible and add no history", async ({ page }) => {
+  await openRogue(page);
+  await add(page, "Scout");
+  await bar(page).tap();
+  await expect(cart(page)).toBeVisible();
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await expect(bar(page)).toBeHidden();
+  await expect(sections(page)).toBeHidden();
+  await expect(index(page)).toBeVisible();
+  await expect(cart(page)).toBeVisible();
+  await expect(bar(page)).toHaveAttribute("aria-expanded", "false");
+  await page.goBack();
+  await expect(page.locator("#home-title")).toBeVisible();
+});
+
+test.describe("iOS install guide", () => {
+  test.use({ userAgent: "Mozilla/5.0 (iPhone; CPU iPhone OS 17_4 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.4 Mobile/15E148 Safari/604.1" });
+
+  test("Back, Escape and Done return to the Install button in About", async ({ page }) => {
+    await page.goto("#/settings/about");
+    const opener = page.getByRole("button", { name: "Install as an app", exact: true });
+    const dialog = page.getByRole("dialog", { name: "Add Cast Iron to your Home Screen" });
+    await expect(opener).toBeVisible();
+    await dismissals(page, opener, dialog, undefined, dialog.getByRole("button", { name: "Done" }));
+  });
+});
