@@ -753,16 +753,15 @@ impl Library {
         }
     }
 
-    /// The eligibility snapshot for the current active-book selection. Every call at the same
-    /// `selection_revision` shares one eligible id set, so a page that asks per entry kind does
-    /// not rebuild the 31k-id set each time. A new revision, or a new library, rebuilds it.
+    /// A snapshot keeps its book choice even across a later change in another tab.
     pub fn discovery(&self) -> crate::discovery::Discovery {
         let revision = self.0.selection_revision.get_untracked();
-        let eligible = self.0.discovery.ids.get(revision, || {
-            BookMembership::new(&self.0.disabled_books.borrow())
-                .visible_ids(&self.0.catalog.entries)
-        });
-        crate::discovery::Discovery::new(self.clone(), eligible, revision)
+        let disabled = self
+            .0
+            .discovery
+            .disabled
+            .get(revision, || self.0.disabled_books.borrow().clone());
+        crate::discovery::Discovery::new(self.clone(), disabled, revision)
     }
 
     /// One value of selection `revision`, built at most once per revision. A snapshot from an
@@ -1453,7 +1452,7 @@ fn catalog_has(catalog: &Catalog, id: &EntryId) -> bool {
         .is_ok()
 }
 
-fn resolve_in(catalog: &Catalog, aliases: &AliasIndex, id: &EntryId) -> Resolution {
+pub(crate) fn resolve_in(catalog: &Catalog, aliases: &AliasIndex, id: &EntryId) -> Resolution {
     if catalog_has(catalog, id) {
         return Resolution::Canonical(id.clone());
     }
@@ -1544,7 +1543,10 @@ fn commit_plan(
 }
 
 /// The manifest row of a library file, by the name the reader uses (its logical path).
-fn manifest_row<'a>(manifest: &'a ContentManifest, relative: &str) -> Option<&'a ManifestFile> {
+pub(crate) fn manifest_row<'a>(
+    manifest: &'a ContentManifest,
+    relative: &str,
+) -> Option<&'a ManifestFile> {
     let logical = format!("{}/{relative}", manifest.content_version);
     manifest
         .files

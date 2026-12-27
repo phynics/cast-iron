@@ -2400,10 +2400,88 @@ mark {
   white-space: nowrap;
 }
 
-/* Center the 44px star on the title's first line. */
-.entry-title-row .star-btn {
-  margin-inline-start: auto;
+/* Center both actions on the first line. The star keeps the right edge of the text. */
+.entry-title-row :is(.share-entry, .star-btn) {
   margin-top: calc((var(--step-3) * var(--leading-tight) - var(--touch)) / 2);
+}
+
+.entry-title-row .share-entry {
+  margin-inline-start: auto;
+  width: var(--touch);
+  padding: 0;
+  border-color: transparent;
+  background: transparent;
+}
+
+.entry-title-row .share-entry[aria-expanded="true"] {
+  background: var(--surface-2);
+}
+
+.entry-sharing {
+  /* Tab reaches the open panel directly from Share. Draw it below both actions. */
+  order: 1;
+  flex: 1 0 100%;
+  min-width: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-3);
+  margin-block: var(--space-2) var(--space-3);
+  padding-block: var(--space-3);
+  border-block: var(--border);
+}
+
+.entry-sharing label,
+.open-entry-link label {
+  display: grid;
+  gap: var(--space-1);
+  min-width: 0;
+  font-weight: 600;
+}
+
+.entry-sharing select {
+  min-height: var(--touch);
+  border: var(--border);
+  border-radius: var(--radius);
+  padding-inline: var(--space-2);
+  background: var(--surface);
+  color: var(--ink);
+  font: inherit;
+  font-weight: 400;
+}
+
+.entry-sharing :is(select, input),
+.open-entry-link input {
+  width: 100%;
+  min-width: 0;
+}
+
+.entry-sharing .actions,
+.open-entry-link form {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  align-items: center;
+}
+
+.open-entry-link form {
+  align-items: end;
+}
+
+.open-entry-link label {
+  flex: 1 1 15rem;
+}
+
+.visitor .app-header {
+  justify-content: space-between;
+}
+
+/* A visitor has the printed rule only, without the full reader's navigation column. */
+.visitor > main:has(> .entry) {
+  max-width: var(--measure);
+}
+
+.visitor .entry:has(> .rich) {
+  display: block;
 }
 
 /* Metadata: one text line. Kind and book stay links; more books open on demand. A line that wraps
@@ -4721,6 +4799,9 @@ mark {
   .app-header,
   .app-footer,
   .bookmark-control,
+  .share-entry,
+  .entry-sharing,
+  .open-entry-link,
   .entry-title-row .bookmark-control,
   .entry-use,
   .link-preview,
@@ -5442,7 +5523,7 @@ main,
   font-size: var(--step-1);
 }
 
-.rel-addon h3 a {
+:is(.rel-addon, .rel-mythic) h3 a {
   display: inline-flex;
   align-items: center;
   min-height: var(--touch);
@@ -5596,9 +5677,8 @@ main,
   min-height: var(--touch);
 }
 
-/* A Stamina add-on folds under its base as one row: no box, tint or left rule, and the
-   summary is a full touch target. */
-.rel-disclosure.rel-stamina > summary {
+/* Feat add-ons and the longer prerequisite tree use the same disclosure row. */
+.rel-disclosure:is(.rel-stamina, .rel-mythic, .feat-ancestors) > summary {
   min-height: var(--touch);
   font-weight: 600;
   overflow-wrap: anywhere;
@@ -5694,18 +5774,54 @@ main,
   background: var(--bg);
 }
 
-.rel-cols {
-  column-gap: var(--space-5);
+/* The printed feat fields stay in the text column, including at large type. */
+.rich .feat-flavour {
+  color: var(--ink-muted);
 }
 
-@media (min-width: 40rem) {
-  .rel-cols {
-    columns: 2;
-  }
+.rich .feat-prereq {
+  padding-block: var(--space-2);
+  border-block: var(--border);
+  font-weight: 600;
+}
 
-  .rel-cols li {
-    break-inside: avoid;
-  }
+.feat-prereq > strong:first-child {
+  display: inline-block;
+  max-width: 100%;
+  margin-right: var(--space-2);
+  color: var(--ink-muted);
+}
+
+.rich .feat-benefit,
+.feat-next-head h2 {
+  margin: 0;
+  font-size: var(--step-1);
+}
+
+.rich .feat-rules {
+  margin-top: var(--space-1);
+}
+
+.feat-next-head,
+.feat-next li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  column-gap: var(--space-3);
+}
+
+.feat-next-head .page-link,
+.feat-next-head .page-link span {
+  min-width: 0;
+  overflow-wrap: break-word;
+}
+
+.rel-list.feat-next a {
+  flex: 1 1 auto;
+  min-height: var(--touch);
+  max-width: 100%;
+  overflow-wrap: break-word;
 }
 
 @media (pointer: fine) {
