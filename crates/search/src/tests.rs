@@ -389,7 +389,10 @@ fn title_matches_accept_either_reading_of_an_abbreviation() {
     assert!(!covers("dr", "Damage"));
     assert!(!covers("cold dr", "Dragon Breath"));
     assert!(!covers("cold sr", "Spell Resistance"));
-    assert!(!covers("\"dr\"", "Damage Reduction"));
+    // Only two or more quoted words form a phrase.
+    assert!(covers("\"dr\"", "Damage Reduction"));
+    assert!(!covers("\"cold dr\"", "Cold Damage Reduction"));
+    assert!(covers("\"cold dr\"", "Cold DR"));
     // The lookup for Grapple Conditions may add highlights, never requirements.
     assert!(covers("grappled", "Grappled"));
     assert!(!covers("grappled", "Conditions"));
