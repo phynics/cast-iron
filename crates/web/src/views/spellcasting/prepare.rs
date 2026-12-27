@@ -6,6 +6,10 @@ use super::*;
 use crate::spellcasting::SlotNotes;
 
 impl Page {
+    pub(super) fn row_keys(self, class_id: u32, number: u8) -> Signal<Vec<u32>> {
+        self.of(move |sheet| sheet.rows_of(class_id, number).map(|row| row.key).collect())
+    }
+
     /// Goes back to a slot in the list of spells that is open, after its spell was taken back.
     pub(super) fn pick_slot(self, slot: Target) {
         if self.picking.get_untracked() {
@@ -30,14 +34,7 @@ fn level_sheet(page: Page, class_id: u32, number: u8) -> AnyView {
     page.sheets
         .needs(page.of(move |sheet| sheet.class(class_id).is_some()));
     let own_slots = page.of(move |sheet| sheet.class_is_individual(class_id, number));
-    let keys = page.of(move |sheet| {
-        let rows = sheet
-            .level(number)
-            .into_iter()
-            .flat_map(|level| &level.rows);
-        let own = rows.filter(|row| row.class_id == class_id);
-        own.map(|row| row.key).collect::<Vec<_>>()
-    });
+    let keys = page.row_keys(class_id, number);
     let label = page.class_label(class_id);
     let title = derive(move || dots([level_name(number), label.get()]));
     let result = page.of(move |sheet| match sheet.slots(class_id, number) {
@@ -61,14 +58,6 @@ fn level_sheet(page: Page, class_id: u32, number: u8) -> AnyView {
             kind: SlotKind::Standard,
         });
     };
-    let add_spells = move |opener| {
-        picker::open(page, Purpose::Known { class_id, number }, opener);
-    };
-    let spells = if number == 0 {
-        "Choose cantrips"
-    } else {
-        "Choose spells"
-    };
     let how_many = when(
         derive(move || !own_slots.get() && number > 0),
         vec![
@@ -85,11 +74,31 @@ fn level_sheet(page: Page, class_id: u32, number: u8) -> AnyView {
         when(own_slots, vec![Row::act("Add a slot", on(add_slot)).view()]),
         when(
             derive(move || !own_slots.get()),
-            vec![Row::open(spells, on(add_spells)).calls(true).view()],
+            vec![choose(page, class_id, number)],
         ),
         how_many,
     ])];
-    (page.sheets).frame(words(title), words(result), body, page.sheets.done())
+    let summary = page.of(move |sheet| {
+        let known = page.known(sheet, class_id, number);
+        if known.is_empty() {
+            result.get()
+        } else {
+            known
+        }
+    });
+    (page.sheets).frame(words(title), words(summary), body, page.sheets.done())
+}
+
+pub(super) fn choose(page: Page, class_id: u32, number: u8) -> AnyView {
+    let add_spells = move |opener| {
+        picker::open(page, Purpose::Known { class_id, number }, opener);
+    };
+    let spells = if number == 0 {
+        "Choose cantrips"
+    } else {
+        "Choose spells"
+    };
+    Row::open(spells, on(add_spells)).calls(true).view()
 }
 
 /// A slot, which opens the list of spells, and its form behind `Edit`. A known spell opens the form
@@ -104,6 +113,7 @@ fn slot_row(page: Page, target: Target) -> AnyView {
         row.map(|row| {
             // Of a domain slot it goes without saying, so the other case is said.
             let kept = match (row.notes.kind, row.notes.nonconvertible) {
+                (SlotKind::Bonus, _) if !own_slot.get() => "Extra spell",
                 (SlotKind::Domain, false) => "Can be given up",
                 (SlotKind::Domain, true) | (_, false) => "",
                 _ => "Cannot be given up",
@@ -232,10 +242,9 @@ fn slot_form(page: Page) -> AnyView {
         key,
         ..
     } = target;
-    let own_slot = untrack(|| {
-        page.of(move |s| s.class_is_individual(class_id, number))
-            .get()
-    });
+    let style =
+        untrack(|| session.with(|sheet| sheet.class(class_id).map(|class| class.style))).flatten();
+    let own_slot = number > 0 && style == Some(Style::Individual);
     let spell = page.title_of(target);
     let title = if own_slot { words(title) } else { words(spell) };
     let note = entry(
@@ -259,6 +268,22 @@ fn slot_form(page: Page) -> AnyView {
         });
         let kinds = derive(move || kinds.clone().enumerate().collect());
         fields.push(choice("Kind", kinds, kind, set));
+    } else if style == Some(Style::Known) {
+        fields.push(
+            Row::switch(
+                "Extra spell",
+                read(form, |form| form.notes.kind == SlotKind::Bonus),
+                write(form, |form, extra| {
+                    form.notes.kind = if extra {
+                        SlotKind::Bonus
+                    } else {
+                        SlotKind::Standard
+                    }
+                }),
+            )
+            .note("Outside the class limit, like a bloodline spell")
+            .view(),
+        );
     }
     fields.push(note.view());
     if own_slot {
@@ -282,10 +307,11 @@ fn slot_form(page: Page) -> AnyView {
             )],
         ));
     }
-    let state = page.of(move |sheet| {
-        let row = sheet.row(number, key);
-        row.map(|row| (row.spent, row.spell.is_some()))
-            .unwrap_or_default()
+    let spent = page.of(move |sheet| sheet.row(number, key).is_some_and(|row| row.spent));
+    let filled = page.of(move |sheet| {
+        sheet
+            .row(number, key)
+            .is_some_and(|row| row.spell.is_some())
     });
     let finish = move || page.sheets.close(Close::Done);
     let leave = move |_| {
@@ -295,7 +321,7 @@ fn slot_form(page: Page) -> AnyView {
         }
     };
     let remove = move |_| {
-        let message = if state.get_untracked().1 {
+        let message = if filled.get_untracked() {
             format!("Removed {}", spell.get_untracked())
         } else {
             "Removed the slot".into()
@@ -306,11 +332,11 @@ fn slot_form(page: Page) -> AnyView {
     };
     let actions = vec![
         when(
-            derive(move || own_slot && state.get() == (false, true)),
+            derive(move || own_slot && !spent.get() && filled.get()),
             vec![Row::act("Leave open", on(leave)).view()],
         ),
         when(
-            derive(move || !state.get().0),
+            derive(move || !spent.get()),
             vec![
                 Row::act(
                     if own_slot {
@@ -324,7 +350,7 @@ fn slot_form(page: Page) -> AnyView {
             ],
         ),
         when(
-            derive(move || state.get().0),
+            spent,
             vec![unusable("Remove slot", "Restore the slot first")],
         ),
     ];
@@ -348,26 +374,30 @@ fn slot_form(page: Page) -> AnyView {
 
 /// One class of the worksheet.
 pub(super) fn class_choice(page: Page, value: Signal<u32>, set: Callback<u32>) -> AnyView {
-    let ids = page.of(|sheet| {
-        let classes = sheet.classes.iter();
-        classes
-            .map(|class| (class.id, class.name.clone()))
+    let names = page.of(|sheet| {
+        sheet
+            .classes
+            .iter()
+            .map(|class| class.name.clone())
             .collect::<Vec<_>>()
     });
-    let names = derive(move || {
-        let names = ids.get().into_iter().map(|class| class.1);
-        names.enumerate().collect::<Vec<_>>()
-    });
+    let labels = derive(move || names.get().into_iter().enumerate().collect());
     let at = derive(move || {
-        let at = ids.with(|ids| ids.iter().position(|class| class.0 == value.get()));
-        at.unwrap_or(usize::MAX)
+        let id = value.get();
+        let at = page
+            .session
+            .with(|sheet| sheet.classes.iter().position(|class| class.id == id));
+        at.flatten().unwrap_or(usize::MAX)
     });
     let choose = move |index: usize| {
-        if let Some(id) = ids.with_untracked(|ids| ids.get(index).map(|class| class.0)) {
+        let id = page
+            .session
+            .with(|sheet| sheet.classes.get(index).map(|class| class.id));
+        if let Some(id) = id.flatten() {
             set.run(id);
         }
     };
-    choice("Class", names, at, on(choose))
+    choice("Class", labels, at, on(choose))
 }
 
 #[cfg(test)]

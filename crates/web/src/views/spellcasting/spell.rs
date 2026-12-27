@@ -111,7 +111,13 @@ impl Page {
                 if let Some(item) = replacement(sheet, target).filter(|_| target.replaces) {
                     parts.push(item.source);
                 } else if let Some(row) = sheet.row(target.number, target.key) {
-                    let badge = row.badge().unwrap_or_default();
+                    let badge = if row.notes.kind == SlotKind::Bonus
+                        && !sheet.class_is_individual(target.class_id, target.number)
+                    {
+                        "Extra spell"
+                    } else {
+                        row.badge().unwrap_or_default()
+                    };
                     parts.insert(0, badge.into());
                     parts.push(row.notes.label.clone());
                     if row.spent && row.spell.is_none() {
@@ -230,20 +236,28 @@ impl Page {
 
 /// The slots that a spell can take, one row for each.
 pub(super) fn to_give(page: Page, target: Target, done: Callback<()>) -> AnyView {
-    let slots = page.of(move |sheet| {
-        let item = replacement(sheet, target);
-        let slots = item.map(|item| sheet.slots_to_give(target.class_id, item.minimum, item.open));
-        let slots = slots.unwrap_or_default().into_iter();
-        slots
-            .map(|(number, row)| (number, row.key))
+    let keys = page.of(move |sheet| {
+        let Some(item) = replacement(sheet, target) else {
+            return Vec::new();
+        };
+        sheet
+            .slots_to_give(target.class_id, item.minimum, item.open)
+            .into_iter()
+            .map(|(_, row)| row.key)
             .collect::<Vec<_>>()
     });
-    let keys = derive(move || slots.with(|slots| slots.iter().map(|slot| slot.1).collect()));
     let row = move |key: u32| {
-        let number = slots.with_untracked(|slots| {
-            let slot = slots.iter().find(|slot| slot.1 == key);
-            slot.map_or(0, |slot| slot.0)
-        });
+        // Keys are unique across levels. Only look up the level when building the row.
+        let number = untrack(|| {
+            page.session.with(|sheet| {
+                sheet
+                    .levels
+                    .iter()
+                    .find(|level| level.rows.iter().any(|row| row.key == key))
+                    .map_or(0, |level| level.number)
+            })
+        })
+        .unwrap_or_default();
         let slot = Target {
             number,
             key,
@@ -348,43 +362,48 @@ fn parts(page: Page, target: Target, slot: RwSignal<u8>) -> Vec<AnyView> {
 /// The level of the slot, for a metamagic feat or an empty level. Only a class that shares its slots
 /// has the choice.
 fn slot_choice(page: Page, target: Target, slot: RwSignal<u8>) -> AnyView {
-    let levels = page.of(move |sheet| {
-        let mut levels = Vec::new();
-        if !target.replaces && target.number > 0 {
-            for number in sheet.levels_to_cast(target.class_id, target.number) {
-                let left = sheet.slots(target.class_id, number);
-                levels.push((number, left.unwrap_or_default().left));
-            }
+    // Keep the menu in place when only the number of slots left changes. The keys and the
+    // labels use the same signals as the other level and class pickers.
+    let numbers = page.of(move |sheet| {
+        if target.replaces || target.number == 0 {
+            return Vec::new();
         }
-        levels
+        sheet
+            .levels_to_cast(target.class_id, target.number)
+            .map(u32::from)
+            .collect::<Vec<_>>()
     });
-    // The level that the reader chose stays while it has a slot.
     let chosen = derive(move || {
-        let slot = slot.get();
-        levels.with(|levels| {
-            let at = levels.iter().position(|level| level.0 == slot);
-            at.unwrap_or_default()
+        let slot = u32::from(slot.get());
+        numbers.with(|numbers| {
+            numbers
+                .iter()
+                .position(|&number| number == slot)
+                .unwrap_or_default()
         })
     });
     let set = on(move |index: usize| {
-        if let Some(level) = levels.with_untracked(|levels| levels.get(index).copied()) {
-            slot.set(level.0);
+        if let Some(number) = numbers.with_untracked(|numbers| numbers.get(index).copied()) {
+            slot.set(number as u8);
         }
     });
-    let numbers =
-        memo(move || levels.with(|levels| levels.iter().map(|l| l.0).collect::<Vec<_>>()));
-    let label = move |index: usize| {
-        levels.with(|levels| {
-            let level = levels.get(index).copied().unwrap_or_default();
-            format!("{} · {}", ordinal(level.0), level.1)
-        })
-    };
     live(move || {
-        let count = numbers.with(Vec::len);
-        if count < 2 {
+        if numbers.with(Vec::len) < 2 {
             return ().into_any();
         }
-        let choices = derive(move || (0..count).map(|index| (index, label(index))).collect());
+        let choices = derive(move || {
+            let mut choices = Vec::new();
+            page.session.with(|sheet| {
+                for number in sheet.levels_to_cast(target.class_id, target.number) {
+                    let left = sheet
+                        .slots(target.class_id, number)
+                        .unwrap_or_default()
+                        .left;
+                    choices.push((choices.len(), format!("{} · {left}", ordinal(number))));
+                }
+            });
+            choices
+        });
         rows(vec![choice("Slot", choices, chosen, set)])
     })
 }

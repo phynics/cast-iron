@@ -11302,6 +11302,15 @@ button.cast-cell:enabled {
   grid-column: 1 / -1;
 }
 
+.cast-group > .tool-note {
+  grid-column: 1 / -1;
+  margin: 0 0.125rem var(--space-1);
+}
+
+.cast-group > .tool-note:empty {
+  display: none;
+}
+
 .cast-group-head {
   display: flex;
   flex-wrap: wrap;
