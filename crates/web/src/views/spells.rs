@@ -259,20 +259,17 @@ pub(super) fn versions(library: &Library, id: &EntryId) -> Option<AnyView> {
     )
 }
 
-/// One row. The link wraps the name only, so its accessible name stays the title; a stretched
-/// overlay makes the whole row the tap target. The markup has the reading order: name, save, school,
-/// book, summary. The stylesheet gives each layout its order and draws the dots.
-///
-/// A phone draws two texts a second time, hidden from a screen reader: the short school, and the save,
-/// which floats at the end of the summary and so has to stand inside it.
+/// Only the title names the stretched link. The series link sits above it. The
+/// school stays whole for a screen reader, even when a phone draws the short form.
 fn spell_row(library: &Library, spell: ListedSpell<'_>) -> impl IntoView + use<> {
     let source = library
         .entry_row_book(spell.id)
         .and_then(|id| library.source(id).cloned());
     let row = RowText::new(spell.detail, source.as_ref().map(|s| s.title.as_str()));
-    let save_end = (!row.save.is_empty()).then(
-        || view! { <span class="spell-save-end" aria-hidden="true">{row.save.clone()}</span> },
-    );
+    let gist = (!row.gist.is_empty()).then(|| {
+        let (main, rest) = spell_row::main_sentence(&row.gist);
+        view! { <span class="spell-gist">{main.to_string()}{part("spell-rest", rest.to_string())}</span> }
+    });
     view! {
         <li class="spell-row">
             <div class="spell-row-head">
@@ -292,13 +289,8 @@ fn spell_row(library: &Library, spell: ListedSpell<'_>) -> impl IntoView + use<>
                 </span>
             </div>
             <p class="spell-row-meta">
-                <span class="spell-flow">
-                    <span class="spell-lead">
-                        {save_end}
-                        {part("spell-cast", row.cast)}
-                        {part("spell-gist", row.gist)}
-                    </span>
-                </span>
+                {part("spell-cast", row.cast)}
+                {gist}
             </p>
         </li>
     }
@@ -322,9 +314,7 @@ fn mythic_row(library: &Library, id: &EntryId, line: &str) -> Option<impl IntoVi
             </div>
             {(!line.is_empty()).then(|| view! {
                 <p class="spell-row-meta">
-                    <span class="spell-flow">
-                        <span class="spell-lead">{part("spell-gist", line.to_string())}</span>
-                    </span>
+                    {part("spell-gist", line.to_string())}
                 </p>
             })}
         </li>

@@ -274,6 +274,52 @@ test("numbered spell series use the linked versions and keep separate spells and
   await expect(versions).toBeVisible();
 });
 
+test("Expanded spell facts follow the effect on phones and use desktop columns (#1270)", async ({ page }) => {
+  await page.goto("#/spells/Ranger/1");
+  await allSpellRows(page);
+  const examples = [
+    ["Detect the Faithful", "Find others of the same faith", "No save"],
+    ["Dream Feast", "Target's next sleep feeds them like a good meal", "Will save (harmless)"],
+    ["Entangle", "Plants entangle everyone in 40-ft. radius", "Reflex save, partial"],
+  ];
+  const row = (name: string) => page.locator(".spell-row").filter({ has: page.getByRole("link", { name, exact: true }) });
+  for (const width of [320, 390]) {
+    await page.setViewportSize({ width, height: 844 });
+    for (const size of ["", "200%"]) {
+      await page.evaluate((value) => { document.documentElement.style.fontSize = value; }, size);
+      const series = row("Summon Nature's Ally I");
+      const link = series.locator(".spell-versions");
+      await expect(link).toHaveAccessibleName("All 9 versions of Summon Nature's Ally");
+      expect(await series.locator(".spell-name").evaluate((a) => a.scrollWidth - a.clientWidth)).toBeLessThanOrEqual(1);
+      expect((await link.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+      if (width === 320 && !size) expect(await link.innerText()).toBe("Versions");
+      await expect(series.locator(".spell-cast")).toHaveCSS("font-weight", "600");
+      for (const [name, effect, save] of examples) {
+        const spell = row(name);
+        expect(await spell.locator(".spell-gist").innerText()).toBe(effect);
+        await expect(spell.locator(".spell-save")).toHaveText(save);
+        const [title, gist, fact] = await Promise.all([".spell-name", ".spell-gist", ".spell-save"]
+          .map(async (selector) => (await spell.locator(selector).boundingBox())!));
+        expect(Math.abs(gist.x - title.x)).toBeLessThan(1);
+        expect(Math.abs(fact.x - title.x)).toBeLessThan(1);
+        expect(gist.y).toBeGreaterThan(title.y);
+        expect(fact.y).toBeGreaterThan(gist.y);
+        if (!size) expect((await spell.boundingBox())!.height).toBeLessThan(90);
+      }
+      expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
+    }
+  }
+  await page.evaluate(() => { document.documentElement.style.fontSize = ""; });
+  await page.setViewportSize({ width: 1280, height: 900 });
+  const dream = row("Dream Feast");
+  expect(await dream.locator(".spell-gist").innerText()).toContain("It takes at least 1 hour");
+  expect((await dream.locator(".spell-save").boundingBox())!.x)
+    .toBeGreaterThan((await dream.locator(".spell-name").boundingBox())!.x);
+  await page.getByRole("button", { name: "Compact rows" }).click();
+  await expect(dream.locator(".spell-save")).toBeHidden();
+  await expect(dream.locator(".spell-school")).toBeVisible();
+});
+
 test("feat pages preserve printed prerequisites and label alternatives honestly", async ({ page }) => {
   const dependedOn = new Set(entries.flatMap((e) => related(e, "prerequisite").map((r: any) => r.target)));
   const feat = entries.find((e) => e.kind === "feat" && e.fields.prerequisites &&

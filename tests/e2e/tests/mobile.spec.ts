@@ -482,7 +482,7 @@ installedTest("Spell lists at 390 px: Wizard is one tap from the hub, and rows s
   await expect(cone.locator(".spell-cast")).toHaveCount(0);
   await expect(cone.locator(".spell-row-meta")).toContainText("1d6/level cold damage");
   // A screen reader hears the whole school name and the parts in the order of a wide row, whatever a
-  // phone draws: here the short school beside the name, and the save at the end of the summary.
+  // phone draws. The short school and save now stand below the summary.
   const heard = await cone.evaluate((row) => {
     const copy = row.cloneNode(true) as Element;
     copy.querySelectorAll("[aria-hidden=true]").forEach((el) => el.remove());
@@ -490,15 +490,15 @@ installedTest("Spell lists at 390 px: Wizard is one tap from the hub, and rows s
   });
   expect(heard).toMatch(/^Cone of Cold Reflex save, half Evocation Core Rulebook 1d6\/level cold damage$/);
   await expect(cone.locator(".spell-school-short")).toHaveText("Evoc.");
-  const drawnSave = cone.locator(".spell-save-end");
+  const drawnSave = cone.locator(".spell-save");
   await expect(drawnSave).toHaveText("Reflex save, half");
-  const [meta, save] = [(await cone.locator(".spell-row-meta").boundingBox())!, (await drawnSave.boundingBox())!];
-  expect(Math.abs(save.x + save.width - meta.x - meta.width)).toBeLessThan(1);
-  expect(Math.abs(save.y + save.height - meta.y - meta.height)).toBeLessThan(2);
-  // At most three lines: the name line and two for the summary.
-  const metas = await page.locator(".spell-row-meta").evaluateAll((nodes) =>
+  const meta = (await cone.locator(".spell-gist").boundingBox())!;
+  const save = (await drawnSave.boundingBox())!;
+  expect(Math.abs(save.x - meta.x)).toBeLessThan(1);
+  expect(Math.abs(save.y - meta.y - meta.height)).toBeLessThan(2);
+  const lines = await rows.locator(".spell-gist").evaluateAll((nodes) =>
     nodes.map((n) => n.getBoundingClientRect().height / parseFloat(getComputedStyle(n).lineHeight)));
-  expect(Math.max(...metas)).toBeLessThan(2.1);
+  expect(Math.max(...lines)).toBeLessThan(1.1);
   // The name never wraps and a row is at least 44 px tall.
   const heights = await rows.evaluateAll((nodes) => nodes.map((n) => n.getBoundingClientRect().height));
   expect(Math.min(...heights)).toBeGreaterThanOrEqual(44);
@@ -546,9 +546,9 @@ installedTest("Spell list density at 390 px: Compact is two lines, toggles witho
   await expect(list).toHaveAttribute("data-density", "wide");
   const row = page.locator(".spell-row:has(.spell-gist)").first();
   const meta = row.locator(".spell-row-meta");
-  await expect(meta).toBeVisible();
-  const lineHeight = await meta.evaluate((el) => parseFloat(getComputedStyle(el).lineHeight));
-  expect((await meta.boundingBox())!.height).toBeGreaterThan(lineHeight * 1.5);
+  const lineHeight = await row.locator(".spell-gist").evaluate((el) => parseFloat(getComputedStyle(el).lineHeight));
+  await expect(row.locator(".spell-save")).toBeVisible();
+  expect((await row.boundingBox())!.height).toBeGreaterThan(lineHeight * 3);
 
   // The choice stands in the sheet of the filters, as two 44 px chips.
   await expect(page.locator(".density-toggle .chip")).toHaveCount(0);
