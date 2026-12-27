@@ -1767,6 +1767,10 @@ pub fn RichBody(
         .with_inserts(&body, inserts)
         .with_slot(archetype_list);
     renderer.class_page = class_page;
+    let creature = entry.as_ref().is_some_and(|id| {
+        use_context::<Library>().and_then(|lib| lib.stub(id).map(|stub| stub.kind))
+            == Some(EntryKind::Creature)
+    });
     let content = match entry {
         Some(entry) => renderer.entry_body(&body, entry, book, &plan),
         None => renderer.blocks(&body),
@@ -1779,7 +1783,7 @@ pub fn RichBody(
             }
         });
     }
-    super::link_preview::prose(content, companion_sheet)
+    super::link_preview::prose(content, companion_sheet, creature)
 }
 
 #[cfg(test)]

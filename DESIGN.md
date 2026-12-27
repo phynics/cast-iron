@@ -728,6 +728,8 @@ Printed statistics read as in the books: run-in lines between two accent rules, 
 - **Behaviour.** A second press, a press elsewhere or Escape closes it. The focus stays on the label, and Tab goes into the note. It opens under the line, or above it when there is more room, and moves with the page. Nothing on the page moves.
 - **Press area.** It reaches past the word; in the strip it is the whole cell, under any link in it.
 
+**Individual links in creature statistics.** Hover or keyboard focus shows a ready text in the inline rule preview. A first touch shows that one term below its line, or above when space requires it. Tint the word and show an `Open` link naming the destination. The reader can pause before tapping the word again or using `Open`. Another link replaces the note. A dotted label opens its own note. A press elsewhere, Escape, page scroll or navigation closes the preview. A link without ready text opens immediately ([decision](docs/decisions/2026-12-27-touch-a-creature-rule.md)).
+
 #### Class summary card
 
 A class page opens with `section.class-card.stat-block`, directly under the metadata line: a stat block

@@ -1153,16 +1153,12 @@ impl Library {
     /// graph and the two merged revisions' printed links; every later call reuses the same value.
     pub async fn revisions(&self) -> Result<Option<Rc<EffectiveRevisions>>, LibraryError> {
         let revision = self.0.selection_revision.get_untracked();
-        let known = || match self.0.revisions.borrow().as_ref() {
-            Some((of, state)) if *of == revision => Some(state.clone()),
-            _ => None,
-        };
-        if let Some(state) = known() {
+        if let Some(state) = self.ready_revisions(revision) {
             return Ok(state);
         }
         let _turn = self.0.revisions_turn.lock().await;
         // Whoever had the turn before may have worked it out.
-        if let Some(state) = known() {
+        if let Some(state) = self.ready_revisions(revision) {
             return Ok(state);
         }
         let keep = |state: Option<Rc<EffectiveRevisions>>| {
@@ -1277,7 +1273,22 @@ impl Library {
         .await
     }
 
-    /// The short texts of the terms in stat blocks, read when the first note opens. `Ok(None)` for
+    /// An individual preview must never hold up navigation for a read.
+    pub fn ready_stat_texts(&self) -> Option<Rc<StatTexts>> {
+        self.0.stat_texts.borrow().clone().flatten()
+    }
+
+    /// Outer None means the graph is still loading. Inner None means this library has none.
+    pub fn ready_revisions(&self, revision: u64) -> Option<Option<Rc<EffectiveRevisions>>> {
+        self.0
+            .revisions
+            .borrow()
+            .as_ref()
+            .filter(|(of, _)| *of == revision)
+            .map(|(_, state)| state.clone())
+    }
+
+    /// The short texts of the terms in stat blocks, preloaded with a creature. `Ok(None)` for
     /// a library built before the file (#1155).
     pub async fn stat_texts(&self) -> Result<Option<Rc<StatTexts>>, LibraryError> {
         self.lazy(&self.0.stat_texts, STAT_TERMS_FILE, |texts: StatTexts| {

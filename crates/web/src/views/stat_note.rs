@@ -173,6 +173,22 @@ fn entry_row(
     })
 }
 
+/// The same citation, book selection and revision as the dotted label. A title alone
+/// is not a preview. Monster rules need no revision graph.
+pub(super) fn ready(library: &Library, id: &EntryId) -> Option<(String, String, String)> {
+    if !library.is_entry_active(id) {
+        return None;
+    }
+    let texts = library.ready_stat_texts()?;
+    let revisions = if library.stub(id)?.kind == cast_iron_schema::EntryKind::Feat {
+        library.ready_revisions(library.selection_revision().get_untracked())?
+    } else {
+        None
+    };
+    let row = entry_row(library, &texts, revisions.as_deref(), id)?;
+    (!row.text.is_empty()).then_some((row.name, row.place, row.text))
+}
+
 async fn rows(library: &Library, terms: &[Term], page: &Route) -> Vec<Row> {
     let mut texts = None;
     let mut revisions = None;
@@ -311,7 +327,14 @@ fn is_open(note: &HtmlElement) -> bool {
 /// Places the note under its line, or above it when there is more room, in the coordinates of the
 /// page: it scrolls with the line.
 fn place(note: &HtmlElement) {
-    let (Some(label), Some(window)) = (note.previous_element_sibling(), web_sys::window()) else {
+    if let Some(label) = note.previous_element_sibling() {
+        place_at(note, &label, false);
+    }
+}
+
+/// A label popover scrolls with the page. A touch preview is fixed until the next scroll.
+pub(super) fn place_at(note: &HtmlElement, label: &web_sys::Element, fixed: bool) {
+    let Some(window) = web_sys::window() else {
         return;
     };
     let Some(root) = document().document_element() else {
@@ -339,7 +362,13 @@ fn place(note: &HtmlElement) {
     let is_below = below >= height || below >= above;
     let height = height.min(if is_below { below } else { above }).max(96.0);
     set("max-height", height);
-    let scrolled = |offset: Result<f64, _>| offset.unwrap_or_default();
+    let scrolled = |offset: Result<f64, _>| {
+        if fixed {
+            0.0
+        } else {
+            offset.unwrap_or_default()
+        }
+    };
     let y = match is_below {
         true => line.bottom() + GAP,
         false => line.top() - GAP - height,

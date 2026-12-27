@@ -2,7 +2,7 @@
 title: "The label of a stat line opens a note with its terms"
 date: 2026-12-25
 status: partly-superseded
-superseded_by: ["2026-12-26-shared-ability-stat-terms", "2026-12-27-creature-attack-links"]
+superseded_by: ["2026-12-26-shared-ability-stat-terms", "2026-12-27-creature-attack-links", "2026-12-27-touch-a-creature-rule"]
 issues: [1155]
 prs: []
 area: ui

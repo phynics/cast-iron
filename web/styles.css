@@ -2663,6 +2663,36 @@ mark {
   font-size: var(--step--1);
 }
 
+/* Touch uses the line note's placement. Keep the explicit destination within reach
+   when larger text needs a scrolling note. */
+.link-preview[data-side="touch"] {
+  width: min(30rem, calc(100% - 16px));
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding-bottom: 0;
+  font-size: 0.9375rem;
+  line-height: 1.4;
+}
+
+.link-preview[data-side="touch"]::before {
+  display: none;
+}
+
+#open-stat-rule {
+  position: sticky;
+  bottom: 0;
+  display: flex;
+  align-items: center;
+  min-height: var(--touch);
+  padding-block: var(--space-2);
+  background: var(--surface);
+  font-weight: 600;
+}
+
+.creature-stats .stat-block a[aria-describedby="rule-link-preview"] {
+  background: var(--mark-title-bg);
+}
+
 /* Bridge the 8px gap only along the link's width, including the tooltip border. */
 .link-preview[data-side]::before {
   position: absolute;
