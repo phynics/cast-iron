@@ -2209,12 +2209,16 @@ pub fn arrive_at_entry(route: &Route) -> Option<f64> {
     let entry = mark_current_entry(SCROLL_ID_FIELD);
     let names_place = route.anchor().is_some() || route.section().is_some();
     let asked = CONTINUE_AT.take().filter(|(to, _)| to == route);
+    let opens_entry = matches!(route, Route::Entry { .. }) && !names_place && asked.is_none();
     let offset =
         restore(|restore| restore.arrive(entry, names_place, asked.map(|(_, place)| place)));
     ARRIVALS.set(ARRIVALS.get().wrapping_add(1));
     // The ones of the page before can be gone without a report.
     drop(TOGGLING.take());
-    hold_page(restores_offset());
+    // While a new entry loads, the footer can replace a long results list in the viewport.
+    // Don't let it become the browser's anchor when the text arrives above it (#1272).
+    // The reader still owns the scroll immediately after the arrival frame.
+    hold_page(restores_offset() || (opens_entry && offset.is_none()));
     offset
 }
 
@@ -2226,6 +2230,9 @@ pub fn activate_arrival_scroll() {
     if holds_offset() {
         hold_page(true);
         settle_later();
+    } else if HELD_AT.get().is_some() {
+        // Measure after open_at_start: its own scroll event must not release anchoring.
+        HELD_AT.set(Some(y));
     }
     save_places(None);
 }

@@ -1,0 +1,125 @@
+import { expect, installedTest as test, loadCorpus, type Locator, type Page } from "./fixtures";
+import { afterRouteFrame, installLibrary, waitControlled } from "./helpers";
+
+test.use({ viewport: { width: 402, height: 874 }, hasTouch: true });
+
+const { entries } = loadCorpus();
+const offset = (page: Page) => page.evaluate(() => scrollY);
+const top = (row: Locator) => row.evaluate(el => el.getBoundingClientRect().top);
+
+test.beforeEach(async ({ page, context }) => {
+  await installLibrary(page);
+  await waitControlled(page);
+  await context.setOffline(true);
+});
+
+// A locator tap can scroll a sticky control into view before pressing it, hiding the jump.
+async function tap(page: Page, control: Locator) {
+  const { x, y, width, height } = (await control.boundingBox())!;
+  await page.touchscreen.tap(x + width / 2, y + height / 2);
+}
+
+test("Switching Known back to Per day keeps the last rows under the pinned strip (#1267)", async ({ page }) => {
+  const id = "ref/class/sorcerer";
+  expect(entries.has(id)).toBe(true);
+  await page.goto(`#/entry/${id}?s=spell-table`);
+  await expect(page.locator("#spell-table")).toBeInViewport();
+  await expect(page.locator(".opt-rows > li").first()).toBeAttached();
+  const strip = page.locator(".spell-strip");
+  const panels = page.locator(".spell-panels");
+  const visible = panels.locator(".spell-panel:not([hidden])");
+  const row = (level: string) => visible.getByRole("button", { name: level + " level", exact: true });
+  const last = row("20th");
+  await last.evaluate(el => scrollBy(0, el.getBoundingClientRect().top - 446));
+  await afterRouteFrame(page);
+  const y = await offset(page);
+  const at = await top(last);
+  expect(Math.abs(at - 446)).toBeLessThan(2);
+  expect(await top(panels)).toBeLessThan(0);
+  await expect(row("17th")).toBeInViewport();
+  await expect(strip).toHaveCSS("position", "sticky");
+  // The rest of the page must still anchor. Check the scope even on engines that
+  // don't reproduce the iPhone's shift after the outgoing panel becomes hidden.
+  await expect(page.locator("html")).not.toHaveAttribute("data-restoring");
+  if (await page.evaluate(() => CSS.supports("overflow-anchor", "none"))) {
+    await expect(panels).toHaveCSS("overflow-anchor", "none");
+    await expect(page.locator("html")).toHaveCSS("overflow-anchor", "auto");
+  }
+  for (const level of [1, 20]) {
+    if (level === 20) await tap(page, last);
+    for (const name of ["Known", "Per day", "Known", "Per day"]) {
+      const button = strip.getByRole("button", { name, exact: true });
+      await tap(page, button);
+      await expect(button).toHaveAttribute("aria-pressed", "true");
+      await afterRouteFrame(page);
+      await expect(strip.locator("thead th").first()).toHaveText(`Level ${level}`);
+      await expect(panels.locator("[hidden=until-found]")).toHaveCount(1);
+      expect(Math.abs(await offset(page) - y)).toBeLessThan(2);
+      expect(Math.abs(await top(last) - at)).toBeLessThan(2);
+      // A hidden grid item after the visible one must not intercept taps either.
+      expect(await last.evaluate(el => {
+        const box = el.getBoundingClientRect();
+        return el.contains(document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2));
+      })).toBe(true);
+    }
+  }
+  await last.focus();
+  await page.keyboard.press("ArrowUp");
+  await expect(row("19th")).toBeFocused();
+  await expect(row("19th")).toHaveAttribute("aria-pressed", "true");
+});
+
+test("A deep spell result opens at the title and Back restores the filtered row (#1272)", async ({ page }) => {
+  const id = "ref/spell/touch-of-combustion";
+  const entry = entries.get(id)!;
+  expect(entry).toBeDefined();
+  const search = "#/search?q=fire&kind=spell";
+  await page.goto(search);
+  const link = page.locator(`.results a[href="#/entry/${id}"]`);
+  await expect(link).toBeAttached();
+  await link.evaluate(el => el.scrollIntoView({ block: "center" }));
+  await afterRouteFrame(page);
+  expect(await offset(page)).toBeGreaterThan(1500);
+  const at = await top(link);
+  // Hold the actual cached text until the short loading page has painted. This
+  // makes the guard observable even where the browser never follows the footer.
+  await page.evaluate(() => {
+    const match = Cache.prototype.match;
+    const wait = new Promise<void>(resolve => window.addEventListener("resume-entry", () => resolve(), { once: true }));
+    Cache.prototype.match = async function (request, options) {
+      const url = request instanceof Request ? request.url : String(request);
+      if (url.includes("/entries/spell-")) {
+        Cache.prototype.match = match;
+        await wait;
+      }
+      return match.call(this, request, options);
+    };
+  });
+  await tap(page, link);
+  await expect(page.locator("article.entry .status")).toHaveText("Loading entry…");
+  await expect(page.locator("main")).toBeFocused();
+  await afterRouteFrame(page);
+  const root = page.locator("html");
+  await expect(root).toHaveAttribute("data-restoring", "");
+  expect(await offset(page)).toBe(0);
+  await page.evaluate(() => window.dispatchEvent(new Event("resume-entry")));
+  const title = page.getByTestId("entry-title");
+  await expect(title).toHaveText(entry.title);
+  await afterRouteFrame(page);
+  await expect(title).toBeInViewport();
+  expect(await offset(page)).toBe(0);
+  await expect(root).toHaveAttribute("data-restoring", "");
+
+  await page.evaluate(() => scrollBy(0, 120));
+  await expect(root).not.toHaveAttribute("data-restoring");
+  await afterRouteFrame(page);
+  expect(await offset(page)).toBe(120);
+  await page.goBack();
+  await expect.poll(() => new URL(page.url()).hash).toBe(search);
+  await expect(link).toBeFocused();
+  await afterRouteFrame(page);
+  expect(Math.abs(await top(link) - at)).toBeLessThan(2);
+  await page.goForward();
+  await expect(title).toHaveText(entry.title);
+  await expect.poll(() => offset(page)).toBe(120);
+});
