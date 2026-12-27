@@ -178,3 +178,74 @@ test("A deep spell result opens at the title and Back restores the filtered row 
   await expect(page.locator("#spell-table")).toBeInViewport();
   expect(await early()).toEqual([searchY]);
 });
+
+test("Touch of Combustion returns to its row when the results arrive late (#1272)", async ({ page }) => {
+  const id = "ref/spell/touch-of-combustion";
+  const spell = entries.get(id)!;
+  expect(spell).toBeDefined();
+  await page.goto("#/books/manage");
+  await page.getByRole("button", { name: "Paizo Rulebooks", exact: true }).click();
+  await expect(page.getByRole("status").filter({ hasText: "Applied Paizo Rulebooks." })).toBeVisible();
+  const search = "#/search?q=fire&kind=spell";
+  await page.setViewportSize({ width: 402, height: 754 });
+  await page.goto(search);
+  await waitResults(page, "fire");
+  const hit = page.locator(`.results a[href="#/entry/${id}"]`);
+  await expect(hit).toBeAttached();
+  await afterRouteFrame(page);
+  await page.evaluate(() => scrollTo(0, document.documentElement.scrollHeight));
+  await afterRouteFrame(page);
+  const y = await offset(page);
+  const rowTop = await top(hit);
+  const key = await page.evaluate(() => history.state.scrollId);
+  expect(y).toBeGreaterThan(1500);
+  await expect(hit).toBeInViewport();
+  await tap(page, hit);
+  await expect(page.getByTestId("entry-title")).toHaveText(spell.title);
+  await afterRouteFrame(page);
+  expect(await offset(page)).toBe(0);
+  await page.setViewportSize({ width: 402, height: 714 });
+
+  // Reproduce the iPhone Back trace without racing a timer. Hold ensure_index's
+  // paint yield until the browser reports the requested offset for one frame,
+  // then clamps it back to zero on the still-short loading page.
+  await page.evaluate(({ search, y }) => {
+    const schedule = window.setTimeout;
+    const scroll = window.scrollTo.bind(window);
+    const original = Object.getOwnPropertyDescriptor(window, "scrollY")!;
+    const offsets: number[] = [];
+    Object.assign(window, { offsets });
+    window.setTimeout = ((callback: TimerHandler, ms?: number, ...args: unknown[]) => {
+      if (ms === 0 && location.hash === search && typeof callback === "function") {
+        window.addEventListener("resume-results", () => callback(...args), { once: true });
+        return -1;
+      }
+      return schedule(callback, ms, ...args);
+    }) as typeof window.setTimeout;
+    window.scrollTo = ((...args: unknown[]) => {
+      (scroll as (...args: unknown[]) => void)(...args);
+      if (args[1] !== y || location.hash !== search) return;
+      window.scrollTo = scroll;
+      requestAnimationFrame(() => {
+        Object.defineProperty(window, "scrollY", { value: y, configurable: true });
+        offsets.push(window.scrollY);
+        window.dispatchEvent(new Event("scroll"));
+        requestAnimationFrame(() => {
+          Object.defineProperty(window, "scrollY", original);
+          offsets.push(window.scrollY);
+          window.dispatchEvent(new Event("scroll"));
+          window.setTimeout = schedule;
+          window.dispatchEvent(new Event("resume-results"));
+        });
+      });
+    }) as typeof window.scrollTo;
+  }, { search, y });
+  await page.goBack();
+  await waitResults(page, "fire");
+  await afterRouteFrame(page);
+  expect(await page.evaluate(() => (window as unknown as { offsets: number[] }).offsets)).toEqual([y, 0]);
+  expect(await page.evaluate(() => history.state.scrollId)).toBe(key);
+  expect(Math.abs(await offset(page) - y)).toBeLessThan(2);
+  await expect(hit).toBeFocused();
+  expect(Math.abs(await top(hit) - rowTop)).toBeLessThan(2);
+});
