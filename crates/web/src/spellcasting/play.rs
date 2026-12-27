@@ -2,7 +2,7 @@
 
 use cast_iron_schema::EntryId;
 
-use super::{CasterClass, Row, SlotKind, Worksheet};
+use super::{CasterClass, ClassProgression, Row, SlotKind, Style, Worksheet};
 
 /// The slots of a class at a spell level.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -14,6 +14,52 @@ pub struct Slots {
 }
 
 impl Worksheet {
+    pub fn rows_of(&self, class_id: u32, number: u8) -> impl Iterator<Item = &Row> {
+        self.level(number)
+            .into_iter()
+            .flat_map(|level| &level.rows)
+            .filter(move |row| row.class_id == class_id)
+    }
+
+    /// Shared slots only count casts. A bonus on a known spell marks a choice outside the
+    /// normal allowance, such as a bloodline spell. Keep all choices even after a level change.
+    pub fn known_line(
+        &self,
+        class: &CasterClass,
+        number: u8,
+        table: Option<&ClassProgression>,
+    ) -> String {
+        if class.style != Style::Known {
+            return String::new();
+        }
+        let limit = class
+            .class_level
+            .and_then(|level| table?.known.get(usize::from(level - 1))?[usize::from(number)]);
+        let (mut ordinary, mut extras) = (0usize, 0usize);
+        for row in self.rows_of(class.id, number) {
+            if row.notes.kind == SlotKind::Bonus {
+                extras += 1;
+            } else {
+                ordinary += 1;
+            }
+        }
+        let mut line = match limit {
+            None => format!("{ordinary} known"),
+            Some(limit) => {
+                let state = match ordinary.cmp(&usize::from(limit)) {
+                    std::cmp::Ordering::Less => "",
+                    std::cmp::Ordering::Equal => " · Full",
+                    std::cmp::Ordering::Greater => " · Over limit",
+                };
+                format!("{ordinary} of {limit} known{state}")
+            }
+        };
+        if extras > 0 {
+            line.push_str(&format!(" · {extras} extra"));
+        }
+        line
+    }
+
     /// The slots of a class at a level, or `None` where it has none.
     pub fn slots(&self, class_id: u32, number: u8) -> Option<Slots> {
         let level = self.level(number).filter(|level| level.number > 0)?;
@@ -147,6 +193,49 @@ mod tests {
             draft.count(&start, None, level, count);
         }
         draft.save(&start, None, None).unwrap()
+    }
+
+    #[test]
+    fn a_manual_caster_can_mark_extras_without_a_class_table_or_a_slot_change() {
+        let mut caster = sheet(Style::Known, "", &[(1, 2)]);
+        let class_id = caster.classes[0].id;
+        for name in ["sleep", "shield", "grease"] {
+            caster = caster
+                .apply(Change::AddRow {
+                    class_id,
+                    number: 1,
+                    spell: Some(spell(name)),
+                    kind: SlotKind::Standard,
+                })
+                .unwrap();
+        }
+        let line = |sheet: &Worksheet| sheet.known_line(&sheet.classes[0], 1, None);
+        assert_eq!(line(&caster), "3 known");
+        let key = caster.rows_of(class_id, 1).next().unwrap().key;
+        let extra = caster
+            .apply(Change::Notes {
+                number: 1,
+                key,
+                class_id: None,
+                notes: super::super::SlotNotes {
+                    kind: SlotKind::Bonus,
+                    ..Default::default()
+                },
+            })
+            .unwrap();
+        assert_eq!(line(&extra), "2 known · 1 extra");
+        assert_eq!(extra.slots(class_id, 1), caster.slots(class_id, 1));
+        let prepared = extra
+            .apply(Change::UpdateClass {
+                class_id,
+                name: "Custom".into(),
+                list: String::new(),
+                style: Style::Individual,
+                show_book: false,
+            })
+            .unwrap();
+        assert_eq!(line(&prepared), "");
+        assert_eq!(prepared.row(1, key).unwrap().notes.kind, SlotKind::Standard);
     }
 
     #[test]

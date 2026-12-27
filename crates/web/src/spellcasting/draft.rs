@@ -341,6 +341,7 @@ mod tests {
             default_specialty: (style == Style::Individual).then_some(SlotKind::Domain),
             show_book: false,
             has_cantrips: true,
+            known: vec![],
             levels: (1..=20)
                 .map(|level: u8| {
                     let mut row = vec![(1, slot(level.min(4)))];
