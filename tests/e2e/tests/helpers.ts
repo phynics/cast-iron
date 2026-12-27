@@ -7,6 +7,25 @@ export const count = (n: number) => n.toLocaleString("en-US");
 /** The number in text that the app wrote with grouped digits. */
 export const num = (text: string | null | undefined) => Number((text ?? "").replace(/,/g, ""));
 
+/** Reviewed index pages and the number of numbered links in each (#1271).
+ * relationships.spec checks them against the compiled bodies and variant edges. */
+export const spellSeries = new Map([
+  ["ref/spell/beast-shape", 4], ["ref/spell/contact-entity", 4],
+  ["ref/spell/summon-monster", 9], ["ref/spell/summon-natures-ally", 9],
+]);
+
+/** Pass the active entries at one class level, before any name or school filter. */
+export function spellChoices<T>(rows: T[], id: (row: T) => string): T[] {
+  const ids = new Set(rows.map(id));
+  return rows.filter((row) => {
+    const base = id(row);
+    for (let n = 1; n <= (spellSeries.get(base) ?? 0); n++) {
+      if (ids.has(`${base}-${n}`)) return false;
+    }
+    return true;
+  });
+}
+
 /** A spell list draws its rows over several frames. Waits until all rows that its count names are there. */
 export async function allSpellRows(page: Page) {
   const missing = async () =>
