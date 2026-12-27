@@ -1148,6 +1148,41 @@ installedTest("Search from a list page stays in that kind, and All widens it wit
   await expect.poll(async () => (await page.locator(".results .hit-meta").allInnerTexts()).some((meta) => !meta.startsWith("Feat"))).toBe(true);
 });
 
+installedTest.describe("Touch Search", () => {
+  installedTest.use({ hasTouch: true, viewport: { width: 390, height: 844 } });
+
+  installedTest("A tap opens the spell at the top and Back to results restores the filtered row (#1272)", async ({ page }) => {
+    const spell = corpusEntry("spell", "Fireball");
+    await installLibrary(page);
+    await searchIcon(page).tap();
+    await searchField(page).fill("fire");
+    await waitResults(page, "fire");
+    const kind = page.getByRole("navigation", { name: "Kinds" }).getByRole("button");
+    await kind.tap();
+    await searchKind(page, "Spells").tap();
+    await expect(kind).toContainText("Spells");
+    const row = page.locator(`.results a.hit-link[href="#/entry/${spell.id}"]`);
+    await row.evaluate(el => el.scrollIntoView({ block: "center" }));
+    const top = () => row.evaluate(el => el.getBoundingClientRect().top);
+    const before = await top();
+    expect(await page.evaluate(() => scrollY)).toBeGreaterThan(200);
+
+    await row.tap();
+    // The loading heading is replaced when the spell arrives. Check the complete entry.
+    const heading = page.getByTestId("entry-title");
+    await expect(heading).toHaveText(spell.title);
+    await expect(heading).toBeInViewport({ ratio: 1 });
+    await expect(page.locator(".entry > .rich")).toBeVisible();
+    await expect.poll(() => page.evaluate(() => scrollY)).toBe(0);
+
+    await page.goBack();
+    await waitResults(page, "fire");
+    await expect(kind).toContainText("Spells");
+    await expect(row).toBeFocused();
+    await expect.poll(async () => Math.abs(await top() - before)).toBeLessThanOrEqual(2);
+  });
+});
+
 installedTest("Back to results gives the focus to the rule that was opened, though its link was completed after the row", async ({ page }) => {
   await installLibrary(page);
   await page.goto("#/search?q=dragon&kind=rule");
@@ -1156,9 +1191,11 @@ installedTest("Back to results gives the focus to the rule that was opened, thou
   const completed = page.locator(".results .hit-link[href*='?a=sec-']:visible").first();
   await expect(completed).toBeVisible();
   const id = (await completed.getAttribute("id"))!;
+  const anchor = new URLSearchParams((await completed.getAttribute("href"))!.split("?")[1]).get("a")!;
   await completed.focus();
   await page.keyboard.press("Enter");
   await expect(page.locator("article h1")).toBeVisible();
+  await expect(page.locator(`[id="h-${anchor}"]`)).toBeInViewport();
   await page.goBack();
   await waitResults(page, "dragon");
   await expect(page.locator(`[id="${id}"]`)).toBeFocused();
