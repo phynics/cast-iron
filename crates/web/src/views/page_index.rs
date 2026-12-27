@@ -395,14 +395,10 @@ pub fn PageIndex(
                     return;
                 }
                 mark.choose(stop.is_some().then_some(at));
-                // The address already names this place, so the link would change nothing and the
-                // page would stay where the reader scrolled it.
-                let here = current.get_untracked() == untrack(&target);
-                // On a phone the panel finishes the jump after closing its own
-                // entry and any cart underneath, even at the current address.
-                if here && route::layer_level(BUTTON_ID) > 0 {
-                    return;
-                }
+                // Same-address rows need their own stop (all Legal rows share a URL).
+                // Only a cart underneath defers the jump until both entries have closed.
+                let here = current.get_untracked() == untrack(&target)
+                    && !(open.get_untracked() && route::layer_level(super::cart::BAR_ID) > 0);
                 if here {
                     event.prevent_default();
                 }

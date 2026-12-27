@@ -259,6 +259,47 @@ test("A printed class cart link returns to the current Archetypes section", asyn
   await expect(page.locator("#home-title")).toBeVisible();
 });
 
+test("Legal sections keep their own headings at the shared address", async ({ page }) => {
+  await page.goto("#/legal");
+  await expect(sections(page)).toBeVisible();
+  const state = await historyState(page);
+  await tap(page, sections(page));
+  await index(page).getByRole("link", { name: "Dataset", exact: true }).tap();
+  await expect(index(page)).toBeHidden();
+  await expect.poll(() => historyState(page)).toEqual(state);
+  await expect(page.locator("#dataset")).toBeFocused();
+  await expect(page.locator("#dataset")).toBeInViewport();
+  await expect(page).toHaveURL(/#\/legal$/);
+  await page.goBack();
+  await expect(page.locator("#home-title")).toBeVisible();
+});
+
+test("The current top row returns focus to Sections with or without a cart", async ({ page }) => {
+  for (const name of ["Wizard", "Rogue"]) {
+    const id = "ref/class/" + name.toLowerCase();
+    expect(corpus.entries.has(id)).toBe(true);
+    await page.goto("#/entry/" + id);
+    await expect(sections(page)).toBeVisible();
+    await afterRouteFrame(page);
+    if (name === "Rogue") await add(page, "Scout");
+    else await page.evaluate(() => scrollTo(0, 1500));
+    const state = await historyState(page);
+    if (name === "Rogue") {
+      await bar(page).tap();
+      await expect(cart(page)).toBeVisible();
+    }
+    await tap(page, sections(page));
+    await index(page).getByRole("link", { name, exact: true }).tap();
+    await expect(index(page)).toBeHidden();
+    await expect(cart(page)).toBeHidden();
+    await expect.poll(() => historyState(page)).toEqual(state);
+    await expect.poll(() => offset(page)).toBe(0);
+    await expect(sections(page)).toBeFocused();
+    await page.goBack();
+    await expect(page.locator("#home-title")).toBeVisible();
+  }
+});
+
 test("Wide cart and Sections stay visible and add no history", async ({ page }) => {
   await openRogue(page);
   await add(page, "Scout");
