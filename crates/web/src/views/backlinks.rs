@@ -187,6 +187,7 @@ fn at_anchor(id: &EntryId, anchor: Option<String>) -> String {
         id: id.clone(),
         anchor,
         book: None,
+        chain: None,
         section: None,
         arch: Default::default(),
     }

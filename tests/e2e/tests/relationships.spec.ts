@@ -199,6 +199,128 @@ test("numbered spell series list each member at its own level (#402)", async ({ 
   }
 });
 
+test("feat pages put the printed rules before the same next steps as the selected chain", async ({ page }) => {
+  const power = "ref/feat/power-attack";
+  const cleave = "ref/feat/cleave";
+  const dodge = "ref/feat/dodge";
+  const inactive = corpus.catalog.sources.filter(s => s.third_party || s.category !== "RPG").map(s => s.id);
+  await writeMeta(page, "disabled_books", inactive);
+  await page.reload();
+  await waitReady(page);
+  const rich = page.locator(".entry > .rich");
+  const next = page.locator('section[aria-labelledby="rel-leads"]');
+  const crumbs = page.locator(".entry .crumbs a");
+  for (const id of [dodge, cleave, power]) {
+    const feat = corpus.entries.get(id)!;
+    expect(feat.kind).toBe("feat");
+    await page.goto(`#/entry/${id}`);
+    await expect(page.getByTestId("entry-title")).toHaveText(feat.title);
+    await expect(crumbs).toHaveText(["Feats"]);
+    await expect(page.locator(".entry-meta a")).toHaveText(["Combat feat", "Core Rulebook"]);
+    await expect(rich.locator(".feat-flavour")).toHaveText(feat.body[0].content[0].v);
+    await expect(rich.locator(".feat-flavour + .feat-prereq")).toHaveText(`Prerequisites: ${feat.fields.prerequisites}`);
+    await expect(rich.locator(".feat-prereq + h2")).toHaveText("Benefit");
+    await expect(rich.locator("h2 + p")).toHaveText(feat.fields.benefit);
+    await expect(page.locator(".entry > .rich ~ .sources-line")).toContainText(`Core Rulebook p. ${feat.sources![0].page}`);
+    await expect(page.locator("#rel-prereq")).toHaveCount(0);
+    if (id === cleave) {
+      await expect(rich.getByRole("link", { name: "Power Attack" })).toHaveAttribute("href", `#/entry/${power}`);
+      await next.getByRole("link", { name: "Whole chain, 11" }).click();
+      await expect(page.locator("#chain-title")).toHaveText("Cleave");
+      await expect(page.locator(".chain-meta")).toContainText("11 feats build on it");
+      await page.goBack();
+      await expect(page.getByTestId("entry-title")).toHaveText("Cleave");
+    }
+  }
+  await expect(next.getByRole("heading")).toHaveText("Next in the chain 25");
+  const links = next.locator("li a");
+  await expect(links).toHaveText(["Cleave", "Demonic Style", "Furious Focus"]);
+  for (const fold of [".rel-mythic", ".rel-stamina", "#entry-backlinks"]) {
+    await expect(page.locator(fold)).toHaveJSProperty("open", false);
+  }
+  const more = next.locator("summary");
+  await expect(more).toHaveText("Show all 25");
+  await more.press("Space");
+  await expect(links).toHaveCount(25);
+  await expect(more).toBeFocused();
+  const titles = await links.allTextContents();
+  await next.getByRole("link", { name: "Whole chain, 70" }).press("Enter");
+  const pane = page.locator(".chain-pane");
+  await expect(pane.locator(".chain-meta")).toContainText("70 feats build on it, 25 next.");
+  const shown = await pane.locator("> ul > li").evaluateAll(rows =>
+    rows.map(row => row.querySelector(".chain-name")!.firstChild!.textContent));
+  expect(titles).toEqual(shown);
+
+  await page.setViewportSize({ width: 320, height: 640 });
+  const branch = pane.getByRole("link", { name: "Open Cleave", exact: true });
+  await branch.locator("xpath=../details/summary").press("Space");
+  await expect(pane.locator("details[open]")).toHaveCount(1);
+  await branch.press("Enter");
+  const shared = `#/entry/${cleave}?chain=${encodeURIComponent(power)}`;
+  await expect(page).toHaveURL(url => url.hash === shared);
+  await expect(crumbs).toHaveText(["Feats", "Feat chains", "Power Attack"]);
+  await expect(crumbs.last()).toHaveAttribute("href", `#/feats/chains?open=${encodeURIComponent(power)}`);
+  await page.goBack();
+  await expect(branch).toBeFocused();
+  await expect(branch).toBeInViewport();
+  await expect(pane.locator("details[open] > summary .chain-name")).toHaveText(["Cleave"]);
+  await page.goto(shared);
+  await page.reload();
+  await expect(crumbs).toHaveText(["Feats", "Feat chains", "Power Attack"]);
+  await page.evaluate(() => { document.documentElement.style.fontSize = "200%"; });
+  await expect(rich.locator(".feat-prereq a")).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
+  await page.goto(`#/entry/${cleave}?chain=${encodeURIComponent(dodge)}`);
+  await expect(crumbs).toHaveText(["Feats"]);
+  await page.goto(`#/entry/${cleave}?book=core-rulebook`);
+  await expect(crumbs.first()).toHaveText("Core Rulebook");
+});
+
+test("feat pages keep the filtered list position and follow the active books", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const list = "#/browse/kind/feat?facet=feat_type:Combat&name=attack";
+  await page.goto(list);
+  const row = page.locator('.entry-list a[href="#/entry/ref/feat/power-attack"]');
+  await row.evaluate(node => node.scrollIntoView({ block: "center" }));
+  const top = () => row.evaluate(node => Math.round(node.getBoundingClientRect().top));
+  const before = await top();
+  expect(await page.evaluate(() => scrollY)).toBeGreaterThan(0);
+  await row.press("Enter");
+  await expect(page.getByTestId("entry-title")).toHaveText("Power Attack");
+  await page.goBack();
+  await expect(page).toHaveURL(url => url.hash === list);
+  await expect(row).toBeFocused();
+  await expect.poll(top).toBeCloseTo(before, 0);
+
+  await writeMeta(page, "disabled_books", bookSources().filter(id => id !== "core-rulebook"));
+  await page.reload();
+  await waitReady(page);
+  await page.goto("#/entry/ref/feat/power-attack");
+  const panel = page.locator('section[aria-labelledby="rel-leads"]');
+  await expect(panel).toBeVisible();
+  await expect(page.locator(".rel-mythic, .rel-stamina")).toHaveCount(0);
+  const n = Number(await panel.locator("h2 .rel-count").textContent());
+  const whole = panel.locator(".page-link");
+  const total = Number((await whole.innerText()).replace(/\D/g, ""));
+  expect(n).toBe(4);
+  expect(total).toBe(9);
+  await whole.click();
+  await expect(page.locator(".chain-meta")).toContainText(`${total} feats build on it, ${n} next.`);
+  await page.goto("#/entry/ref/feat/great-cleave");
+  await expect(page.getByTestId("entry-title")).toHaveText("Great Cleave");
+  await expect(panel).toHaveCount(0);
+
+  // Multiple paragraphs, embedded links and the later Normal and Special fields stay in order.
+  const blind = corpus.entries.get("ref/feat/blind-fight")!;
+  await page.goto(`#/entry/${blind.id}`);
+  await expect(page.getByTestId("entry-title")).toHaveText(blind.title);
+  const rich = page.locator(".entry > .rich");
+  await expect(rich.locator(".feat-prereq")).toHaveCount(0);
+  const printed = blind.body.map(block => plainText(block.content)).join("").replace("Benefit:", "Benefit");
+  expect((await rich.textContent())!.replace(/\s/g, "")).toBe(printed.replace(/\s/g, ""));
+  await expect(rich.locator("a")).toHaveText(["concealment", "blink"]);
+});
+
 test("numbered spell series use the linked versions and keep separate spells and return paths (#1271)", async ({ page }) => {
   let duplicates = 0;
   for (const [base, n] of spellSeries) {
@@ -400,10 +522,11 @@ test("feat pages preserve printed prerequisites and label alternatives honestly"
     await expect(link).toBeVisible();
     if (edge.label === "or") await expect(link.locator("xpath=..")).toContainText("or");
   }
-  await expect(page.getByRole("heading", { name: /Leads to/ })).toBeVisible();
+  await expect(page.getByRole("heading", { name: /Next in the chain/ })).toBeVisible();
 
   const chain = page.locator(".entry-rel .chain").first();
   if (await chain.count()) {
+    await page.locator("#rel-chain").click();
     const labels = await chain.getByRole("link").allInnerTexts();
     expect(labels.length).toBeGreaterThan(0);
   }
@@ -535,7 +658,7 @@ test("every feat chain lists every distinct descendant, keeping independent rout
   });
   await expect(pane.locator(".chain-cut")).toHaveCount(0);
   const hrefs = await pane.locator("ul a").evaluateAll((links) => links.map((a) => a.getAttribute("href")!));
-  const shown = new Set(hrefs.map((href) => decodeURIComponent(href.replace(/^#\/entry\//, ""))));
+  const shown = new Set(hrefs.map((href) => decodeURIComponent(href.split("?")[0].replace(/^#\/entry\//, ""))));
   expect([...expected].filter((id) => !shown.has(id))).toEqual([]);
   expect([...shown].filter((id) => !expected.has(id))).toEqual([]);
   expect(hrefs.length).toBeGreaterThanOrEqual(expected.size);
@@ -581,7 +704,9 @@ test("every feat chain can be found by a follower, including on a narrow phone w
   await page.evaluate(() => { document.documentElement.style.fontSize = ""; });
   const link = page.getByRole("link", { name: "Open Spring Attack", exact: true });
   await link.click();
-  await expect(page.getByText("Each indented feat is a prerequisite of the feat it sits under. Spring Attack is at the top.", { exact: true })).toBeVisible();
+  await expect(page.locator(".entry .crumbs a")).toHaveText(["Feats", "Feat chains", "Dodge"]);
+  await page.locator("#rel-chain").click();
+  await expect(page.locator(".chain-self")).toHaveText("Spring Attack");
   await page.goBack();
   await expect(open).toHaveCount(3);
   await expect(link).toBeFocused();

@@ -2703,6 +2703,7 @@ impl Rows {
                         .and_then(|note| note.anchor.clone())
                         .or_else(|| alias.clone()),
                     book: None,
+                    chain: None,
                     section: None,
                     arch: Default::default(),
                 }

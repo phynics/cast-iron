@@ -62,7 +62,7 @@ test("An entry's page, panels and header are not rendered again by the star or b
   const total = Number((await summary.textContent())!.replace(/\D/g, ""));
   for (const step of ["Show all opened", "Show all closed", "Show all opened again"]) {
     await summary.click();
-    await expect(more.locator("li")).toHaveCount(step === "Show all closed" ? 0 : total - 8);
+    await expect(more.locator("li")).toHaveCount(step === "Show all closed" ? 0 : total - 3);
     await expect(summary).toBeFocused();
     await expectHeld(page, step);
   }

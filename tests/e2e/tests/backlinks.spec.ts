@@ -73,9 +73,12 @@ installedTest("Mentioned in names a short kind in a line and opens a long kind a
   await page.goto(`#/entry/${CRAFT}`);
   const panel = page.locator("#entry-backlinks");
   await expect(panel).toBeVisible();
+  await expect(panel).toHaveJSProperty("open", false);
   const kinds = await mentionsOf(page, CRAFT);
   const all = sum(kinds);
   expect(number(await panel.locator("> summary .rel-count").textContent())).toBe(all);
+  await panel.locator("> summary").click();
+  await expect(panel).toHaveJSProperty("open", true);
 
   // Each short kind is a line with every name as a link, A to Z.
   const short = [...kinds].filter(([, titles]) => titles.size <= LISTED);
