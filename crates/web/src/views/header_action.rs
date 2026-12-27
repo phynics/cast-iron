@@ -287,6 +287,10 @@ mod tests {
 pub fn InstallGuide() -> impl IntoView {
     let install = use_install();
     let dialog = NodeRef::<leptos::html::Dialog>::new();
+    let _ = super::dialog_entries::phone_panel(
+        install.guide_open,
+        super::dialog_entries::INSTALL_GUIDE,
+    );
 
     crate::views::util::effect(move || {
         let wanted = install.guide_open.get();

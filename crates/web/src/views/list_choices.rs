@@ -87,6 +87,25 @@ pub(crate) fn single(
     before_open: impl Fn() + Send + Sync + 'static,
     links: impl Fn() -> AnyView + Send + Sync + 'static,
 ) -> AnyView {
+    // Keep one copy of the sheet and its link handler for all the pickers.
+    single_picker(
+        sheets,
+        name,
+        title,
+        value,
+        Box::new(before_open),
+        Box::new(links),
+    )
+}
+
+fn single_picker(
+    sheets: Sheets,
+    name: &'static str,
+    title: &'static str,
+    value: Signal<String>,
+    before_open: Box<dyn Fn() + Send + Sync>,
+    links: Box<dyn Fn() -> AnyView + Send + Sync>,
+) -> AnyView {
     let sheet = Sheet::new(move || {
         let choose = move |event: web_sys::MouseEvent| {
             if event.button() != 0

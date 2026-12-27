@@ -321,7 +321,7 @@ fn open(
             "Filter creatures".into_any(),
             ().into_any(),
             vec![tabs, panel],
-            actions(&controls, draft, sheets, clear),
+            actions(&controls, draft, &filters, clear),
         )
     });
     sheets.open(sheet, opener);

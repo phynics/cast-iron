@@ -68,7 +68,8 @@ The breakpoints are literal values in `web/styles.css`; no token holds them. The
 | 48rem | The bottom bar becomes the header's top nav; the filter menu's rows flow into columns |
 | 64rem | Home puts Continue beside Starred and takes four columns of categories; Search shows the kinds in a column beside the results; a wide entry becomes the grid with its `sources`, `expanded` and `aon` rows; book parts, categories and spell levels stand in a column beside their lists; the filters of a list stand in its row as menus instead of in a sheet; the alphabet is one line; Manage books shows its groups beside the books of one |
 | 40rem (container) | Tools puts its two lists side by side; the spell list box of a class takes a wider grid |
-| 44rem (container) | Attack routine, Fractional bonuses, Encounter and Spellcasting take two columns; an Expanded spell row puts its save, school and book in columns |
+| 43rem (container) | An Expanded spell row puts its save, school and book in columns |
+| 44rem (container) | Attack routine, Fractional bonuses, Encounter and Spellcasting take two columns |
 | 48rem × 40rem | A tool sheet stands in the middle; the sum of a roll, the form of a class and the rules of a spell stand in the page and not in a sheet |
 | 340 px (container) | The `In this chapter` rectangles of a chapter page become plain rows |
 | 30rem (max height) | The field of Search takes the place of the header; both scroll away |
@@ -243,6 +244,7 @@ A breadcrumb lists the pages between a tab destination and the current page. The
 | Quick reference, Attack routine, Dice, Spellcasting, Fractional bonuses, Encounter | `Tools` |
 | The creature list that adds to the encounter | `Tools › Encounter` |
 | Entry opened with `?book=` that is in the book (an add-on too) | `{Book} › {Chapter}`, both links; the chapter is the chapter page. The book alone when the entry is the chapter's own row, sits outside every listed chapter, or belongs to the book without a place in a chapter |
+| Feat opened from a chain that still contains it (`?chain=`) | `Feats › Feat chains › {Head}` |
 | Add-on entry (variant, mythic, Stamina, revision, third-party change) opened any other way | none |
 | Rule entry opened any other way | its parent entries, root first; none when it has no parent |
 | Any other entry | `{Kind}` then its parent entries, root first (`Spells` on Fireball, `Class options` on a class option) |
@@ -332,13 +334,15 @@ Classes and races also have a field for the group that heads their rows (see Gro
 
 ### Spell lists
 
+The overview (`#/spells`) has one row per class in two groups. As on Feat chains, the name unfolds the row and the separate arrow opens the whole list. One class at a time shows the level cells of the class page. Back restores the open class.
+
 A class list (`#/spells/<class>[/<level>]`, `views/spells.rs`, #1041) is a list page with all its levels below each other, each under its heading. The title opens the list of another class. `Class page` stands beside it.
 
-- **Level jumps.** On a phone the current heading opens `Go to a level`, with all levels and their counts. A compact heading stays under the masthead. A heading that wraps or covers more than a fifth of the view scrolls away. The arrows beside it go to the previous and next headings. From 64rem the column of level links marks the one in view. A jump is a new address and Back returns to the place before it. The address of a level opens the list at its heading.
+- **Level jumps.** On a phone the current heading opens `Go to a level`, with all levels and their counts. When filters reduce a level, its heading shows the matching count out of the active total. A compact heading stays under the masthead. A heading that wraps or covers more than a fifth of the view scrolls away. The arrows beside it go to the previous and next headings. From 64rem the column of level links marks the one in view. A jump is a new address and Back returns to the place before it. The address of a level opens the list at its heading.
 - **Filters.** `School`, `Save`, `Casting time`, `Book` and the name work over all levels. A level that they leave empty stays in the picker or column, dimmed, and has no heading in the list. The count line reads `45 of 1,219 spells · Show all`, and `Show all` clears all of them.
 - **Drawing.** The rows at the place in the address are drawn first and then those nearest to the reader, some in each frame (`views/list_parts.rs`). A box holds the place of the rows that are still to come, and the page does not move when they arrive.
-- **Row.** An Expanded row is at most three lines: the name line, then the summary on up to two. Where the list is 44 rem or wider, the save, the school and the book stand in columns on the name line and the summary has the full width below. On a narrower list the school and the book follow the name, and the save closes the last line of the summary; it is never cut. Below 26 rem the school is short (`Transm.`, as in the spell list of Spellcasting; a screen reader gets the whole name), and a book that does not fit is left out whole. A Compact row is two lines on a phone (name and school, summary) and one (name, summary, school) where the list is 34 rem or wider, so a press always changes the rows. An unusual casting time leads the summary in weight 600; no line explains that it is 1 standard action otherwise. The title of a row looks as on a kind's list: accent text of normal weight, underlined on hover. The saving throw is named and short: `Will save`, `Reflex save, half`, and `No save` for none.
-- **Rows, Compact or Expanded.** A phone has the choice under `More`. From 64rem it is a quiet text button beside the title, named for what a press does.
+- **Row.** An Expanded phone row has three lines at standard text size. The name comes first, then the main sentence, then a left-aligned line with an unusual casting time in weight 600, save, short school and book separated by middle dots. Leave out a book that does not fit and keep the full save. A screen reader gets the whole school name. With enlarged text let the lines wrap. From 43 rem of list width the save, school and book stand in columns beside the name and the full summary goes below. A numbered version has a separate 44 px link to all versions on its row and spell page. A Compact row is two lines on a phone (name and school, summary, with the school beside the summary when the versions link needs its place) and one (name, summary, school) where the list is 34 rem or wider, so a press always changes the rows. In Compact and on wide lists an unusual casting time leads the summary in weight 600; no line explains that it is 1 standard action otherwise. The title of a row looks as on a kind's list: accent text of normal weight, underlined on hover. The saving throw is named and short: `Will save`, `Reflex save, half`, and `No save` for none.
+- **Rows, Compact or Expanded.** On a phone, choose the layout under `More` and save it with `Show`. Clearing filters keeps the draft layout. Dismissing the sheet keeps the saved layout. From 64rem the button beside the title switches layouts immediately.
 
 No lede, no subhead and no explanatory prose sit above the rows. The blurb that describes a category lives on its Home card. Provenance prose goes below the list.
 
@@ -360,7 +364,8 @@ A list folds entries into one `{title} · N publication entries` disclosure only
 
 `Occult rituals` (`#/lists/occult-rituals`) and `Monster rules` (`#/lists/monster-rules`) are categories without a kind (#1168; `views/rule_lists.rs`). Home leads to them, and their addresses do not depend on that.
 
-- **Head.** It is the head of a kind's list: `h1`, count line, menus, name field. Rituals have `Level` and `School`. Monster rules have `Type`: `Extraordinary (Ex)`, `Supernatural (Su)` and `Spell-Like (Sp)`. The menus are multi-selects.
+- **Head.** The title is followed by `Find by name`, the filters and a count line. Rituals have `Level` and `School`. Monster rules have `Type` with `Extraordinary (Ex)`, `Supernatural (Su)` and `Spell-Like (Sp)`. Animal forms use the same controls after the spell’s limits, with `Size` and `Ability`.
+- **Filters.** Each filter has its own named field on a phone and a multi-select menu from 64rem. In the sheet, `Clear` clears just the open field. Clearing the name leaves the filters in place. On the count line, `Show all` clears both filters and name within the active books and, for animal forms, the chosen spell.
 - **Order.** Rituals stand under a heading for each level (`Level 4`, `16 rituals`). Monster rules run from A to Z.
 - **Row.** The title, then the school or the tags (`Ex, Su`) in muted text, then what the rule does in `--ink`. That line never wraps; it ends in an ellipsis.
 - **Older library.** It has no card, and the address says that the library does not have the list.
@@ -385,9 +390,15 @@ From 64rem the list stands beside the chain. The largest chain shows until the r
 
 The head gives the distinct total and the number of next steps. `Lead further` groups the branches and `End here` the plain feat links. A branch is a native disclosure, built on first opening. Opening one closes its siblings. The head and each branch have a separate arrow link on the same line, named `Open {feat}` and at least 44 px square. Tab reaches each action separately. Enter and Space toggle a summary. An indent and a rule mark each step, with less space taken at large text sizes.
 
-A feat stands under its last necessary prerequisites. A row that needs another feat says `Also needs {feat}`, omitting either-or choices. Independent routes remain. A cycle says `repeats`, and a truncated walk says `The chain goes on beyond this point.` The chain on a feat’s own page (`Prerequisite chain`) stays unfolded.
+A feat stands under its last necessary prerequisites. A row that needs another feat says `Also needs {feat}`, omitting either-or choices. Independent routes remain. A cycle says `repeats`, and a truncated walk says `The chain goes on beyond this point.` A feat with several ancestors offers the tree under a closed `Prerequisite chain` row.
 
-Choosing a head writes `?open=<feat id>` by replacing the current history entry. Closing clears it. Back from a feat returns to the chain with its disclosures and place restored. Nested folds stay out of the address.
+Choosing a head writes `?open=<feat id>` by replacing the current history entry. Closing clears it. Back from a feat returns to the chain with its disclosures and place restored. Nested folds stay out of the address. The arrow of a head or branch and the link of a leaf carry the selected head as `?chain=<feat id>` on the entry. A book address takes precedence.
+
+### Feat page
+
+The type and book share the metadata line. The printed flavour is muted. A bold prerequisites line stands between hairlines, followed by a `Benefit` heading at `--step-1`. Keep the links, revision labels and later rules in print order. Omit missing fields.
+
+After the sources, `Next in the chain` shows the first three next steps, in the order of Feat chains, with branch counts. Its heading counts all next steps. `Show all {N}` opens the rest. `Whole chain, {total}` opens the chain at this feat, even when it has prerequisites of its own. Both counts follow the active books and revisions. A feat with no followers omits the section.
 
 ### Search
 
@@ -577,7 +588,7 @@ A creature that prints several stat sets (two or more `##` sections with a `Chal
 
 An add-on (variant, mythic version, Stamina rules, a third-party change or revision) is its own entry from its own book. It appears only while that book is active. An inactive base never hides it. Search, lists, facets, backlinks, stars and Recent already work per entry, so an add-on needs no second filter model. There is no rule-set switch and no gated body block.
 
-**The add-on's own page.** The metadata line ends with one link fragment: `Variant of {base}`, `Mythic version of {base}`, `Stamina rules for {base}`, `Changes {book} makes to {base}`, or `Revision of {base}`. The last appears only on the revision entry's own page. There is no `Base …` stat row; a value appears once. The kind in the line is the word of the search row (`Mythic`, `Stamina`, `Changes`) when the add-on is stored as a rule, never `Rule`; a mythic feat keeps the `Feat` link. Search rows read `Mythic · {book}`, `Stamina · {book}`, or `Changes · {book}`; a class option reads `{Group singular} · {book}`. Outside a book the page has no breadcrumb; opened from a book (`?book=`) it has the book's (see Breadcrumbs).
+**The add-on's own page.** The metadata line ends with one link fragment: `Variant of {base}`, `Mythic version of {base}`, `Stamina rules for {base}`, `Changes {book} makes to {base}`, or `Revision of {base}`. The last appears only on the revision entry's own page. There is no `Base …` stat row; a value appears once. The kind in the line is the word of the search row (`Mythic`, `Stamina`, `Changes`) when the add-on is stored as a rule, never `Rule`; a mythic feat keeps its type link. Search rows read `Mythic · {book}`, `Stamina · {book}`, or `Changes · {book}`; a class option reads `{Group singular} · {book}`. A book or chain supplies its breadcrumb when it was opened from one (see Breadcrumbs).
 
 **The entry's own text ends with one muted `Sources:` line** when the entry has typed citations:
 `Sources: Ultimate Combat p. 221; Advanced Player's Guide p. 12`. Each publication uses its
@@ -603,7 +614,7 @@ so an unconverted entry and a converted one read the same.
 
 **The base page,** after the body, in this order:
 
-- each mythic version: an `h2` `Mythic`, the add-on's title as an `h3` link, its text expanded, then its own muted `Sources` line;
+- Each mythic version of a feat opens from a closed row with its title and book. On a spell, versions stand open under `Mythic`. Each keeps its title link, text and own muted `Sources` line.
 - third-party changes: an `h2` with the book title, in the same form, its own `Sources` line after the text;
 - Stamina: one collapsed `details.rel-disclosure` `Stamina · {book}` with a 44 px summary, whose opened body ends with its `Sources` line;
 - on a spell, `Variants`: a `.rel-list` of rows, each the title with a muted line `Bard 6, Cleric 5, Druid 6 · Core Rulebook`.
@@ -616,15 +627,15 @@ No box, no tint and no accent rule; only the stat block has those.
 
 **Class page.** `Class options` is a `.jump-list` of `.jump` rectangles `{Group} {count}`, each opening `#/browse/kind/class_option?facet=group:{slug}`. The list page has the H1 `Class options`, a count line, and a group filter menu that reads the group facet from the search index (`option-groups.json` gives its labels); a class `.scope-pill` appears only when a group serves several classes. Archetype rows show a muted `Replaces {items}` from `replaces`. Option rows show only `{book}`, because the group is the selected filter.
 
-**Parent and classification.** An entry that belongs to a parent (a class option, an archetype, a racial trait) names it in the metadata line, as a link. A class option of a higher tier adds its level as plain text: `Witch major hex · Witch · From level 10 · {book}`. Typed facts that classify the entry (feat types, a trait's detail, an archetype's replaced and altered features, a one-power option's tag) form the `.entry-facts` line under it. No end panel repeats them.
-- A feat reads `Feat · {book}` with its types in the facts line (`Combat`, `Combat · Teamwork`).
+**Parent and classification.** An entry that belongs to a parent (a class option, an archetype, a racial trait) names it in the metadata line, as a link. A class option of a higher tier adds its level as plain text: `Witch major hex · Witch · From level 10 · {book}`. Typed facts that classify the entry (a trait's detail, an archetype's replaced and altered features, a one-power option's tag) form the `.entry-facts` line under it. No end panel repeats them.
+- A feat reads `Combat feat · {book}` or `Combat, Teamwork feat · {book}`. Without a printed type the link reads `Feat`.
 - A trait reads `{Category} trait · {book}`; the kind link opens the Traits list filtered to that category. The trait's detail (`Half-Elf`) is its facts line. A trait with no category keeps `Trait`.
 - A racial trait reads `Alternate racial trait` or `Standard racial trait` (a link to the Racial traits list), then its race as a link, then the book. A race whose book is off keeps its link and ends with the `Inactive` Label.
 - An archetype reads `Archetype · {Class}`, one link per class, then the book. It has no facts line: its card says what it replaces and alters (see Archetype page).
 
 **A revision in force.** A `.notice` reads `Revised by {book}. Changed: {fields}.`, or `Removed by {book}.` / `Merged by {book}.` followed by the printed sentence. Each changed field row carries the Label `changed` (plain muted `.tag`, never accent or bold), then a collapsed `details.rel-disclosure` `Original text · {book}` with a 44 px summary; its body ends with the base's own `Sources` line. The page's `Sources` line follows the revision's text: a revision with typed rows replaces the base citation, and a revision with none keeps the base's rows. A removed or merged page shows the revision's citation under the printed sentence. A list row adds the revision's book as its muted line. Removed feats leave the list, and one prose line under it states the count. When two or more revisions are in force the page shows the original plus `Revised by` and a `.rel-list`; there is no substitution and no last-writer-wins. A removed or merged feat is not in force: its page has no `Requirements`, and the line `The rules below apply only to the original feat.` (`.hint`) stands above its add-on sections when it has any (#985).
 
-**Lists and chains.** A mythic feat is its own row sorting right after its base (`Dodge`, `Dodge, Mythic`); there is no `+ Mythic` row tag. The `Leads to` panel and the chain marker ignore add-ons. Under a revision, the chain shows the revision's prerequisites with a revised notice. The chain-marker figures are measured again when the corpus gains add-ons.
+**Lists and chains.** A mythic feat is its own row sorting right after its base (`Dodge`, `Dodge, Mythic`); there is no `+ Mythic` row tag. The `Next in the chain` panel and the chain marker ignore add-ons. Under a revision, the chain shows the revision's prerequisites with a revised notice. The chain-marker figures are measured again when the corpus gains add-ons.
 
 **Never:** pills (the `.scope-pill` stays the only one here), cards, coloured borders, row tags, inline diff colours, or an activation control on an entry.
 
@@ -695,15 +706,15 @@ unless one of its cells spans rows.
 
 #### Relationship sections
 
-Relationship panels are sections, not cards: an `h2` at `--step-1`, hairline or chip rows, a muted hint under the heading when the relation needs one. They follow the add-on sections in the same stack and the same unboxed form. A feat's `Requirements` lists the feats it names; the printed prerequisite line stays in the body and appears once. A feat whose body prints no `Prerequisites` line keeps `As printed:` in the panel, so no text is lost, and a feat that names no active feat and prints its line in the body has no panel. A prestige class has `Feats and skills in the requirements`, chips that link what its `Requirements` section names; the section itself stays in the body and is not printed again, and a class that names nothing has no panel.
+Relationship panels are sections, not cards: an `h2` at `--step-1`, hairline or chip rows, a muted hint under the heading when the relation needs one. On feats they precede the add-ons. A feat's `Requirements` lists named prerequisites when the printing lacks links or an alternative needs an `or` label; the printed prerequisite line stays in the body and appears once. A feat whose body prints no `Prerequisites` line keeps `As printed:` in the panel, so no text is lost, and a feat that names no active feat and prints its line in the body has no panel. A prestige class has `Feats and skills in the requirements`, chips that link what its `Requirements` section names; the section itself stays in the body and is not printed again, and a class that names nothing has no panel.
 
-A count beside a panel heading is Label text inside the heading (`Leads to 61`), so the heading's accessible name keeps it. A relationship list (`Leads to`, `Alternate racial traits`) shows 8 rows, then a `Show all {N}` disclosure; `Alternate racial traits` caps each of its groups.
+A count beside a panel heading is Label text inside the heading (`Next in the chain 25`), so the heading's accessible name keeps it. Each group of `Alternate racial traits` shows 8 rows before `Show all {N}`. A feat shows 3 next steps.
 
 **Race pages** (#985, #1104). The end panel, `Alternate racial traits {N}`, is the list that the cart is filled from: one list, each row the trait's name over a muted line with what it replaces and its book. See Race page. A race without a cart keeps the older panel: one group per book, and a link in each row.
 
 #### Reference panels
 
-`Refers to` holds what the text of an entry links to, and `Mentioned in` holds the entries whose text links to it (#1012). Each is a `details.ref-fold` with a 2 px accent rule above it, the name in `--font-display` and the count as Label text. From 64 rem both stand open in the side panel, which has no box: a hairline at its left parts it from the text. Below that, and at every width on a class, prestige-class or race page and on any page with an index, they are closed rows at the end of the page. A panel with nothing to show is absent, and so is `Mentioned in` with a library that has no reverse index.
+`Refers to` holds what the text of an entry links to, and `Mentioned in` holds the entries whose text links to it (#1012). Each is a `details.ref-fold` with a 2 px accent rule above it, the name in `--font-display` and the count as Label text. From 64 rem both stand open in the side panel, which has no box: a hairline at its left parts it from the text. Below that, and at every width on a feat, class, prestige-class or race page and on any page with an index, they are closed rows at the end of the page. A panel with nothing to show is absent, and so is `Mentioned in` with a library that has no reverse index.
 
 - **A line for each kind** (`.ref-line`). The kind in weight 700, then the names as links, A to Z, in one running line: `Feats Craft Poppet, Demon Grafter`. The books are left out. The kinds keep the order of the Kind filter. For a screen reader the names are a list that the kind names.
 - **Tap targets.** The names are inline links in a running line, so they are the exception to the 44 px target: the lines are 34 px apart (2.125 rem), and each name is a box as high as its line, so the boxes of two lines never overlap. A comma and a gap of 0.5 em divide two names. The panel headings and the rows of long kinds keep 44 px. With a fine pointer the lines are 1.95 em apart. A small gap parts one kind from the next. In the side panel the names are `--step--1`. A name stays in one piece and breaks only when it is wider than the column.
@@ -946,17 +957,17 @@ the rule and the list holds the 234 rogue talents (#739; decision
 `docs/decisions/2026-11-27-class-options-section.md`). A prestige class has none.
 
 - **Head.** An `h2` named `Options` with `data-class-section="options"`, in the look of the other
-  stops' headings. No lede: the chips and the list are the section.
-- **Chips.** One per group of the class, in `nav[aria-label="Option groups"]`: the group's label and its
-  count in the reader's active books, in the Navigation form (`.jump`, a rectangle of the card radius,
-  never a pill). The chip that is shown is filled with `--accent` and marked `aria-current="true"`, the
-  form of the page index. The row is one line that scrolls sideways at 390 px (`.opt-chips`); the page
-  itself never does. The row scrolls to the chip that is shown when a link opens a group further along. A group with no option in the active books has no chip. A group of a higher tier
+  stops' headings.
+- **Groups.** On a phone, a class with several groups shows the current label and count in a
+  `Group` field. It opens `Option groups` with a check on the current group. A link switches groups
+  and closes the sheet in one press. The field scrolls with the section under the class index.
+  From 64rem, or with only one group, the links stand directly in `nav[aria-label="Option groups"]`.
+  Each `.jump` shows the label and count in the reader's active books. The current link has
+  `aria-current="true"` and an accent fill. A group with no active options has no link. A group of a higher tier
   (`level` in `option-groups.json`: advanced rogue talents, major and grand hexes) comes after the
-  groups without a level, from the lowest level, so the first chip is never a tier while the class has
+  groups without a level, from the lowest level, so the first group is never a tier while the class has
   another group (#993; decision `docs/decisions/2026-12-23-option-groups-with-a-level.md`).
-- **List.** The form of the archetype list, one column at every width: a find field (`Filter this list
-  by name`), a filter row, a count line and `li.arch-row.opt-row` rows. A tier has the line
+- **List.** The form of the archetype list, one column at every width: a find field (`Find by name`), a filter row, a count line and `li.arch-row.opt-row` rows. A tier has the line
   `From level 10` above the find field (`p.hint.opt-level`); its rows do not repeat it.
   - *Filters.* `Book: All books` (the single-choice menu of "Filter menu", a find field above ten books;
     the count of each book is under the other filters). `Level: All levels` appears only for a group
@@ -1244,7 +1255,7 @@ Loading text is a `.status` line with `role="status"` (see Callouts and status l
 
 ### Empty
 
-A filtered list that has no rows says so in one sentence and offers the way out: `No Combat feats in your active books.` with `Show all feats` and `Manage books` (see Filter menu). The spell lists draw their empty state as `.empty`: a 1 px dashed `--ink-muted` box on `--surface` with the card radius. Search says it in one plain line. Home with no active book shows one line, `No books are active. Manage books`; Manage books itself says `No books are active. Turn some on below.`. When a narrowed list has no rows, its count line reads `0 of 1,885 feats` and drops `Show all`; the block below it offers that link once.
+A filtered list that has no rows says so in one sentence and offers the way out: `No Combat feats in your active books.` with `Show all feats` and `Manage books` (see Filter menu). The spell lists draw their empty state as `.empty`: a 1 px dashed `--ink-muted` box on `--surface` with the card radius. Search says it in one plain line. Home with no active book shows one line, `No books are active. Manage books`; Manage books itself says `No books are active. Turn some on below.`. When a narrowed list has no rows, its count line normally reads `0 of 1,885 feats` and the block below it offers `Show all` once. Animal forms, Monster rules and Occult rituals keep their single `Show all` link on the count line even at zero results.
 
 ### Recovery and unavailable pages (#445)
 

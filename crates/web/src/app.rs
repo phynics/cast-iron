@@ -947,6 +947,7 @@ mod tests {
                 id,
                 anchor,
                 book: book.map(str::to_string),
+                chain: None,
                 section,
                 arch,
             },

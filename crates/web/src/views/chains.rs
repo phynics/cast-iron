@@ -9,6 +9,7 @@ use crate::route::{self, Route, use_route};
 use crate::views::crumbs::{Crumb, Crumbs};
 use crate::views::fresh::IntoFresh;
 use crate::views::icons;
+use crate::views::related::title_of;
 use crate::views::util::{Shared, at_least_64rem, local_resource, set_title, sort_key};
 use cast_iron_schema::{EntryId, EntryKind, FeatPrerequisites};
 use cast_iron_search::normalize;
@@ -17,12 +18,6 @@ use std::cell::OnceCell;
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicU32, Ordering};
 use wasm_bindgen::JsCast;
-
-fn title_of(library: &Library, id: &EntryId) -> String {
-    library
-        .stub(id)
-        .map_or_else(|| id.to_string(), |s| s.title.clone())
-}
 
 fn cut(node: &ChainNode) -> Option<impl IntoView + use<>> {
     node.cut
@@ -34,7 +29,7 @@ fn cycle(node: &ChainNode) -> Option<impl IntoView + use<>> {
         .then(|| view! { <span class="tag">"repeats"</span> })
 }
 
-/// The prerequisite chain on a feat's own page stays unfolded and shows every route.
+/// The prerequisite disclosure on a feat page shows every route.
 pub fn chain_tree(library: &Library, node: &ChainNode) -> AnyView {
     let list = (!node.next.is_empty()).then(|| {
         let items = node.next.iter().map(|child| {
@@ -76,21 +71,22 @@ struct Hit {
     total: usize,
 }
 
+/// The displayed steps and the total number of distinct followers.
+pub(super) fn outline(library: &Library, graph: &Relations, head: &EntryId) -> (ChainNode, usize) {
+    let keys: HashMap<_, _> = graph
+        .descendants(head)
+        .into_iter()
+        .map(|id| (id.clone(), sort_key(&title_of(library, &id))))
+        .collect();
+    let tree = graph.chain_outline(head, &|a, b| {
+        keys.get(a).cmp(&keys.get(b)).then_with(|| a.cmp(b))
+    });
+    (tree, keys.len())
+}
+
 impl Chains {
     fn title(&self, id: &EntryId) -> String {
         title_of(&self.library, id)
-    }
-
-    fn outline(&self, head: &EntryId) -> ChainNode {
-        let keys: HashMap<_, _> = self
-            .graph
-            .descendants(head)
-            .into_iter()
-            .map(|id| (id.clone(), sort_key(&self.title(&id))))
-            .collect();
-        self.graph.chain_outline(head, &|a, b| {
-            keys.get(a).cmp(&keys.get(b)).then_with(|| a.cmp(b))
-        })
     }
 
     /// Take one actual, expandable path per feat, preferring the most intermediate steps.
@@ -117,7 +113,11 @@ impl Chains {
         let index = self.index.get_or_init(|| {
             let mut paths = HashMap::new();
             for head in &self.heads {
-                visit(&self.outline(&head.id), &mut Vec::new(), &mut paths);
+                visit(
+                    &outline(&self.library, &self.graph, &head.id).0,
+                    &mut Vec::new(),
+                    &mut paths,
+                );
             }
             paths
                 .into_iter()
@@ -236,7 +236,8 @@ impl Selection {
 fn browser(chains: Shared<Chains>) -> AnyView {
     let wanted = match use_route().get_untracked() {
         Route::FeatChains { open } => {
-            open.filter(|id| chains.heads.iter().any(|head| &head.id == id))
+            // A feat page can open a subtree, even when the feat itself has prerequisites.
+            open.filter(|id| !chains.graph.leads_to(id).is_empty())
         }
         _ => None,
     };
@@ -291,9 +292,9 @@ fn browser(chains: Shared<Chains>) -> AnyView {
     };
     let detail = move || {
         let head = current.get()?;
-        let tree = chains.outline(&head);
+        let (tree, total) = outline(&chains.library, &chains.graph, &head);
         let path = path.get();
-        Some(pane(&chains, tree, &path, wide))
+        Some(pane(&chains, tree, total, &path, wide))
     };
     view! {
         <div class="chain-page" class:chain-detail=phone_detail>
@@ -456,17 +457,17 @@ fn builds_on_it(n: usize) -> String {
     }
 }
 
-fn count(n: usize) -> impl IntoView {
+pub(super) fn count(n: usize) -> impl IntoView {
     view! {
         <span class="muted chain-count" aria-hidden="true">{fmt::count(n)}</span>
         <span class="sr-only">{format!(", {}", builds_on_it(n))}</span>
     }
 }
 
-fn open_feat(id: &EntryId, title: &str) -> impl IntoView + use<> {
+fn open_feat(id: &EntryId, title: &str, head: &EntryId) -> impl IntoView + use<> {
     let label = format!("Open {title}");
     view! {
-        <a class="chain-open" href=Route::entry(id.clone()).href() aria-label=label.clone() title=label>
+        <a class="chain-open" href=Route::entry_from_chain(id.clone(), head.clone()).href() aria-label=label.clone() title=label>
             {icons::arrow_right("chain-arrow")}
         </a>
     }
@@ -475,6 +476,7 @@ fn open_feat(id: &EntryId, title: &str) -> impl IntoView + use<> {
 fn pane(
     chains: &Shared<Chains>,
     tree: ChainNode,
+    n: usize,
     path: &[EntryId],
     wide: ReadSignal<bool>,
 ) -> AnyView {
@@ -489,16 +491,15 @@ fn pane(
             }
         }
     };
-    let n = chains.graph.descendants(&tree.id).len();
     let line = chains
         .lines
         .as_ref()
         .and_then(|lines| lines.line(chains.revisions.prerequisite_source(&tree.id)))
         .map(|line| format!(" Needs {line}"));
-    let branches = rows(chains, &tree, path.get(1..).unwrap_or_default(), true);
+    let branches = rows(chains, &tree, path.get(1..).unwrap_or_default(), &tree.id);
     view! {
         <section class="chain-pane" aria-labelledby="chain-title" data-keep=tree.id.to_string()>
-            <div class="chain-heading">{heading}{open_feat(&tree.id, &title)}</div>
+            <div class="chain-heading">{heading}{open_feat(&tree.id, &title, &tree.id)}</div>
             <p class="muted chain-meta">{format!("{}, {} next.", builds_on_it(n), tree.next.len())}{line}</p>
             {branches}
             {cut(&tree)}
@@ -506,7 +507,7 @@ fn pane(
     }.into_fresh()
 }
 
-fn rows(chains: &Shared<Chains>, node: &ChainNode, path: &[EntryId], top: bool) -> AnyView {
+fn rows(chains: &Shared<Chains>, node: &ChainNode, path: &[EntryId], head: &EntryId) -> AnyView {
     // The browser enforces exclusivity on insertion, when the previous pane may
     // still be mounted. Give each set of siblings its own name, even when a search
     // reopens the same chain. Only data-keep needs to be stable across visits.
@@ -519,16 +520,16 @@ fn rows(chains: &Shared<Chains>, node: &ChainNode, path: &[EntryId], top: bool) 
                 .next
                 .iter()
                 .filter(|child| child.next.is_empty() != leads)
-                .map(|child| row(chains, &node.id, child, path, &group))
+                .map(|child| row(chains, &node.id, child, path, &group, head))
                 .collect();
             if items.is_empty() {
                 return None;
             }
-            let heading = top
+            let heading = (&node.id == head)
                 .then(|| group_title(if leads { "Lead further" } else { "End here" }, items.len()));
             Some(view! {
                 {heading}
-                <ul class="chain-rows" class:chain-leaves=top && !leads>{items}</ul>
+                <ul class="chain-rows" class:chain-leaves=(&node.id == head) && !leads>{items}</ul>
             })
         })
         .collect_view()
@@ -541,6 +542,7 @@ fn row(
     node: &ChainNode,
     path: &[EntryId],
     group: &str,
+    head: &EntryId,
 ) -> AnyView {
     let title = chains.title(&node.id);
     let needs: Vec<_> = chains
@@ -558,7 +560,7 @@ fn row(
     if node.next.is_empty() {
         return view! {
             <li>
-                <a class="chain-row" class:chain-hit=hit href=Route::entry(node.id.clone()).href()>{name}</a>
+                <a class="chain-row" class:chain-hit=hit href=Route::entry_from_chain(node.id.clone(), head.clone()).href()>{name}</a>
                 {cycle(node)}
                 {cut(node)}
             </li>
@@ -570,12 +572,13 @@ fn row(
     let children = {
         let chains = chains.clone();
         let branch = Shared::new(node.clone());
+        let head = head.clone();
         let next = if selected { path[1..].to_vec() } else { vec![] };
-        move || built.get().then(|| rows(&chains, &branch, &next, false))
+        move || built.get().then(|| rows(&chains, &branch, &next, &head))
     };
     view! {
         <li class="chain-branch">
-            {open_feat(&node.id, &title)}
+            {open_feat(&node.id, &title, head)}
             <details name=group.to_owned() data-keep=node.id.to_string() open=selected
                 on:toggle=move |ev| {
                     if event_target::<web_sys::HtmlDetailsElement>(&ev).open() && !built.get_untracked() {

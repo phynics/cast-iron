@@ -35,6 +35,7 @@ async fn load(library: &Library, races: &[(EntryId, Vec<String>)]) -> Option<Vec
             id: id.clone(),
             anchor: keys.first().cloned(),
             book: None,
+            chain: None,
             section: None,
             arch: Default::default(),
         }

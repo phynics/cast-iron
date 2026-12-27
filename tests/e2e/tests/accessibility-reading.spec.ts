@@ -2,6 +2,7 @@ import type { Locator, Page } from "@playwright/test";
 import { installedTest as test, expect, goOffline, loadCorpus } from "./fixtures";
 import { withFailureTimeline } from "./failure-timeline";
 import {
+  afterRouteFrame,
   allSpellRows,
   bodyHeadings,
   bodyLinks,
@@ -473,6 +474,45 @@ test("Manage books leaves the focus on a control that the reader focused as the 
   expect(await open("preset-0")).toBe("preset-0");
 });
 
+test("Keyboard Undo in Manage books wins over late heading focus and respects a later choice", async ({ page }) => {
+  await installLibrary(page);
+  const preset = (name: string) => page.getByRole("button", { name, exact: true });
+  const restored = preset("Paizo Everything");
+  const undo = page.getByRole("button", { name: "Undo", exact: true });
+
+  // Run the shell's arrival frame, but hold the next one until Undo has disappeared (#1221).
+  const frame = await page.evaluateHandle(() => {
+    const original = window.requestAnimationFrame.bind(window);
+    const held: FrameRequestCallback[] = [];
+    window.requestAnimationFrame = (callback) => held.push(callback);
+    location.hash = "#/books/manage";
+    return (release: boolean) => {
+      if (release) window.requestAnimationFrame = original;
+      for (const callback of held.splice(0)) callback(performance.now());
+    };
+  });
+  await expect(restored).toHaveAttribute("aria-pressed", "true");
+  await frame.evaluate((run) => run(false));
+  await preset("Paizo Rulebooks").press("Space");
+  await expect(restored).toHaveAttribute("aria-pressed", "false");
+  await undo.press("Enter");
+  await expect(undo).toHaveCount(0);
+  await frame.evaluate((run) => run(true));
+  await expect(restored).toBeFocused();
+  await expect(restored).toHaveAttribute("aria-pressed", "true");
+
+  // Move away while the storage write is pending. Undo must leave that control alone.
+  await preset("Paizo Rulebooks").press("Space");
+  await undo.evaluate((button: HTMLButtonElement) => {
+    button.focus();
+    button.click();
+    document.querySelector<HTMLElement>(".manage-bar button.text-btn")!.focus();
+  });
+  await expect(undo).toHaveCount(0);
+  await expect(restored).toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByRole("button", { name: "Done", exact: true })).toBeFocused();
+});
+
 test("Keyboard focus stays on the page when a press takes its button away or keeps it busy (#983)", async ({ page }) => {
   await installLibrary(page);
   await waitControlled(page);
@@ -655,14 +695,25 @@ test("Large text gives a field and a name the room that the control beside it to
 
   // A class spell list, in both row forms: every name is whole.
   await page.goto("#/spells/Wizard");
-  await expect(page.locator(".spell-name").first()).toBeVisible();
-  await allSpellRows(page);
-  expect(await cut(".spell-name")).toEqual([]);
+  const list = page.locator(".spell-list");
+  const checkSpellNames = async (density: "wide" | "compact") => {
+    await expect(list).toHaveAttribute("data-density", density);
+    await expect(list.locator(".spell-name").first()).toBeVisible();
+    // At 200% the Wizard list can take many frames to replace its last placeholder.
+    await expect(list.locator(".rows-to-come")).toHaveCount(0, { timeout: 60_000 });
+    await allSpellRows(page);
+    await afterRouteFrame(page);
+    await expect(list.locator(".spell-name:visible")).toHaveCount(await list.locator(".spell-row").count());
+    expect(await cut(".spell-name"), density).toEqual([]);
+    expect(await overflow(), density).toBeLessThanOrEqual(0);
+  };
+  await checkSpellNames("wide");
   await page.locator(".named-fields").getByRole("button", { name: /^More/ }).click();
-  await page.getByRole("button", { name: "Compact", exact: true }).click();
-  await page.keyboard.press("Escape");
-  expect(await cut(".spell-name")).toEqual([]);
-  expect(await overflow()).toBeLessThanOrEqual(0);
+  const sheet = page.locator("dialog[open]");
+  await sheet.getByRole("button", { name: "Compact", exact: true }).click();
+  await sheet.getByRole("button", { name: /^Show [\d,]+ spells$/ }).click();
+  await expect(sheet).toHaveCount(0);
+  await checkSpellNames("compact");
 
   // Manage books: the presets, and a code of nine characters.
   await page.goto("#/books/manage");

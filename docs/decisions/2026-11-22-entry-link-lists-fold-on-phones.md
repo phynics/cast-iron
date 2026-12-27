@@ -1,8 +1,8 @@
 ---
 title: "Entry link lists fold on phones"
 date: 2026-11-22
-status: current
-superseded_by: []
+status: partly-superseded
+superseded_by: ["2026-12-27-feat-rules-and-next-steps"]
 issues: [572, 594]
 prs: []
 area: ui

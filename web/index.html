@@ -26,7 +26,7 @@
     <link data-trunk rel="copy-file" href="sw.js" />
     <link data-trunk rel="copy-file" href="manifest.webmanifest" />
     <link data-trunk rel="copy-dir" href="icons" />
-    <link data-trunk rel="rust" href="../crates/web/Cargo.toml" data-bin="cast-iron-web" data-wasm-opt="z" data-cargo-profile="wasm-release" />
+    <link data-trunk rel="rust" href="../crates/web/Cargo.toml" data-bin="cast-iron-web" data-wasm-opt="z" data-wasm-opt-params="--merge-similar-functions --duplicate-function-elimination --code-folding --reorder-functions" data-cargo-profile="wasm-release" />
   </head>
   <body>
     <div id="boot-shell" class="app app-loading">

@@ -10,10 +10,12 @@ use crate::library::{Library, use_library};
 use crate::list_filter::{FacetValue, Names, RowFacets, needle};
 use crate::route::{ListSort, Route, RuleListPage, use_route};
 use crate::views::browse::focus_heading_later;
-use crate::views::filter_menu::{MenuSpec, MenuState, one_open};
-use crate::views::list_controls::{Controls, menu};
-use crate::views::live_list::{Facets, LoadedFacets, RouteWith};
-use crate::views::name_filter::{FILTER_BY_NAME, name_field};
+use crate::views::filter_menu::MenuSpec;
+use crate::views::fresh::IntoFresh as _;
+use crate::views::list_controls::{Controls, Filters, LIST_ID, TITLE_ID, controls_row};
+use crate::views::live_list::{Facets, RouteWith};
+use crate::views::name_filter::{FILTER_BY_NAME, NameEdit};
+use crate::views::tool::{Sheets, live, memo, on};
 use crate::views::util::{Shared, local_resource, set_title, sort_key};
 use cast_iron_schema::EntryId;
 use cast_iron_schema::rule_lists::RuleLists;
@@ -165,7 +167,7 @@ pub fn RuleListView(list: RuleListPage) -> impl IntoView {
 
 fn page(library: &Library, lists: &RuleLists, list: RuleListPage) -> AnyView {
     let (rows, facets) = rows_of(library, lists, list);
-    let (rows, facets) = (Shared::new(rows), Shared::new(facets));
+    let rows = Shared::new(rows);
     let total = rows.len();
     let (one, many) = list.noun();
 
@@ -181,70 +183,31 @@ fn page(library: &Library, lists: &RuleLists, list: RuleListPage) -> AnyView {
             _ => previous.cloned().unwrap_or_default(),
         },
     );
-    let applied = Memo::new(move |_| state.with(|s| s.0.clone()));
-    let name = Memo::new(move |_| state.with(|s| s.1.clone()));
-    let names = Shared::new(Names::new(rows.iter().map(|row| row.title.as_str())));
-    let named = Memo::new(move |_| names.matching(&name.with(|name| needle(name))));
-    let shown = {
-        let facets = facets.clone();
-        Memo::new(move |_| applied.with(|a| named.with(|named| facets.rows(a, named))))
-    };
-
-    let route_with = RouteWith::new(Box::new(move |facets, name, _| Route::RuleList {
-        list,
+    let names = Names::new(rows.iter().map(|row| row.title.as_str()));
+    let (controls, shown) = controls(
+        list.noun(),
         facets,
-        name,
-    }));
-    let loaded: LoadedFacets = signal_local(Some(Ok(facets))).0;
-    let unsorted = Memo::new(|_| ListSort::Name);
-    let specs: &[MenuSpec] = match list {
-        RuleListPage::Rituals => &[LEVEL_MENU, crate::views::categories::SCHOOL_MENU],
-        RuleListPage::MonsterRules => &[ABILITY_MENU],
-    };
-    let controls = Controls {
-        noun: list.noun(),
-        facets: loaded,
-        applied,
-        name,
-        sort: unsorted,
-        named,
-        route_with,
-    };
-    let (mut buttons, mut panels, mut states) = (Vec::new(), Vec::new(), Vec::new());
-    for spec in specs {
-        let state = MenuState::new();
-        let (button, panel) = menu(&controls, *spec, state);
-        buttons.push(button);
-        panels.push(panel);
-        states.push(state);
-    }
-    one_open(&states);
-
-    let field = name_field(
-        FILTER_BY_NAME.to_string(),
-        name.into(),
-        |route, name| match route {
-            Route::RuleList { list, facets, .. } => Some(Route::RuleList { list, facets, name }),
-            _ => None,
-        },
+        names,
+        state,
+        RouteWith::new(Box::new(move |facets, name, _| Route::RuleList {
+            list,
+            facets,
+            name,
+        })),
     );
-    // The link leaves with the choices that it clears, so focus goes to the title.
-    let show_all = move || {
-        view! {
-            <a class="count-action" href=Route::rule_list(list).href()
-                aria-label=format!("Show all {many}") on:click=focus_heading_later>
-                "Show all"
-            </a>
-        }
+    let name = controls.name;
+    let specs = match list {
+        RuleListPage::Rituals => vec![LEVEL_MENU, crate::views::categories::SCHOOL_MENU],
+        RuleListPage::MonsterRules => vec![ABILITY_MENU],
     };
-    let count = move || {
-        let all = fmt::pluralize(total, one, many);
-        match shown.with(Vec::len) {
-            n if n == total => all.into_any(),
-            0 => format!("0 of {all}").into_any(),
-            n => view! { {format!("{} of {all}", fmt::count(n))}" · "{show_all()} }.into_any(),
-        }
-    };
+    let edit = NameEdit::new(move |route, name| match route {
+        Route::RuleList {
+            list: current,
+            facets,
+            ..
+        } if current == list => Some(Route::RuleList { list, facets, name }),
+        _ => None,
+    });
     let body = move || {
         let shown = shown.get();
         if shown.is_empty() {
@@ -254,11 +217,7 @@ fn page(library: &Library, lists: &RuleLists, list: RuleListPage) -> AnyView {
                 "" => format!("No {many} match these filters."),
                 name => format!("No {many} match \"{name}\"."),
             };
-            return view! {
-                <p>{line}</p>
-                {(total > 0).then(|| view! { <p class="empty-actions">{show_all()}</p> })}
-            }
-            .into_any();
+            return view! { <p>{line}</p> }.into_any();
         }
         if rows[shown[0]].level.is_none() {
             return view! { <h2 class="sr-only">"All, A to Z"</h2>{list_of(&rows, &shown)} }
@@ -282,18 +241,88 @@ fn page(library: &Library, lists: &RuleLists, list: RuleListPage) -> AnyView {
             .into_any()
     };
     view! {
-        <div class="wide list-page">
-            <h1 tabindex="-1">{list.title()}</h1>
-            <p class="muted list-count" role="status" aria-live="polite">{count}</p>
-            <div class="lenses">
-                <div class="filter-row">{buttons}</div>
-                {panels}
-            </div>
-            {field}
-            {body}
+        <div class="wide list-page rule-lists">
+            <h1 id=TITLE_ID tabindex="-1">{list.title()}</h1>
+            {filtered_list(controls, specs, edit, shown, total, live(body))}
         </div>
     }
-    .into_any()
+    .into_fresh()
+}
+
+/// The lists have the same two inputs. Each one supplies its own route and eligible rows.
+pub(super) fn controls(
+    noun: (&'static str, &'static str),
+    facets: RowFacets,
+    names: Names,
+    state: Memo<(Facets, String)>,
+    route_with: RouteWith,
+) -> (Controls, Memo<Vec<usize>>) {
+    let facets = Shared::new(facets);
+    let applied = memo(move || state.with(|s| s.0.clone()));
+    let name = memo(move || state.with(|s| s.1.clone()));
+    let named = memo(move || names.matching(&name.with(|n| needle(n))));
+    let shown = {
+        let facets = facets.clone();
+        memo(move || applied.with(|a| named.with(|mask| facets.rows(a, mask))))
+    };
+    let controls = Controls {
+        noun,
+        facets: signal_local(Some(Ok(facets))).0,
+        applied,
+        name,
+        named,
+        sort: memo(|| ListSort::Name),
+        route_with,
+    };
+    (controls, shown)
+}
+
+/// Monster rules, rituals and animal forms all filter an already eligible set of rows.
+/// Clear in a sheet edits one field. Show all also drops the name, within the same list.
+pub(super) fn filtered_list(
+    controls: Controls,
+    menus: Vec<MenuSpec>,
+    edit: NameEdit,
+    shown: Memo<Vec<usize>>,
+    total: usize,
+    body: AnyView,
+) -> AnyView {
+    let sheets = Sheets::new(TITLE_ID, on(|()| {}));
+    let filters = Filters {
+        edit,
+        menus,
+        strip: None,
+        order: None,
+        spell_rows: None,
+        sheets,
+    };
+    let field = edit.field(FILTER_BY_NAME.into(), controls.name.into());
+    let row = controls_row(&controls, filters, field);
+    let (one, many) = controls.noun;
+    let all = fmt::pluralize(total, one, many);
+    let href = (controls.route_with)(vec![], String::new(), ListSort::Name).href();
+    let count = move || {
+        if controls.applied.with(Vec::is_empty) && controls.name.with(String::is_empty) {
+            return all.clone().into_any();
+        }
+        view! {
+            {format!("{} of {all} · ", fmt::count(shown.with(Vec::len)))}
+            <a class="count-action" href=href.clone()
+                aria-label=format!("Show all {many}") on:click=focus_heading_later>
+                "Show all"
+            </a>
+        }
+        .into_any()
+    };
+    view! {
+        <div class="list-parts list-main" id=LIST_ID>
+            {row}
+            <p class="muted list-count" role="status" aria-live="polite">{live(count)}</p>
+            {body}
+        </div>
+        {sheets.dialog(|| false)}
+    }
+    .into_fresh()
 }
 
 /// The rows at the positions `shown`: the name, then the school or the tags, then the line.

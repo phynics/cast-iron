@@ -44,11 +44,19 @@ impl SourceGroup {
 }
 
 pub fn normalized_title(title: &str) -> String {
-    title
-        .split_whitespace()
-        .collect::<Vec<_>>()
-        .join(" ")
-        .to_lowercase()
+    let mut name = String::with_capacity(title.len());
+    for word in title.split_whitespace() {
+        if !name.is_empty() {
+            name.push(' ');
+        }
+        name.push_str(word);
+    }
+    if name.is_ascii() {
+        name.make_ascii_lowercase();
+        name
+    } else {
+        name.to_lowercase()
+    }
 }
 
 /// The order in which the printings of one rule are listed: the order search gives equal

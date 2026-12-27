@@ -3,6 +3,7 @@
 use crate::graph::filtered_spell_lists;
 use crate::library::{Library, LibraryError};
 use crate::linked::{Limit, Linked};
+use crate::membership::BookMembership;
 use crate::revisions::EffectiveRevisions;
 use cast_iron_schema::SpellLists;
 use cast_iron_schema::rule_lists::RuleLists;
@@ -22,7 +23,7 @@ pub(crate) struct SelectionMasks {
     /// Catalog entries with an active member book.
     pub(crate) entries: EligibleMask,
     /// Only entries with no active member book. Sections never participate in reveal.
-    inactive: EligibleMask,
+    pub(crate) inactive: EligibleMask,
     /// Book-section documents of active books.
     pub(crate) sections: EligibleMask,
     /// The two together: what a correction searches when it includes sections.
@@ -118,7 +119,8 @@ impl<T> PerRevision<T> {
 /// own cache, so an installed library never reads the old one's ids.
 #[derive(Default)]
 pub(crate) struct DiscoveryCache {
-    pub(crate) ids: PerRevision<BTreeSet<String>>,
+    pub(crate) disabled: PerRevision<BTreeSet<String>>,
+    ids: PerRevision<BTreeSet<String>>,
     pub(crate) masks: PerRevision<SelectionMasks>,
     /// The totals per kind over the ids, without a look at the revisions.
     pub(crate) kind_counts: PerRevision<Vec<(EntryKind, usize)>>,
@@ -289,18 +291,18 @@ impl<S: Shelf> Ready<S> {
 pub struct Discovery {
     library: Library,
     /// Shared with every other snapshot at the same selection revision.
-    eligible_ids: Rc<BTreeSet<String>>,
-    /// The selection revision the ids belong to; it keys the search masks.
+    disabled: Rc<BTreeSet<String>>,
+    /// The selection revision keys the search masks and cached totals.
     revision: u64,
     /// Every search, count and correction stays within these entries.
     limit: Option<Rc<Limit>>,
 }
 
 impl Discovery {
-    pub(crate) fn new(library: Library, eligible_ids: Rc<BTreeSet<String>>, revision: u64) -> Self {
+    pub(crate) fn new(library: Library, disabled: Rc<BTreeSet<String>>, revision: u64) -> Self {
         Self {
             library,
-            eligible_ids,
+            disabled,
             revision,
             limit: None,
         }
@@ -319,11 +321,12 @@ impl Discovery {
     /// first search at a revision and read by every search after it.
     pub(crate) async fn ready(&self) -> Result<Ready<Library>, LibraryError> {
         let index = self.library.search_index().await?;
-        let masks = self.masks(&index);
+        let eligible_ids = self.shared_ids();
+        let masks = self.masks(&index, &eligible_ids);
         Ok(Ready {
             index,
             masks,
-            eligible_ids: Rc::clone(&self.eligible_ids),
+            eligible_ids,
             limit: self.limit.clone(),
             revision: self.revision,
             shelf: self.library.clone(),
@@ -332,18 +335,14 @@ impl Discovery {
 
     /// Builds what the first search of this selection would otherwise wait for.
     pub(crate) fn warm(&self, index: &SearchIndex) {
-        self.masks(index);
+        self.masks(index, &self.shared_ids());
     }
 
-    fn masks(&self, index: &SearchIndex) -> Rc<SelectionMasks> {
+    fn masks(&self, index: &SearchIndex, ids: &BTreeSet<String>) -> Rc<SelectionMasks> {
         let whole = self.library.per_selection(
             self.revision,
             |cache| &cache.masks,
-            || {
-                SelectionMasks::build(index, &self.eligible_ids, |source| {
-                    self.library.book_active(source)
-                })
-            },
+            || SelectionMasks::build(index, ids, |source| self.membership().book_active(source)),
         );
         match &self.limit {
             None => whole,
@@ -355,36 +354,58 @@ impl Discovery {
         }
     }
 
+    fn membership(&self) -> BookMembership<'_> {
+        BookMembership::new(&self.disabled)
+    }
+
+    // Only the index and relation graph need the whole set. Home can count and
+    // filter catalog rows directly against the same snapshot of the book choice.
     pub(crate) fn shared_ids(&self) -> Rc<BTreeSet<String>> {
-        Rc::clone(&self.eligible_ids)
+        self.library.per_selection(
+            self.revision,
+            |cache| &cache.ids,
+            || {
+                self.membership()
+                    .visible_ids(&self.library.catalog().entries)
+            },
+        )
     }
+
     pub fn is_eligible(&self, id: &str) -> bool {
-        self.eligible_ids.contains(id)
+        let entries = &self.library.catalog().entries;
+        // Catalog::validate rejects an unsorted or duplicate id.
+        entries
+            .binary_search_by(|stub| stub.id.as_str().cmp(id))
+            .is_ok_and(|at| self.membership().is_visible(&entries[at]))
     }
+
     pub fn entries(&self) -> impl Iterator<Item = &EntryStub> {
+        let choice = self.membership();
         self.library
             .catalog()
             .entries
             .iter()
-            .filter(|stub| self.is_eligible(stub.id.as_str()))
+            .filter(move |stub| choice.is_visible(stub))
     }
+
     pub fn entries_of_kind(&self, kind: EntryKind) -> impl Iterator<Item = &EntryStub> {
+        let choice = self.membership();
         self.library
             .entries_of_kind(kind)
-            .filter(|stub| self.is_eligible(stub.id.as_str()))
+            .filter(move |stub| choice.is_visible(stub))
     }
     pub fn entries_of_source<'a>(&'a self, source: &'a str) -> impl Iterator<Item = &'a EntryStub> {
         self.entries()
             .filter(move |stub| self.library.stub_is_in_source(stub, source))
     }
     /// Kind totals over the active entries, counted once for each choice of books. With
-    /// `revisions`, a revision and a removed or merged base count for nothing, as in
-    /// [`Self::kind_counts_counted`]; only that part is worked out again.
+    /// `revisions`, a revision and a removed or merged base count for nothing, as on
+    /// the list. Only that part is worked out again.
     pub fn kind_counts(&self, revisions: Option<&EffectiveRevisions>) -> Vec<(EntryKind, usize)> {
         let counts = self.library.per_selection(
             self.revision,
             |cache| &cache.kind_counts,
-            || self.kind_counts_counted(|_| true),
+            || count_kinds(self.entries().map(|stub| stub.kind)),
         );
         let hidden = revisions.into_iter().flat_map(|state| {
             let ids = state.rows().hidden_ids();
@@ -394,16 +415,6 @@ impl Discovery {
         });
         without_hidden(&counts, hidden)
     }
-    /// Kind totals over the rows a caller also counts. A revision selection hides the revision
-    /// row and a removed or merged base, so neither inflates a chip total.
-    pub fn kind_counts_counted(&self, counted: impl Fn(&str) -> bool) -> Vec<(EntryKind, usize)> {
-        count_kinds(
-            self.entries()
-                .filter(|stub| counted(stub.id.as_str()))
-                .map(|stub| stub.kind),
-        )
-    }
-
     /// Spell lists projected for ordinary discovery. Spell positions remain canonical, while
     /// disabled spells and empty levels/lists are removed. A disabled class link is cleared.
     pub async fn spell_lists(&self) -> Result<Option<Rc<SpellLists>>, LibraryError> {
@@ -431,18 +442,15 @@ impl Discovery {
     }
 }
 
-/// Totals per kind in `EntryKind::ALL` order, without empty kinds. One pass: the caller's tests
-/// for a row (a set lookup among 31,000 ids) run once for each entry, not once for each kind.
+/// Count in one pass by discriminant, then emit nonempty kinds in `EntryKind::ALL` order.
 pub(crate) fn count_kinds(kinds: impl Iterator<Item = EntryKind>) -> Vec<(EntryKind, usize)> {
     let mut totals = [0usize; EntryKind::ALL.len()];
     for kind in kinds {
-        if let Some(at) = EntryKind::ALL.iter().position(|known| *known == kind) {
-            totals[at] += 1;
-        }
+        totals[kind as usize] += 1;
     }
     EntryKind::ALL
         .into_iter()
-        .zip(totals)
+        .map(|kind| (kind, totals[kind as usize]))
         .filter(|(_, count)| *count > 0)
         .collect()
 }

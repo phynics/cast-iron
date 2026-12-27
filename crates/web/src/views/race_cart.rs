@@ -203,6 +203,7 @@ impl Data {
             id: self.id.clone(),
             anchor: anchor.map(str::to_string),
             book: self.book.clone(),
+            chain: None,
             section: None,
             arch: ArchFilter {
                 cart: Box::new(race),
@@ -571,10 +572,15 @@ impl RacePage {
             if !is_plain(&event) {
                 return;
             }
+            let target = self.data().list_address(at);
+            let here = route::use_route().get_untracked() == target;
+            // The phone panel follows a new address after closing its history entry.
+            if self.open.get_untracked() && !here {
+                return;
+            }
             event.prevent_default();
             self.open.set(false);
-            let target = self.data().list_address(at);
-            if route::use_route().get_untracked() != target {
+            if !here {
                 route::push(&target);
             }
             request_animation_frame(|| {

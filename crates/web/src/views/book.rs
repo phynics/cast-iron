@@ -523,6 +523,7 @@ fn moved_route(
             id,
             anchor: None,
             book: Some(tree.source.clone()),
+            chain: None,
             section: None,
             arch: Default::default(),
         });
@@ -610,6 +611,7 @@ fn entry_link(node: &BookNode, source: &str, hide: Hide<'_>) -> Option<String> {
             id: entry.clone(),
             anchor: node.anchor.clone(),
             book: Some(source.to_string()),
+            chain: None,
             section: None,
             arch: Default::default(),
         }
@@ -898,6 +900,7 @@ pub fn BookPosition(library: Library, id: EntryId, book: Option<String>) -> impl
                         id: neighbor.entry.clone(),
                         anchor: None,
                         book: Some(source.clone()),
+                        chain: None,
                         section: None,
                         arch: Default::default(),
                     }

@@ -540,9 +540,6 @@ impl Draft {
     }
 }
 
-/// A part of the sheet that belongs to one list alone, such as the rows of a spell list.
-pub(crate) type Extra = Shared<Box<dyn Fn() -> AnyView>>;
-
 /// The filters of a list.
 #[derive(Clone)]
 pub(crate) struct Filters {
@@ -553,8 +550,7 @@ pub(crate) struct Filters {
     pub strip: Option<MenuSpec>,
     /// The orders besides the name, and the field that they go by.
     pub order: Option<(&'static str, [ListSort; 2])>,
-    /// The part of the sheet that one list alone has.
-    pub extra: Option<Extra>,
+    pub(super) spell_rows: Option<super::spells::SpellRows>,
     pub sheets: Sheets,
 }
 
@@ -650,7 +646,12 @@ fn named_filters(
         }
         filters.menus = specs
             .filter(|spec| {
-                let plain = matches!(spec.field, "cr" | "book");
+                // Animal forms and rituals each have just two fields. Name both on the page.
+                let pair = matches!(
+                    (direct.first().map(|first| first.field), spec.field),
+                    (Some("size"), "ability") | (Some("ritual_level"), "school")
+                );
+                let plain = pair || matches!(spec.field, "cr" | "book");
                 if plain && direct.len() < 2 {
                     direct.push(*spec);
                     false
@@ -693,7 +694,7 @@ impl Fields {
     fn buttons(this: &Shared<Self>, editing: bool) -> AnyView {
         let more = !this.filters.menus.is_empty()
             || this.filters.order.is_some()
-            || this.filters.extra.is_some();
+            || this.filters.spell_rows.is_some();
         let buttons = (0..this.direct.len() + usize::from(more))
             .map(|at| {
                 let (tab, sheets) = (this.tab, this.filters.sheets);
@@ -740,6 +741,9 @@ impl Fields {
                         .choices
                         .set(fields.controls.applied.get_untracked());
                     fields.draft.sort.set(fields.controls.sort.get_untracked());
+                    if let Some(rows) = fields.filters.spell_rows {
+                        rows.reset();
+                    }
                     let fields = fields.clone();
                     sheets.open(Sheet::new(move || Self::sheet(&fields)), opener);
                 });
@@ -808,7 +812,7 @@ impl Fields {
                 draft.sort.set(ListSort::Name);
             }
         });
-        let foot = actions(&this.controls, draft, sheets, clear);
+        let foot = actions(&this.controls, draft, &this.filters, clear);
         sheets.frame(
             title.into_any(),
             ().into_any(),
@@ -823,7 +827,7 @@ impl Fields {
 fn foot(
     controls: &Controls,
     draft: Draft,
-    sheets: Sheets,
+    filters: &Filters,
     fields: Vec<&'static str>,
 ) -> Vec<AnyView> {
     let clear = {
@@ -835,15 +839,17 @@ fn foot(
             draft.sort.set(ListSort::Name);
         })
     };
-    actions(controls, draft, sheets, clear)
+    actions(controls, draft, filters, clear)
 }
 
 fn actions(
     controls: &Controls,
     draft: Draft,
-    sheets: Sheets,
+    filters: &Filters,
     clear: Callback<Opener>,
 ) -> Vec<AnyView> {
+    let sheets = filters.sheets;
+    let spell_rows = filters.spell_rows;
     let count = {
         let controls = controls.fields();
         Signal::derive(move || {
@@ -861,6 +867,9 @@ fn actions(
             let sort = draft.sort.get_untracked();
             let changed = controls.applied.with_untracked(|a| *a != choices)
                 || controls.sort.get_untracked() != sort;
+            if let Some(rows) = spell_rows {
+                rows.apply();
+            }
             sheets.close_all(Close::Done);
             if changed {
                 let controls = controls.clone();
@@ -941,7 +950,7 @@ fn filter_sheet(
         title.into_any(),
         ().into_any(),
         body,
-        foot(controls, draft, sheets, fields),
+        foot(controls, draft, filters, fields),
     )
 }
 
@@ -1011,8 +1020,8 @@ fn filter_body(
             .collect();
         body.push(chip_group("Order", chips));
     }
-    if let Some(extra) = &filters.extra {
-        body.push(extra());
+    if let Some(rows) = filters.spell_rows {
+        body.push(rows.chips());
     }
     // The strip's row leads the long ones.
     cast_iron_sort::sort_by_key(&mut long, |(_, _, of_strip)| !*of_strip);
