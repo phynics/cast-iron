@@ -131,6 +131,35 @@ installedTest("Attack links use the line matches and preserve the printed words 
 
 const attack = (page: Page, name: string) =>
   page.locator(".stat-block dd").getByRole("link", { name, exact: true });
+installedTest("Without native popovers the printed SQ links stay usable", async ({ page }) => {
+  await installLibrary(page);
+  await page.evaluate(() => Reflect.deleteProperty(HTMLElement.prototype, "showPopover"));
+  await open(page, "ref/monster/akhlut");
+  await expect(page.locator(".stat-block .term")).toHaveCount(0);
+  const links = page.locator(".stat-block dd a.xref");
+  await expect(links).toHaveText(["grab", "change shape", "beast shape III", "hold breath"]);
+  await expect(links.nth(1)).toHaveAttribute("href", "#/entry/ref/umr/change-shape");
+  await expect(links.nth(2)).toHaveAttribute("href", "#/entry/ref/spell/beast-shape-3");
+  await links.last().click();
+  await expect(page.getByTestId("entry-title")).toHaveText("Hold Breath");
+});
+
+installedTest("Disabled attack rules keep only their original destinations", async ({ page }) => {
+  await installLibrary(page);
+  const wyvern = "ref/monster/aashaqs-wyvern";
+  await open(page, wyvern);
+  await expect(attack(page, "poison")).toHaveCount(1);
+  await expect(attack(page, "rake")).toHaveCount(1);
+  await writeMeta(page, "disabled_books", corpus.catalog.sources.map(source => source.id)
+    .filter(id => id !== "isles-of-the-shackles"));
+  await page.reload();
+  await expect(attack(page, "grab")).toHaveAttribute("href", "#/entry/ref/umr/grab");
+  await expect(attack(page, "poison")).toHaveCount(0);
+  await expect(attack(page, "rake")).toHaveCount(0);
+  await label(page, "Special Attacks").click();
+  await expect(note(page).getByRole("link")).toHaveText("Breath Weapon");
+});
+
 const preview = (page: Page) => page.locator("#rule-link-preview");
 
 async function centeredAttack(page: Page) {
@@ -203,11 +232,7 @@ installedTest("Touch reads one attack offline and gives the link or Open the nex
   await expect(page).toHaveURL(/entry\/ref\/rule\/charge$/);
 });
 
-installedTest("Touch never waits for a delayed offline stat text or a missing one", async ({ page, hasTouch, context, server }) => {
-  installedTest.skip(!hasTouch, "Touch interaction");
-  await installLibrary(page);
-  await waitControlled(page);
-  await goOffline(context, server);
+async function delayStatText(page: Page) {
   await page.evaluate(() => {
     const match = Cache.prototype.match;
     Cache.prototype.match = async function (request, options) {
@@ -221,6 +246,43 @@ installedTest("Touch never waits for a delayed offline stat text or a missing on
   await open(page, "ref/monster/akhlut");
   // The read started with the creature, before a touch.
   await page.waitForFunction(() => Boolean(Reflect.get(window, "resumeStatText")));
+}
+
+installedTest("SQ destinations work while offline details load and keep focus as they arrive", async ({ page, context, server }) => {
+  await installLibrary(page);
+  await waitControlled(page);
+  await goOffline(context, server);
+  await delayStatText(page);
+  const sq = label(page, "SQ");
+  await sq.click();
+  const links = note(page).getByRole("link");
+  await expect(links).toHaveText(["Change Shape", "Beast Shape III", "Hold Breath", "Snow Walking"]);
+  await expect(links.nth(1)).toHaveAttribute("href", "#/entry/ref/spell/beast-shape-3");
+  await expect(note(page)).not.toContainText(texts.get("ref/umr/hold-breath").text);
+  await links.nth(1).click();
+  await expect(page.getByTestId("entry-title")).toHaveText("Beast Shape III");
+  await page.goBack();
+  await expect(page.getByTestId("entry-title")).toHaveText("Akhlut");
+  await label(page, "Feats").click();
+  await expect(note(page).getByRole("link")).toHaveCount(9);
+  await sq.press("Enter");
+  const hold = note(page).getByRole("link", { name: "Hold Breath" });
+  await hold.focus();
+  await page.evaluate(() => Reflect.get(window, "resumeStatText")());
+  await expect(note(page)).toContainText(texts.get("ref/umr/hold-breath").text);
+  await expect(hold).toBeFocused();
+  await expect(hold).toBeInViewport();
+  await expect(page.locator(".term-note[data-placed]")).toHaveCount(1);
+  await page.keyboard.press("Escape");
+  await expect(note(page)).toHaveCount(0);
+});
+
+installedTest("Touch never waits for a delayed offline stat text or a missing one", async ({ page, hasTouch, context, server }) => {
+  installedTest.skip(!hasTouch, "Touch interaction");
+  await installLibrary(page);
+  await waitControlled(page);
+  await goOffline(context, server);
+  await delayStatText(page);
   await attack(page, "grab").tap();
   await expect(page.getByTestId("entry-title")).toHaveText("Grab");
   await page.evaluate(() => Reflect.get(window, "resumeStatText")());

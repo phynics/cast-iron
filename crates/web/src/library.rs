@@ -167,6 +167,7 @@ struct Inner {
     rule_lists: LoadOnce<Option<Rc<RuleLists>>>,
     stats: LoadOnce<Rc<StatIndex>>,
     stat_texts: LoadOnce<Option<Rc<StatTexts>>>,
+    stat_texts_loaded: RwSignal<bool>,
     feat_prerequisites: LoadOnce<Option<Rc<FeatPrerequisites>>>,
     favored_class_options: LoadOnce<Option<Rc<FavoredClassOptions>>>,
     race_facts: LoadOnce<Option<Rc<RaceFactsIndex>>>,
@@ -390,6 +391,7 @@ impl Library {
             rule_lists: LoadOnce::default(),
             stats: LoadOnce::default(),
             stat_texts: LoadOnce::default(),
+            stat_texts_loaded: RwSignal::new(false),
             feat_prerequisites: LoadOnce::default(),
             favored_class_options: LoadOnce::default(),
             race_facts: LoadOnce::default(),
@@ -1273,6 +1275,12 @@ impl Library {
         .await
     }
 
+    /// An open label can fill in its catalog links as each optional read completes.
+    pub fn track_stat_details(&self) {
+        self.0.stat_texts_loaded.track();
+        self.0.revisions_loaded.track();
+    }
+
     /// An individual preview must never hold up navigation for a read.
     pub fn ready_stat_texts(&self) -> Option<Rc<StatTexts>> {
         self.0.stat_texts.borrow().clone().flatten()
@@ -1291,10 +1299,15 @@ impl Library {
     /// The short texts of the terms in stat blocks, preloaded with a creature. `Ok(None)` for
     /// a library built before the file (#1155).
     pub async fn stat_texts(&self) -> Result<Option<Rc<StatTexts>>, LibraryError> {
-        self.lazy(&self.0.stat_texts, STAT_TERMS_FILE, |texts: StatTexts| {
-            texts
-        })
-        .await
+        let result = self
+            .lazy(&self.0.stat_texts, STAT_TERMS_FILE, |texts: StatTexts| {
+                texts
+            })
+            .await;
+        if result.is_ok() && self.0.stat_texts_loaded.try_get_untracked() == Some(false) {
+            self.0.stat_texts_loaded.set(true);
+        }
+        result
     }
 
     /// The prerequisite line of each feat, for the rows of the feat list. `Ok(None)` for a

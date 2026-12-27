@@ -103,6 +103,10 @@ pub(super) fn value_links(
 }
 
 pub(super) fn apply(layout: &mut Layout, lines: &[Line], linked: &mut Vec<EntryId>) {
+    // A frame starts a fresh stat set, even if the attacks are in a later block.
+    if layout.framed {
+        linked.clear();
+    }
     if lines.is_empty() {
         return;
     }
@@ -171,6 +175,34 @@ mod tests {
                 c: vec![link("swallow-whole", "Swallow-Whole")]
             }]
         );
+    }
+
+    #[test]
+    fn a_new_frame_resets_the_first_mention_even_before_its_attack_lines() {
+        let lines = [Line {
+            block: 0,
+            label: "Melee".into(),
+            terms: std::rc::Rc::new(vec![Term::Entry(id("grab"))]),
+        }];
+        let attack = cast_iron_schema::stat_layout::plain(&[cast_iron_schema::StatRow {
+            label: "Melee".into(),
+            value: vec![Inline::text("grab")],
+        }]);
+        let mut linked = Vec::new();
+        let mut first = attack.clone();
+        apply(&mut first, &lines, &mut linked);
+        assert_ne!(first, attack);
+        let mut repeated = attack.clone();
+        apply(&mut repeated, &lines, &mut linked);
+        assert_eq!(repeated, attack);
+        let mut frame = Layout {
+            framed: true,
+            ..Layout::default()
+        };
+        apply(&mut frame, &[], &mut linked);
+        let mut second = attack;
+        apply(&mut second, &lines, &mut linked);
+        assert_eq!(first, second);
     }
 
     #[test]

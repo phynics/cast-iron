@@ -828,9 +828,6 @@ impl Renderer {
                     .stat_lines
                     .remove(&std::ptr::from_ref(item))
                     .unwrap_or_default();
-                if layout.framed {
-                    self.linked_attacks.clear();
-                }
                 super::stat_links::apply(&mut layout, &self.block_lines, &mut self.linked_attacks);
                 self.stat_block(&layout)
             }
