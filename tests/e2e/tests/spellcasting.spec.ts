@@ -199,18 +199,22 @@ for (const missing of [false, true]) {
         return match.call(this, request, options);
       };
     }, missing);
-    await list.selectOption({ label: "Sorcerer" });
+    await list.selectOption({ label: "Wizard" });
     const slots = page.getByRole("button", { name: /^Slots for each level/ });
     await expect(slots).toContainText("Reading the class table");
     await slots.click();
     const sheet = page.getByRole("dialog");
     await field(sheet, "1st level").fill("5");
+    await field(sheet, "2nd level").fill("1");
+    await field(sheet, "2nd level").fill("0");
     await press(sheet, "Back");
     await page.evaluate(() => (window as unknown as { resumeTable: () => void }).resumeTable());
-    await expect(slots).toContainText("Counted by hand5");
-    await expect(field(page, missing ? "Ability score" : "Charisma")).toBeVisible();
+    await expect(slots).toContainText(missing ? "Counted by hand5" : "Counted by hand6");
+    await expect(field(page, missing ? "Ability score" : "Intelligence")).toBeVisible();
     await press(page, "Create");
-    await expect(left(page, missing ? "1st level: 0 of 5 left" : "1st level: 5 of 5 left")).toBeVisible();
+    await expect(left(page, missing ? "1st level: 0 of 5 left" : "1st level: 0 of 6 left")).toBeVisible();
+    if (!missing) await expect(level(page, "1st level")).toContainText("School");
+    await expect(level(page, "2nd level")).toHaveCount(0);
   });
 }
 
