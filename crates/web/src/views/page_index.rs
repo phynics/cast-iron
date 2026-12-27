@@ -19,6 +19,7 @@ use crate::page_index::{Note, Row, place_name, row_of};
 use crate::route::{self, Route, Stop, use_route};
 use crate::scroll_mark::{Landed, Layout, ScrollMark};
 use crate::views::filter_menu::focus_without_scroll;
+use crate::views::fresh::IntoFresh;
 use crate::views::icons;
 use crate::views::util::Shared;
 use cast_iron_schema::EntryId;
@@ -31,7 +32,7 @@ use wasm_bindgen::{JsCast, closure::Closure};
 /// the finger is up.
 const AFTER_TAP: Duration = Duration::from_millis(300);
 
-const BUTTON_ID: &str = "page-index-button";
+pub(super) const BUTTON_ID: &str = "page-index-button";
 const PANEL_ID: &str = "page-index-panel";
 
 /// The link after the last row, to a page that belongs to the entry (the spell list of a class).
@@ -285,6 +286,7 @@ pub fn PageIndex(
     let list = NodeRef::<leptos::html::Div>::new();
     let nav = NodeRef::<leptos::html::Nav>::new();
     let open = RwSignal::new(false);
+    let follow_link = super::dialog_entries::phone_panel(open, BUTTON_ID);
     // The row that the address names. An address that names a place this page lacks opens at the
     // top, and an `a=` wins over an `s=`.
     let named = {
@@ -349,7 +351,7 @@ pub fn PageIndex(
     };
     let toggle = move |_| {
         if open.get_untracked() {
-            open.set(false);
+            dismiss();
             return;
         }
         open.set(true);
@@ -370,6 +372,14 @@ pub fn PageIndex(
             }
         });
     };
+    // On iPhone a press can focus <main> before the click. That focusout would hide
+    // the panel and leave the click with no link. Let the jump move focus instead.
+    let keep_focus = move |event: web_sys::MouseEvent| {
+        if open.get_untracked() && super::spellcasting::plain_click(&event) {
+            event.prevent_default();
+        }
+    };
+    // Each index builds its list once. Its mark and links update in place through signals.
     let link = {
         let (rows, mark) = (rows.clone(), mark.clone());
         move |at: usize| {
@@ -396,9 +406,10 @@ pub fn PageIndex(
                     return;
                 }
                 mark.choose(stop.is_some().then_some(at));
-                // The address already names this place, so the link would change nothing and the
-                // page would stay where the reader scrolled it.
-                let here = current.get_untracked() == untrack(&target);
+                // Same-address rows need their own stop (all Legal rows share a URL).
+                // Only a cart underneath defers the jump until both entries have closed.
+                let here = current.get_untracked() == untrack(&target)
+                    && !(open.get_untracked() && route::layer_level(super::cart::BAR_ID) > 0);
                 if here {
                     event.prevent_default();
                 }
@@ -437,13 +448,14 @@ pub fn PageIndex(
                 view! { <span class="jump-count">{level}{text}</span> }
             });
             view! {
-                <a href=href class:is-chosen=row.chosen aria-current=move || is_current().then_some("true") on:click=choose>
+                <a href=href class:is-chosen=row.chosen aria-current=move || is_current().then_some("true")
+                    on:mousedown=keep_focus on:click=choose>
                     <span>{row.name.clone()}{tag}</span>
                     " "
                     {note}
                 </a>
             }
-            .into_any()
+            .into_fresh()
         }
     };
     let parts: Vec<usize> = (0..rows.len()).filter(|&at| !rows[at].nested).collect();
@@ -453,16 +465,16 @@ pub fn PageIndex(
         .map(|(n, &at)| {
             let end = parts.get(n + 1).copied().unwrap_or(rows.len());
             let features: Vec<AnyView> = (at + 1..end)
-                .map(|at| view! { <li>{link(at)}</li> }.into_any())
+                .map(|at| view! { <li>{link(at)}</li> }.into_fresh())
                 .collect();
             let features = (!features.is_empty()).then(|| view! { <ol>{features}</ol> });
-            view! { <li>{link(at)}{features}</li> }.into_any()
+            view! { <li>{link(at)}{features}</li> }.into_fresh()
         })
         .collect_view();
     let out = out.map(|out| {
         view! {
             <li>
-                <a class="page-index-out" href=out.href>
+                <a class="page-index-out" href=out.href on:mousedown=keep_focus>
                     <span>{out.name}</span>
                     " "
                     <span class="jump-count">{out.count}</span>
@@ -534,6 +546,7 @@ pub fn PageIndex(
                 id=PANEL_ID
                 class="page-index-list"
                 node_ref=list
+                on:click=follow_link
                 on:pointerenter=pointer_on
                 on:pointerleave=pointer_off
             >
@@ -541,4 +554,5 @@ pub fn PageIndex(
             </div>
         </nav>
     }
+    .into_fresh()
 }

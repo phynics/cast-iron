@@ -19,7 +19,7 @@ use crate::views::crumbs::{Crumb, Crumbs};
 use crate::views::fresh::IntoFresh as _;
 use crate::views::icons;
 use crate::views::list_controls::{
-    Controls, Extra, Filters, LIST_ID, TITLE_ID, chip, chip_group, controls_row, strip_frame,
+    Controls, Filters, LIST_ID, TITLE_ID, chip, chip_group, controls_row, strip_frame,
 };
 use crate::views::list_parts::{Part, drawn_near_reader};
 use crate::views::live_list::{Facets, LoadedFacets, RouteWith, named_books};
@@ -313,23 +313,47 @@ fn density_button(said: RwSignal<&'static str>) -> AnyView {
             {move || app.density.get().other().rows_label()}
         </button>
     }
-    .into_any()
+    // Mounted only on entering the wide layout. The label updates in place.
+    .into_fresh()
 }
 
-/// The same choice in the sheet of a phone.
-fn density_chips(said: RwSignal<&'static str>) -> AnyView {
-    let app = use_app();
-    let chips = [Density::Expanded, Density::Compact]
-        .into_iter()
-        .map(|density| {
-            chip(
-                density.label().to_string(),
-                Signal::derive(move || app.density.get() == density),
-                Callback::new(move |()| choose_density(app.density, density, said)),
-            )
-        })
-        .collect();
-    chip_group("Rows", chips)
+/// The phone sheet keeps a pending choice across field switches. Until the reader
+/// picks a layout, follow the saved preference (including changes from other tabs).
+#[derive(Clone, Copy)]
+pub(super) struct SpellRows {
+    shown: RwSignal<Density>,
+    pending: RwSignal<Option<Density>>,
+    said: RwSignal<&'static str>,
+}
+
+impl SpellRows {
+    pub(super) fn reset(self) {
+        self.pending.set(None);
+    }
+
+    pub(super) fn apply(self) {
+        if let Some(next) = self.pending.get_untracked()
+            && next != self.shown.get_untracked()
+        {
+            choose_density(self.shown, next, self.said);
+        }
+    }
+
+    pub(super) fn chips(self) -> AnyView {
+        let chips = [Density::Expanded, Density::Compact]
+            .into_iter()
+            .map(|density| {
+                chip(
+                    density.label().to_string(),
+                    Signal::derive(move || {
+                        self.pending.get().unwrap_or_else(|| self.shown.get()) == density
+                    }),
+                    Callback::new(move |()| self.pending.set(Some(density))),
+                )
+            })
+            .collect();
+        chip_group("Rows", chips)
+    }
 }
 
 fn choose_density(shown: RwSignal<Density>, next: Density, said: RwSignal<&'static str>) {
@@ -448,7 +472,8 @@ impl Levels {
                 }
             })
             .collect_view();
-        let list = view! { <ul class="single-choices">{links}</ul> }.into_any();
+        // Each opening builds a new sheet with a fixed set of levels.
+        let list = view! { <ul class="single-choices">{links}</ul> }.into_fresh();
         sheets.frame(
             "Go to a level".into_any(),
             ().into_any(),
@@ -682,7 +707,8 @@ fn ListPage(lists: Shared<SpellLists>, class: String, library: Library) -> impl 
     let strip = strip_frame(
         format!("{name} spell levels"),
         "level-strip",
-        items.into_any(),
+        // The class owns a fixed list of levels. Each link updates its count in place.
+        items.into_fresh(),
         track,
     );
 
@@ -699,7 +725,6 @@ fn ListPage(lists: Shared<SpellLists>, class: String, library: Library) -> impl 
     };
     let said = RwSignal::new("");
     let sheets = Sheets::new(TITLE_ID, on(|()| {}));
-    let rows_chips: Extra = Shared::new(Box::new(move || density_chips(said)));
     let edit = NameEdit::new(|route, name| match route {
         Route::SpellList {
             class,
@@ -724,7 +749,11 @@ fn ListPage(lists: Shared<SpellLists>, class: String, library: Library) -> impl 
         ],
         strip: None,
         order: None,
-        extra: Some(rows_chips),
+        spell_rows: Some(SpellRows {
+            shown: app.density,
+            pending: RwSignal::new(None),
+            said,
+        }),
         sheets,
     };
     let field = edit.field(FILTER_BY_NAME.to_string(), text.into());
