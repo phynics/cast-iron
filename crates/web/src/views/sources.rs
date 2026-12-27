@@ -145,7 +145,6 @@ pub fn citation_text(row: &SourceRow) -> String {
 }
 
 /// The whole line, for tests and for callers that only need its text.
-#[cfg(test)]
 pub fn line_text(rows: &[SourceRow]) -> String {
     if rows.is_empty() {
         return String::new();

@@ -46,6 +46,8 @@ use leptos::task::spawn_local;
 #[derive(Clone)]
 pub enum Boot {
     Starting,
+    /// A plain entry address with no active or unfinished library.
+    Visitor,
     /// No usable library. `notice` says why, when a library was expected.
     Install {
         notice: Option<InstallNotice>,
@@ -229,7 +231,7 @@ fn refresh_applies(shown: Option<&str>, stale: &str, loaded: &str) -> bool {
 }
 
 /// Decides between installer and Reader. `active_library` is the only source of "ready".
-async fn boot_check() -> Boot {
+pub(crate) async fn boot_check() -> Boot {
     #[cfg(feature = "single-file")]
     if SINGLE_FILE {
         return crate::single_file::boot().await;
@@ -239,7 +241,15 @@ async fn boot_check() -> Boot {
         Err(_) if !js::browser_features().indexed_db => Boot::Install { notice: None },
         Err(error) => Boot::Fatal(error.to_string()),
         Ok(None) => {
-            if store::pending_install().await.ok().flatten().is_none() {
+            let Ok(pending) = store::pending_install().await else {
+                return Boot::Install { notice: None };
+            };
+            if pending.is_none() {
+                if views::visitor::destination(&Route::parse(&route::current_hash())).is_some()
+                    && js::browser_features().crypto_subtle
+                {
+                    return Boot::Visitor;
+                }
                 return Boot::Install { notice: None };
             }
             // The marker means a download that stopped, or one that another tab is still running.
@@ -395,6 +405,7 @@ pub fn App() -> impl IntoView {
             Boot::Starting => view! {
                 <div class="app app-loading" role="status">"Loading Cast Iron…"</div>
             }.into_any(),
+            Boot::Visitor => view! { <views::visitor::Visitor /> }.into_any(),
             Boot::Install { notice } => view! { <InstallerScreen notice /> }.into_any(),
             Boot::OtherTab => view! { <OtherTabScreen /> }.into_any(),
             Boot::Ready(library) => view! { <Reader library /> }.into_any(),
