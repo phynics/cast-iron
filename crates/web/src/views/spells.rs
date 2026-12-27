@@ -90,10 +90,21 @@ fn class_jump(list: &SpellListClass) -> impl IntoView + use<> {
     let total = list_total(list);
     let label = format!("{} spells, {}", list.name, spells_noun(total));
     view! {
-        <li>
-            <a class="jump class-jump" href=href aria-label=label>
-                <span>{list.name.clone()}</span>
-                <small class="muted">{fmt::count(total)}</small>
+        <li class="chain-branch">
+            <details name="spell-classes" data-keep=list.name.clone()>
+                <summary class="chain-row">
+                    {icons::chevron_right("disclosure-chevron")}
+                    <span class="chain-name">{list.name.clone()}</span>
+                    <span class="muted chain-count">{fmt::count(total)}</span>
+                </summary>
+                <nav class="spell-box" aria-label=format!("{} spell levels", list.name)>
+                    <ol style=("--n", list.levels.len().to_string())>
+                        {super::class_card::level_cells(list)}
+                    </ol>
+                </nav>
+            </details>
+            <a class="chain-open" href=href aria-label=label.clone() title=label>
+                {icons::arrow_right("chain-arrow")}
             </a>
         </li>
     }
@@ -129,7 +140,7 @@ pub fn SpellsHub() -> impl IntoView {
                     let more = (!rest.is_empty()).then(|| {
                         view! {
                             <h3 id="other-classes" class="sub-head">"More classes"</h3>
-                            <ul class="jump-list class-picker" aria-labelledby="other-classes">
+                            <ul class="chain-rows class-picker" aria-labelledby="other-classes">
                                 {rest_jumps}
                             </ul>
                         }
@@ -138,9 +149,9 @@ pub fn SpellsHub() -> impl IntoView {
                         <p class="muted list-count" role="status" aria-live="polite">
                             {fmt::pluralize(lists.classes.len(), "spell list", "spell lists")}
                         </p>
-                        <section aria-labelledby="class-lists">
+                        <section class="spell-classes" aria-labelledby="class-lists">
                             <h2 id="class-lists" class="sub-head">"Choose a class"</h2>
-                            <ul class="jump-list class-picker" aria-labelledby="class-lists">
+                            <ul class="chain-rows class-picker" aria-labelledby="class-lists">
                                 {common_jumps}
                             </ul>
                             {more}
@@ -476,11 +487,11 @@ impl Levels {
         )
     }
 
-    fn heading(this: &Shared<Self>, level: u8, count: usize) -> AnyView {
+    fn heading(this: &Shared<Self>, level: u8, count: usize, total: usize) -> AnyView {
         let levels = this.clone();
         let content = move || {
             let label = view! {
-                {level_label(level)}" "<span class="muted">{spells_noun(count)}</span>
+                {level_label(level)}" "<span class="muted">{count_line(count, total, count < total)}</span>
             };
             if levels.wide.get() {
                 return label.into_any();
@@ -800,7 +811,14 @@ fn ListPage(lists: Shared<SpellLists>, class: String, library: Library) -> impl 
             });
             let heads = parts
                 .iter()
-                .map(|part| Levels::heading(&levels, places[part.rows[0]].0, part.rows.len()))
+                .map(|part| {
+                    let level = places[part.rows[0]].0;
+                    let total = counts_for_heads
+                        .iter()
+                        .find(|(l, _)| *l == level)
+                        .map_or(part.rows.len(), |(_, n)| *n);
+                    Levels::heading(&levels, level, part.rows.len(), total)
+                })
                 .collect();
             let draw = {
                 let (lists, library, places) = (lists.clone(), library.clone(), places.clone());
@@ -814,7 +832,8 @@ fn ListPage(lists: Shared<SpellLists>, class: String, library: Library) -> impl 
                             .collect_view();
                         Some((spell_row(&library, spell), mythic))
                     });
-                    rows.collect_view().into_any()
+                    // A chunk draws its rows once. Filtering builds new chunks.
+                    rows.collect_view().into_fresh()
                 }
             };
             let density = app.density.get_untracked().slug();

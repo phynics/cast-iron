@@ -320,6 +320,64 @@ test("Expanded spell facts follow the effect on phones and use desktop columns (
   await expect(dream.locator(".spell-school")).toBeVisible();
 });
 
+test.describe("Spell lists overview", () => {
+  test.use({ hasTouch: true });
+
+  test("one open class, direct levels, whole list and Back by keyboard and touch (#1269)", async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto("#/spells");
+    const picker = page.locator(".class-picker");
+    // Check every class and level against the enabled corpus, including all 40 overlaps.
+    const groups = new Map<string, string[]>();
+    for (const spell of entries) {
+      if (spell.kind !== "spell") continue;
+      for (const pair of spell.fields.levels ?? []) {
+        const key = `${pair.class}/${pair.level}`;
+        if (!groups.has(key)) groups.set(key, []);
+        groups.get(key)!.push(spell.id);
+      }
+    }
+    await expect(picker.locator(".lvl-count")).toHaveCount(groups.size);
+    const cells = await picker.locator(".lvl").evaluateAll((links) => links.map((link) => [
+      decodeURIComponent(link.getAttribute("href")!.slice("#/spells/".length)),
+      Number(link.querySelector(".lvl-count")!.textContent!.replaceAll(",", "")),
+    ] as const));
+    for (const [key, total] of cells) {
+      expect(total, key).toBe(spellChoices(groups.get(key)!, (id) => id).length);
+    }
+    const ranger = picker.locator('details[data-keep="Ranger"]');
+    const summary = ranger.locator("summary");
+    await picker.locator('details[data-keep="Wizard"] summary').tap();
+    await expect(picker.locator("details[open]")).toHaveAttribute("data-keep", "Wizard");
+    await summary.press("Enter");
+    await expect(picker.locator("details[open]")).toHaveAttribute("data-keep", "Ranger");
+    const level = ranger.getByRole("link", { name: /^Ranger level 1,/ });
+    const arrow = picker.getByRole("link", { name: /^Ranger spells,/ });
+    for (const target of [summary, level, arrow]) {
+      const box = (await target.boundingBox())!;
+      expect(Math.min(box.width, box.height)).toBeGreaterThanOrEqual(44);
+    }
+    const count = await level.locator(".lvl-count").innerText();
+    await level.tap();
+    await expect(page).toHaveURL(/spells\/Ranger\/1$/);
+    await expect(levelHead(page, 1)).toBeInViewport();
+    await expect(levelHead(page, 1)).toContainText(`${count} spells`);
+    await page.goBack();
+    await expect(level).toBeVisible();
+    await expect(level).toBeInViewport();
+    await arrow.press("Enter");
+    await expect(page).toHaveURL(/spells\/Ranger$/);
+    await expect(page.locator(".spell-row").first()).toBeVisible();
+    await page.goBack();
+    await expect(level).toBeVisible();
+    await page.setViewportSize({ width: 320, height: 844 });
+    await page.evaluate(() => { document.documentElement.style.fontSize = "200%"; });
+    await picker.locator('details[data-keep="Wizard"] summary').tap();
+    await expect(picker.locator("details[open] .lvl")).toHaveCount(10);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
+  });
+});
+
 test("feat pages preserve printed prerequisites and label alternatives honestly", async ({ page }) => {
   const dependedOn = new Set(entries.flatMap((e) => related(e, "prerequisite").map((r: any) => r.target)));
   const feat = entries.find((e) => e.kind === "feat" && e.fields.prerequisites &&
