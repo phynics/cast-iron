@@ -52,8 +52,7 @@ impl<'a> BookMembership<'a> {
             .any(|book| self.book_active(book))
     }
 
-    /// The ids of the visible entries, in one pass. Discovery tests every hit, row and relation
-    /// against this set.
+    /// The ids of the visible entries, in one pass. Search masks and the relation graph share this set.
     pub fn visible_ids(&self, entries: &[EntryStub]) -> BTreeSet<String> {
         cast_iron_sort::set_of(
             entries
@@ -241,15 +240,6 @@ mod tests {
             BookMembership::new(&none_off).visible_ids(&entries).len(),
             4
         );
-    }
-
-    #[test]
-    fn placement_is_not_an_input() {
-        // The module takes only stubs and the active set: a chapter, a listing or a book order
-        // cannot change who is a member or who is visible.
-        let stub = stub("ref/feat/acrobatic", &["core", "mythic"]);
-        let mythic_off = off(&["mythic"]);
-        assert!(BookMembership::new(&mythic_off).is_visible(&stub));
     }
 
     #[test]

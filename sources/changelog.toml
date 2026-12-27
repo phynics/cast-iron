@@ -21,6 +21,7 @@
 version = "1.6.1"
 corpus = "v1.0.0"
 app = [
+  "The app takes less space and does less work when opening Home and searching your books.",
   "Feat pages separate prerequisites and benefits, then show the next feats and a link to the whole chain.",
   "In Spell lists, unfold a class to pick a level or use its arrow to open the whole list.",
   "Expanded spell rows on phones put the effect under the name and the save, school and book together below it.",

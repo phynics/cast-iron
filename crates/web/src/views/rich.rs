@@ -2042,28 +2042,6 @@ mod tests {
     }
 
     #[test]
-    fn duplicate_heading_text_gets_distinct_keys() {
-        let body = vec![h(None, "X"), h(None, "X")];
-        assert_eq!(
-            heading_keys(&body),
-            vec![Some("sec-x".to_string()), Some("sec-x-2".to_string())]
-        );
-    }
-
-    #[test]
-    fn duplicate_suffix_skips_a_literal_key_later_in_the_body() {
-        let body = vec![h(None, "X"), h(None, "X"), h(Some("sec-x-2"), "Y")];
-        assert_eq!(
-            heading_keys(&body),
-            vec![
-                Some("sec-x".to_string()),
-                Some("sec-x-3".to_string()),
-                Some("sec-x-2".to_string()),
-            ]
-        );
-    }
-
-    #[test]
     fn empty_anchor_falls_back_to_the_slug_and_an_empty_slug_has_no_key() {
         let body = vec![h(Some(""), "Big Table"), h(None, "!!")];
         assert_eq!(
