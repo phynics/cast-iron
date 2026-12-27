@@ -171,6 +171,27 @@ impl Preview {
         self.content.set(None);
     }
 
+    fn escape(self) {
+        // Return only focus that would otherwise disappear with Open. While the
+        // note is still visible, focusin recognises its trigger and won't reopen it.
+        if document()
+            .active_element()
+            .is_some_and(|el| el.id() == "open-stat-rule")
+            && let Some(link) = self.state.with_value(|state| {
+                let trigger = state.active.as_ref()?;
+                trigger.touch.then(|| trigger.link.clone())
+            })
+            && link.is_connected()
+        {
+            let options = web_sys::FocusOptions::new();
+            options.set_prevent_scroll(true);
+            let _ = link
+                .unchecked_ref::<HtmlElement>()
+                .focus_with_options(&options);
+        }
+        self.dismiss();
+    }
+
     fn trigger(self, link: Element, focused: bool, library: &Library) {
         let showing = focused && self.visible();
         let keep_current = self.state.try_update_value(|state| {
@@ -393,7 +414,7 @@ impl Preview {
         let listener =
             Closure::<dyn FnMut(Event)>::new(move |event: Event| match event.type_().as_str() {
                 "keydown" if event.unchecked_ref::<KeyboardEvent>().key() == "Escape" => {
-                    self.dismiss()
+                    self.escape()
                 }
                 "pointerdown" => self.down(event.unchecked_ref()),
                 "contextmenu" | "pointercancel" => self.state.update_value(|s| s.finger = None),

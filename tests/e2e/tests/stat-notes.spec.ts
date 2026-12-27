@@ -232,6 +232,33 @@ installedTest("Touch reads one attack offline and gives the link or Open the nex
   await expect(page).toHaveURL(/entry\/ref\/rule\/charge$/);
 });
 
+installedTest("Escape returns focus from Open to the touched rule only", async ({ page, hasTouch }) => {
+  installedTest.skip(!hasTouch, "Touch interaction");
+  await installLibrary(page);
+  await open(page, "ref/monster/akhlut");
+  const grab = await centeredAttack(page);
+  const openGrab = preview(page).getByRole("link", { name: "Open Grab" });
+  await grab.tap();
+  await expect(openGrab).toBeFocused();
+  const offset = await page.evaluate(() => scrollY);
+  await page.keyboard.press("Escape");
+  await expect(grab).toBeFocused();
+  await expect(grab).not.toHaveAttribute("aria-describedby");
+  // A focus-triggered or delayed hover preview must not come back.
+  await page.waitForTimeout(400);
+  await expect(preview(page)).toBeHidden();
+  expect(await page.evaluate(() => scrollY)).toEqual(offset);
+
+  await grab.tap();
+  await expect(openGrab).toBeFocused();
+  const melee = label(page, "Melee");
+  await melee.focus();
+  await expect(openGrab).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(preview(page)).toBeHidden();
+  await expect(melee).toBeFocused();
+});
+
 async function delayStatText(page: Page) {
   await page.evaluate(() => {
     const match = Cache.prototype.match;
