@@ -424,6 +424,14 @@ fn EntryInner(id: EntryId, anchor: Option<String>, book: Option<String>) -> impl
     let link = route::use_route().get_untracked().arch().cart.picks;
     let entry = local_resource(async move {
         let entry = fetch_library.entry(&fetch_id).await?;
+        // Start the optional note read alongside the page, never on the first tap.
+        if entry.kind == EntryKind::Creature {
+            let library = fetch_library.clone();
+            leptos::task::spawn_local(async move {
+                let _ = library.stat_texts().await;
+                let _ = library.revisions().await;
+            });
+        }
         let wanted = needs(entry.kind);
         let mut indexes = Indexes::default();
         let revisions = if wanted.relations {

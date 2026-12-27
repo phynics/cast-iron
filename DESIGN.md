@@ -741,10 +741,12 @@ Printed statistics read as in the books: run-in lines between two accent rules, 
 **Notes on a line.** On a creature, a label is a button (`.term`) when its line has a term with a short text ([decision](docs/decisions/2026-12-25-a-stat-line-explains-its-terms.md)). A press opens one note with every such term of the line.
 
 - **What gets a note.** Universal monster rules, spells, feats, the creature's own abilities, and the values AC, space and reach, CMB and critical range. A name that no entry or more than one entry has gets no text. A line without a text keeps a plain label. Only creatures have notes.
-- **Mark.** A dotted underline in `--control-edge`, in `--accent` under a pointer and while the note is open. A solid underline stays the sign of a link, and the words of the line get no new links. Paper shows no mark.
+- **Mark.** A dotted underline in `--control-edge`, in `--accent` under a pointer and while the note is open. A solid underline marks a link. In Melee, Ranged and Special Attacks, link the first mention of each universal monster rule unless the creature has its own ability of that name. Other links stay when the note has no route to the same destination ([decision](docs/decisions/2026-12-27-creature-attack-links.md)). Paper shows no mark.
 - **Note** (`.term-note`). The surface, border and shadow of the link preview, at most 30 rem wide and 480 px high, with its own scroll. A row has the name as a link to the entry, the book with its page, and one sentence. An ability of the creature says `Below` and leads down the page. A term without a sentence is its name alone.
 - **Behaviour.** A second press, a press elsewhere or Escape closes it. The focus stays on the label, and Tab goes into the note. It opens under the line, or above it when there is more room, and moves with the page. Nothing on the page moves.
 - **Press area.** It reaches past the word; in the strip it is the whole cell, under any link in it.
+
+**Individual links in creature statistics.** Hover or keyboard focus shows a ready text in the inline rule preview. A first touch shows that one term below its line, or above when space requires it. Tint the word and show an `Open` link naming the destination. The reader can pause before tapping the word again or using `Open`. Another link replaces the note. A dotted label opens its own note. A press elsewhere, Escape, page scroll or navigation closes the preview. A link without ready text opens immediately ([decision](docs/decisions/2026-12-27-touch-a-creature-rule.md)).
 
 #### Class summary card
 

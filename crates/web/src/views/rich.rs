@@ -333,6 +333,7 @@ struct Renderer {
     /// that is drawn now.
     stat_lines: BTreeMap<*const Block, Vec<stat_note::Line>>,
     block_lines: Vec<stat_note::Line>,
+    linked_attacks: Vec<EntryId>,
     /// Lowercase labels of the stat rows that a revision changed.
     changed: BTreeSet<String>,
     /// The headings where a class page's sections start, by heading key.
@@ -467,6 +468,7 @@ impl Renderer {
             ),
             stat_lines: BTreeMap::new(),
             block_lines: Vec::new(),
+            linked_attacks: Vec::new(),
             changed: BTreeSet::new(),
             marks: BTreeMap::new(),
             progressions: 0,
@@ -835,7 +837,7 @@ impl Renderer {
                 view! { <blockquote>{self.blocks(content)}</blockquote> }.into_any()
             }
             Block::StatBlock { rows, .. } => {
-                let layout = self
+                let mut layout = self
                     .layouts
                     .remove(&std::ptr::from_ref(item))
                     .unwrap_or_else(|| stat_layout::plain(rows));
@@ -843,6 +845,7 @@ impl Renderer {
                     .stat_lines
                     .remove(&std::ptr::from_ref(item))
                     .unwrap_or_default();
+                super::stat_links::apply(&mut layout, &self.block_lines, &mut self.linked_attacks);
                 self.stat_block(&layout)
             }
             Block::EntryLink { target, title } => {
@@ -1826,6 +1829,10 @@ pub fn RichBody(
         .with_slot(archetype_list);
     renderer.class_page = class_page;
     renderer.feat = feat;
+    let creature = entry.as_ref().is_some_and(|id| {
+        use_context::<Library>().and_then(|lib| lib.stub(id).map(|stub| stub.kind))
+            == Some(EntryKind::Creature)
+    });
     let content = match entry {
         Some(entry) => renderer.entry_body(&body, entry, book, &plan),
         None => renderer.blocks(&body),
@@ -1838,7 +1845,7 @@ pub fn RichBody(
             }
         });
     }
-    super::link_preview::prose(content, companion_sheet)
+    super::link_preview::prose(content, companion_sheet, creature)
 }
 
 #[cfg(test)]
