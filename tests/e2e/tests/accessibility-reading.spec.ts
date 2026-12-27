@@ -2,6 +2,7 @@ import type { Locator, Page } from "@playwright/test";
 import { installedTest as test, expect, goOffline, loadCorpus } from "./fixtures";
 import { withFailureTimeline } from "./failure-timeline";
 import {
+  afterRouteFrame,
   allSpellRows,
   bodyHeadings,
   bodyLinks,
@@ -694,14 +695,25 @@ test("Large text gives a field and a name the room that the control beside it to
 
   // A class spell list, in both row forms: every name is whole.
   await page.goto("#/spells/Wizard");
-  await expect(page.locator(".spell-name").first()).toBeVisible();
-  await allSpellRows(page);
-  expect(await cut(".spell-name")).toEqual([]);
+  const list = page.locator(".spell-list");
+  const checkSpellNames = async (density: "wide" | "compact") => {
+    await expect(list).toHaveAttribute("data-density", density);
+    await expect(list.locator(".spell-name").first()).toBeVisible();
+    // At 200% the Wizard list can take many frames to replace its last placeholder.
+    await expect(list.locator(".rows-to-come")).toHaveCount(0, { timeout: 60_000 });
+    await allSpellRows(page);
+    await afterRouteFrame(page);
+    await expect(list.locator(".spell-name:visible")).toHaveCount(await list.locator(".spell-row").count());
+    expect(await cut(".spell-name"), density).toEqual([]);
+    expect(await overflow(), density).toBeLessThanOrEqual(0);
+  };
+  await checkSpellNames("wide");
   await page.locator(".named-fields").getByRole("button", { name: /^More/ }).click();
-  await page.getByRole("button", { name: "Compact", exact: true }).click();
-  await page.keyboard.press("Escape");
-  expect(await cut(".spell-name")).toEqual([]);
-  expect(await overflow()).toBeLessThanOrEqual(0);
+  const sheet = page.locator("dialog[open]");
+  await sheet.getByRole("button", { name: "Compact", exact: true }).click();
+  await sheet.getByRole("button", { name: /^Show [\d,]+ spells$/ }).click();
+  await expect(sheet).toHaveCount(0);
+  await checkSpellNames("compact");
 
   // Manage books: the presets, and a code of nine characters.
   await page.goto("#/books/manage");

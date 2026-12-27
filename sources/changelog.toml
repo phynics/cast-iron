@@ -24,7 +24,9 @@ app = [
   "In Spell lists, unfold a class to pick a level or use its arrow to open the whole list.",
   "Expanded spell rows on phones put the effect under the name and the save, school and book together below it.",
   "Class lists show the numbered spell once, with a link to all its versions here and on the spell page.",
+  "On phones, cancelling spell filters keeps your previous row layout.",
   "On a phone, see your filters for animal forms, monster rules and occult rituals and switch class option groups without scrolling sideways.",
+  "On a phone, Back closes Sections, your cart or the iPhone install guide and keeps your place.",
   "Spellcasting counts spells known at each level and lets you mark extra spells.",
   "On phones, the page index stays where you scroll after you lift your finger.",
 ]

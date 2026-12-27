@@ -559,7 +559,25 @@ installedTest("Spell list density at 390 px: Compact is two lines, toggles witho
   await openSheet();
   await expect(compact).toHaveAttribute("aria-pressed", "false");
   expect((await compact.boundingBox())!.height).toBeGreaterThanOrEqual(43.9);
+
+  // A row choice belongs to the draft until Show, even across fields (#1246).
+  const original = page.url();
+  await compact.click();
+  await expect(compact).toHaveAttribute("aria-pressed", "true");
+  await expect(list).toHaveAttribute("data-density", "wide");
   await page.keyboard.press("Escape");
+  await expect(sheet).toHaveCount(0);
+  await openSheet();
+  await expect(compact).toHaveAttribute("aria-pressed", "false");
+  await compact.click();
+  await sheet.getByRole("button", { name: /^School/ }).click();
+  await sheet.locator(".choice-row").filter({ hasText: "Evocation" }).click();
+  await page.goBack();
+  await expect(sheet).toHaveCount(0);
+  await expect(list).toHaveAttribute("data-density", "wide");
+  expect(page.url()).toBe(original);
+  await page.goto("#/settings");
+  await expect(page.getByRole("radio", { name: "Expanded" })).toBeChecked();
   // It is there on an empty narrowed list too, and the spell hub has none.
   await page.goto(`#/spells/${encodeURIComponent(listClass)}/${listLevel}?name=${encodeURIComponent("no-such-spell")}`);
   await expect(page.locator(".empty")).toBeVisible();
@@ -580,10 +598,14 @@ installedTest("Spell list density at 390 px: Compact is two lines, toggles witho
 
   await openSheet();
   await compact.click();
-  await expect(list).toHaveAttribute("data-density", "compact");
+  await sheet.getByRole("button", { name: /^School/ }).click();
+  await sheet.locator(".choice-row").filter({ hasText: "Evocation" }).click();
+  await sheet.getByRole("button", { name: "Clear", exact: true }).click();
+  await sheet.getByRole("button", { name: /^More/ }).click();
   await expect(compact).toHaveAttribute("aria-pressed", "true");
-  await page.keyboard.press("Escape");
+  await sheet.getByRole("button", { name: /^Show [\d,]+ spells$/ }).click();
   await expect(sheet).toHaveCount(0);
+  await expect(list).toHaveAttribute("data-density", "compact");
   expect(page.url()).toBe(address);
   expect((await meta.boundingBox())!.height).toBeLessThan(lineHeight * 1.5);
   expect(await page.evaluate(() => (window as any).__densityMarker)).toBe("kept");
