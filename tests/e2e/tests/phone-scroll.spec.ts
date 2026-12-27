@@ -167,9 +167,12 @@ test("A deep spell result opens at the title and Back restores the filtered row 
   await expect.poll(() => offset(page)).toBe(120);
   expect(await early()).toEqual([searchY]);
 
+  // Forward left Search without pressing a link. Only its position is restored.
   await page.goBack();
-  await expect(link).toBeFocused();
+  await expect.poll(() => new URL(page.url()).hash).toBe(search);
+  await waitResults(page, "fire");
   await afterRouteFrame(page);
+  expect(Math.abs(await offset(page) - searchY)).toBeLessThan(2);
   expect(Math.abs(await top(link) - at)).toBeLessThan(2);
   await page.goto("#/entry/ref/class/sorcerer?s=spell-table");
   await expect(page.locator("#spell-table")).toBeInViewport();
