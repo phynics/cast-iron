@@ -168,7 +168,7 @@ fn page(library: &Library, lists: &RuleLists, list: RuleListPage) -> AnyView {
     let (rows, facets) = rows_of(library, lists, list);
     let (rows, facets) = (Shared::new(rows), Shared::new(facets));
     let total = rows.len();
-    let many = list.noun().1;
+    let (one, many) = list.noun();
 
     // The route can already name the next page while this one is still drawn.
     let route = use_route();
