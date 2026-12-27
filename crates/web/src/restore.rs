@@ -88,25 +88,9 @@ enum Phase {
     /// The arrival frame has still to come.
     Staged,
     /// The app owns the scroll. It left the page at `at`.
-    Holding {
-        at: f64,
-        until: f64,
-        report: ScrollReport,
-    },
+    Holding { at: f64, until: f64, unasked: bool },
     /// The reader owns the scroll.
     Reading,
-}
-
-/// The first movement during a hold, before any reader input.
-#[derive(Debug, Clone, Copy, PartialEq)]
-enum ScrollReport {
-    None,
-    /// The browser reported the requested offset after the frame that requested it.
-    Requested {
-        from: f64,
-    },
-    /// A further movement belongs to the reader.
-    Unasked,
 }
 
 /// The history entry on screen.
@@ -320,7 +304,7 @@ impl Restore {
             page.phase = Phase::Holding {
                 at: y,
                 until: now + BROWSER_SCROLLS,
-                report: ScrollReport::None,
+                unasked: false,
             };
             return;
         };
@@ -357,7 +341,7 @@ impl Restore {
         page.phase = Phase::Holding {
             at: y,
             until: now + BROWSER_SCROLLS,
-            report: ScrollReport::None,
+            unasked: false,
         };
         let entry = page.entry;
         let left = self.left(entry);
@@ -408,52 +392,19 @@ impl Restore {
     ///
     /// On Back and Forward the browser also scrolls by itself, and can do so while the page on
     /// screen is still the one being left (#941). The browser's entry tells.
-    pub fn scrolled_with_limit(
-        &mut self,
-        entry: Option<u32>,
-        y: f64,
-        now: f64,
-        limit: impl FnOnce() -> Option<f64>,
-    ) -> bool {
+    pub fn scrolled(&mut self, entry: Option<u32>, y: f64, now: f64) -> bool {
         let Some(page) = self.page.as_mut().filter(|page| Some(page.entry) == entry) else {
             return false;
         };
         match &mut page.phase {
             Phase::Staged => return false,
-            Phase::Holding { at, until, report } => {
+            Phase::Holding { at, until, unasked } => {
                 if (y - *at).abs() <= 1.0 {
                     return false;
                 }
-                // Safari can report the requested offset a frame late, then clamp it
-                // back to the loading page's limit (#1272). Remember that limit so a
-                // slow result still has a place to restore from after the time window.
-                if now <= *until {
-                    let requested = |offset: f64| {
-                        self.parts > 0
-                            && matches!(page.to, Target::Offset(wanted) if (offset - wanted).abs() <= 1.0)
-                    };
-                    // An earlier part may have grown the page. Only measure its
-                    // limit for a possible clamp, never on ordinary scrolls.
-                    let clamped =
-                        || limit().is_some_and(|max| max + 1.0 < *at && (y - max).abs() <= 1.0);
-                    match *report {
-                        ScrollReport::None => {
-                            *report = if requested(y) {
-                                ScrollReport::Requested { from: *at }
-                            } else {
-                                ScrollReport::Unasked
-                            };
-                            return false;
-                        }
-                        ScrollReport::Requested { from }
-                            if requested(*at) && (y - from).abs() <= 1.0 && clamped() =>
-                        {
-                            *at = y;
-                            *report = ScrollReport::Unasked;
-                            return false;
-                        }
-                        _ => {}
-                    }
+                if !*unasked && now <= *until {
+                    *unasked = true;
+                    return false;
                 }
                 page.phase = Phase::Reading;
             }
@@ -538,12 +489,6 @@ mod tests {
 
     const A: u32 = 1;
     const B: u32 = 2;
-
-    impl Restore {
-        fn scrolled(&mut self, entry: Option<u32>, y: f64, now: f64) -> bool {
-            self.scrolled_with_limit(entry, y, now, || panic!("unexpected layout measurement"))
-        }
-    }
 
     fn control(selector: &str) -> Control {
         Control {
@@ -643,8 +588,8 @@ mod tests {
         assert_eq!(y(&restore, A), Some(5000.0));
     }
 
-    // Safari on Back from Touch of Combustion (#1272). The loading page fits the
-    // viewport. The next frame sees the requested offset before any hits arrive.
+    // Back from Touch of Combustion (#1272). Neither the arrival nor the next
+    // frame scrolls the empty Search placeholder. The saved offset stays put.
     fn back_to_pending_hits() -> Restore {
         let mut restore = Restore::default();
         read(&mut restore, A, 2416.0);
@@ -652,76 +597,49 @@ mod tests {
         read(&mut restore, B, 0.0);
         restore.part_added();
         assert_eq!(restore.arrive(A, false, None), Some(2416.0));
-        restore.framed(0.0, 66.0);
-        assert!(!restore.scrolled(Some(A), 2416.0, 86.0));
-        assert!(!restore.settled(2416.0));
+        restore.framed(0.0, 72.0);
+        assert_eq!(
+            goes_to(&mut restore, 0.0, 102.0),
+            Some(Target::Offset(2416.0))
+        );
+        assert!(!restore.settled(0.0));
         restore
     }
 
     #[test]
-    fn a_late_report_then_a_clamp_keeps_the_hit_even_when_results_take_over_a_second() {
-        for drawn in [258.0, 701.0, 1296.0] {
+    fn the_first_scroll_can_wait_for_the_hit_even_when_results_take_over_a_second() {
+        for drawn in [258.0, 738.0, 1296.0] {
             let mut restore = back_to_pending_hits();
-            assert!(!restore.scrolled_with_limit(Some(A), 0.0, 103.0, || Some(0.0)));
-            assert_eq!(y(&restore, A), Some(2416.0));
             restore.part_done();
             assert_eq!(
                 restore.target(0.0, drawn),
                 Some((Target::Offset(2416.0), Some(control("hit"))))
             );
             assert!(restore.settled(2416.0));
-            assert!(restore.scrolled(Some(A), 0.0, drawn + 16.0));
+            // After the handoff even a scroll with no preceding input is the reader's.
+            assert!(restore.scrolled(Some(A), 0.0, drawn + 50.0));
+            assert_eq!(y(&restore, A), Some(0.0));
         }
     }
 
     #[test]
-    fn a_return_to_the_top_is_the_readers_if_the_first_part_grew_the_page() {
-        for limit in [Some(0.0), Some(500.0), Some(3000.0), None] {
-            let mut restore = back_to_pending_hits();
-            restore.part_added();
-            restore.part_done();
-            assert_eq!(
-                goes_to(&mut restore, 2416.0, 95.0),
-                Some(Target::Offset(2416.0))
-            );
-            assert!(!restore.settled(2416.0));
-
-            // Only an unchanged short page still ends at zero. If it grew, a
-            // scrollbar or screen reader can have taken the reader to the top.
-            let reader_moved = restore.scrolled_with_limit(Some(A), 0.0, 103.0, || limit);
-            restore.part_done();
-            if limit == Some(0.0) {
-                assert!(!reader_moved);
-                assert_eq!(
-                    goes_to(&mut restore, 0.0, 1296.0),
-                    Some(Target::Offset(2416.0))
-                );
-            } else {
-                assert!(reader_moved);
-                assert_eq!(y(&restore, A), Some(0.0));
-                assert_eq!(goes_to(&mut restore, 0.0, 258.0), None);
-            }
-        }
-    }
-
-    #[test]
-    fn a_late_report_does_not_override_input_or_rebase_an_unrelated_scroll() {
+    fn a_reader_can_take_over_before_the_results_or_between_two_parts() {
         let mut restore = back_to_pending_hits();
         restore.reader_acts(None);
-        assert!(restore.scrolled(Some(A), 0.0, 103.0));
-        assert_eq!(goes_to(&mut restore, 0.0, 258.0), None);
+        restore.part_done();
+        assert_eq!(restore.target(0.0, 738.0), None);
 
         let mut restore = back_to_pending_hits();
-        assert!(!restore.scrolled_with_limit(Some(A), 0.0, 103.0, || Some(0.0)));
-        assert!(restore.scrolled(Some(A), 75.0, 120.0));
-        assert_eq!(y(&restore, A), Some(75.0));
-
-        let mut restore = back_to_pending_hits();
-        assert!(restore.scrolled(Some(A), 80.0, 103.0));
-        assert_eq!(goes_to(&mut restore, 80.0, 258.0), None);
-
-        let mut restore = back_to_pending_hits();
-        assert!(restore.scrolled(Some(A), 0.0, BROWSER_SCROLLS + 100.0));
+        restore.part_added();
+        restore.part_done();
+        // The first part made the offset reachable. A second movement, as
+        // from a scrollbar, must stand when the remaining rows arrive.
+        assert!(!restore.scrolled(Some(A), 2416.0, 118.0));
+        assert!(!restore.settled(2416.0));
+        assert!(restore.scrolled(Some(A), 0.0, 140.0));
+        restore.part_done();
+        assert_eq!(restore.target(0.0, 738.0), None);
+        assert_eq!(y(&restore, A), Some(0.0));
     }
 
     #[test]

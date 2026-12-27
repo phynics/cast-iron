@@ -206,46 +206,56 @@ test("Touch of Combustion returns to its row when the results arrive late (#1272
   expect(await offset(page)).toBe(0);
   await page.setViewportSize({ width: 402, height: 714 });
 
-  // Reproduce the iPhone Back trace without racing a timer. Hold ensure_index's
-  // paint yield until the browser reports the requested offset for one frame,
-  // then clamps it back to zero on the still-short loading page.
-  await page.evaluate(({ search, y }) => {
+  // Hold the paint yield in ensure_index through both arrival and settle.
+  // On iPhone a positive request into the empty list can clamp back to zero
+  // even *after* the loaded row receives focus. Observe writes, not scrollY.
+  const gate = await page.evaluateHandle(({ search, id }) => {
     const schedule = window.setTimeout;
     const scroll = window.scrollTo.bind(window);
-    const original = Object.getOwnPropertyDescriptor(window, "scrollY")!;
-    const offsets: number[] = [];
-    Object.assign(window, { offsets });
+    const queued: (() => void)[] = [];
+    const writes: { top: number; loaded: boolean }[] = [];
     window.setTimeout = ((callback: TimerHandler, ms?: number, ...args: unknown[]) => {
       if (ms === 0 && location.hash === search && typeof callback === "function") {
-        window.addEventListener("resume-results", () => callback(...args), { once: true });
+        queued.push(() => callback(...args));
         return -1;
       }
       return schedule(callback, ms, ...args);
     }) as typeof window.setTimeout;
     window.scrollTo = ((...args: unknown[]) => {
+      const top = typeof args[0] === "number" ? args[1] : (args[0] as ScrollToOptions)?.top;
+      if (location.hash === search && typeof top === "number" && top > 0) {
+        writes.push({ top, loaded: !!document.getElementById("hit-" + id) });
+      }
       (scroll as (...args: unknown[]) => void)(...args);
-      if (args[1] !== y || location.hash !== search) return;
-      window.scrollTo = scroll;
-      requestAnimationFrame(() => {
-        Object.defineProperty(window, "scrollY", { value: y, configurable: true });
-        offsets.push(window.scrollY);
-        window.dispatchEvent(new Event("scroll"));
-        requestAnimationFrame(() => {
-          Object.defineProperty(window, "scrollY", original);
-          offsets.push(window.scrollY);
-          window.dispatchEvent(new Event("scroll"));
-          window.setTimeout = schedule;
-          window.dispatchEvent(new Event("resume-results"));
-        });
-      });
     }) as typeof window.scrollTo;
-  }, { search, y });
+    return {
+      writes,
+      resume() {
+        window.setTimeout = schedule;
+        for (const run of queued) run();
+      },
+    };
+  }, { search, id });
   await page.goBack();
+  await expect(page.locator(".results-region .result-count")).toContainText("Loading search index…");
+  await afterRouteFrame(page);
+  await expect(hit).not.toBeAttached();
+  await expect(page.locator("html")).toHaveAttribute("data-restoring", "");
+  expect(await page.evaluate(() => history.state.scrollId)).toBe(key);
+  expect(await gate.evaluate(g => g.writes)).toEqual([]);
+  await gate.evaluate(g => g.resume());
   await waitResults(page, "fire");
   await afterRouteFrame(page);
-  expect(await page.evaluate(() => (window as unknown as { offsets: number[] }).offsets)).toEqual([y, 0]);
-  expect(await page.evaluate(() => history.state.scrollId)).toBe(key);
+  const writes = await gate.evaluate(g => g.writes);
+  expect(writes).toContainEqual({ top: y, loaded: true });
+  expect(writes.filter(write => !write.loaded)).toEqual([]);
   expect(Math.abs(await offset(page) - y)).toBeLessThan(2);
   await expect(hit).toBeFocused();
   expect(Math.abs(await top(hit) - rowTop)).toBeLessThan(2);
+
+  // A scroll without a preceding input event after handoff is the reader's.
+  await page.evaluate(() => scrollTo(0, 0));
+  await expect(page.locator("html")).not.toHaveAttribute("data-restoring");
+  await afterRouteFrame(page);
+  expect(await offset(page)).toBe(0);
 });

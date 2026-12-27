@@ -2209,11 +2209,7 @@ pub fn has_arrived() -> bool {
 /// Records the offset of the entry on screen. Call it from a window `scroll` listener.
 pub fn remember_scroll() {
     let (entry, y) = (browser_entry(), scrolled_to());
-    let limit = || {
-        let root = document().scrolling_element()?;
-        Some(f64::from(root.scroll_height() - root.client_height()))
-    };
-    if restore(|restore| restore.scrolled_with_limit(entry, y, js::now_ms(), limit)) {
+    if restore(|restore| restore.scrolled(entry, y, js::now_ms())) {
         if HELD_AT.get().is_some_and(|at| (y - at).abs() > 1.0) {
             hold_page(false);
         }
@@ -2403,6 +2399,16 @@ fn left_by() -> Option<Control> {
 /// `Continue reading` on a book page after the first entry. The offset comes first, because a
 /// control in a bar that sticks is at its place at every offset.
 fn return_to(y: f64, control: Option<&Control>) {
+    // Safari can clamp a scroll into the loading placeholder back to zero even
+    // after the result has focus (#1272). Search's LatePart calls us again with
+    // the rows in place, unless the reader has already taken over.
+    if y > 0.0
+        && document()
+            .get_element_by_id(crate::views::list_controls::LIST_ID)
+            .is_some_and(|list| list.has_attribute("data-search-loading"))
+    {
+        return;
+    }
     let scroll = |y: f64| {
         if (scrolled_to() - y).abs() > 1.0 {
             scroll_to_offset(y);
