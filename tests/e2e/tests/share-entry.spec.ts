@@ -1,5 +1,5 @@
 import { test, expect, distManifest, goOffline, goOnline, type Page, type Stub } from "./fixtures";
-import { activeLibrary, cacheContents, contentCaches, findLibraryFile, installLibrary, readLibraryFile, storedMeta, waitControlled, waitReady, writeMeta } from "./helpers";
+import { activeLibrary, cacheContents, contentCaches, findLibraryFile, installLibrary, readLibraryFile, storedMeta, waitControlled, waitHomeIdle, waitReady, writeMeta } from "./helpers";
 import { decodeCatalog } from "../catalog.cjs";
 
 const spell = "#/entry/ref/spell/make-lost";
@@ -74,6 +74,12 @@ test("Sharing revised Dodge explains whose books apply and opens the original fo
   expect(dodge.title).toBe("Dodge");
   const hash = "#/entry/" + dodge.id;
   await installLibrary(page);
+  // A newly encountered third-party book starts disabled even with the defaults settled.
+  const revision = entries.find(s => s.id === "ref/feat/dodge/teitr")!;
+  const disabled: string[] = await storedMeta(page, "disabled_books");
+  await writeMeta(page, "disabled_books", disabled.filter(id => id !== revision.source));
+  await page.reload();
+  await waitHomeIdle(page);
   await page.goto(hash);
   await expect(page.locator(".revision-notice")).toContainText("Revised by The Elephant in the Room");
   await expect(page.locator(".entry > .rich")).toContainText("+5 against attacks of opportunity");
