@@ -1,5 +1,5 @@
 import { expect, installedTest as test, loadCorpus, type Locator, type Page } from "./fixtures";
-import { afterRouteFrame, installLibrary, waitControlled } from "./helpers";
+import { afterRouteFrame, installLibrary, searchKind, waitControlled } from "./helpers";
 
 test.use({ viewport: { width: 402, height: 874 }, hasTouch: true });
 
@@ -53,6 +53,7 @@ test("Switching Known back to Per day keeps the last rows under the pinned strip
       await expect(button).toHaveAttribute("aria-pressed", "true");
       await afterRouteFrame(page);
       await expect(strip.locator("thead th").first()).toHaveText(`Level ${level}`);
+      await expect(visible.locator(".table-wrap")).toHaveAttribute("aria-label", name === "Known" ? "Spells known" : "Spells per day");
       await expect(panels.locator("[hidden=until-found]")).toHaveCount(1);
       expect(Math.abs(await offset(page) - y)).toBeLessThan(2);
       expect(Math.abs(await top(last) - at)).toBeLessThan(2);
@@ -67,6 +68,19 @@ test("Switching Known back to Per day keeps the last rows under the pinned strip
   await page.keyboard.press("ArrowUp");
   await expect(row("19th")).toBeFocused();
   await expect(row("19th")).toHaveAttribute("aria-pressed", "true");
+
+  // Large text scrolls horizontally. Exercise the Find in page handler with a
+  // beforematch event on the hidden panel, then switch back with the keyboard.
+  await page.evaluate(() => { document.documentElement.style.fontSize = "200%"; });
+  await strip.locator(".table-wrap").evaluate(el => { el.scrollLeft = 90; });
+  const left = () => visible.locator(".table-wrap").evaluate(el => el.scrollLeft);
+  await expect.poll(left).toBe(90);
+  await panels.locator("[hidden=until-found]").dispatchEvent("beforematch");
+  await expect(strip.getByRole("button", { name: "Known" })).toHaveAttribute("aria-pressed", "true");
+  await expect.poll(left).toBe(90);
+  await strip.getByRole("button", { name: "Per day" }).press("Enter");
+  await expect(row("19th")).toHaveAttribute("aria-pressed", "true");
+  await expect.poll(left).toBe(90);
 });
 
 test("A deep spell result opens at the title and Back restores the filtered row (#1272)", async ({ page }) => {
@@ -117,6 +131,7 @@ test("A deep spell result opens at the title and Back restores the filtered row 
   await page.goBack();
   await expect.poll(() => new URL(page.url()).hash).toBe(search);
   await expect(link).toBeFocused();
+  await expect(searchKind(page, "Spells")).toHaveAttribute("aria-current", "true");
   await afterRouteFrame(page);
   expect(Math.abs(await top(link) - at)).toBeLessThan(2);
   await page.goForward();
