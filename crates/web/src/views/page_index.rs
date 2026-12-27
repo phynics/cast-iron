@@ -331,7 +331,11 @@ pub fn PageIndex(
                     .is_some_and(|(_, visit)| visit == left)
                 {
                     pointer.set_value((false, left));
-                    reveal();
+                    // A swipe also sends pointerleave. Keep the open panel where the
+                    // reader scrolled it. Only the desktop column needs to catch up.
+                    if !open.get_untracked() {
+                        reveal();
+                    }
                 }
             },
             AFTER_TAP,
