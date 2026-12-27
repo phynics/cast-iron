@@ -14012,6 +14012,18 @@ button.cast-cell:enabled {
   max-width: 100%;
 }
 
+@container (max-width: 15rem) {
+  :is(.animal-forms, .rule-lists) .field-row > .named-field {
+    flex-basis: 100%;
+    min-width: 0;
+  }
+
+  /* In a narrow sheet the label and value are flex items in a row. */
+  :is(.animal-forms, .rule-lists) .named-field > span {
+    min-width: 0;
+  }
+}
+
 /* The spell fixes the scope above the optional animal form filters (#1231). */
 .form-scope {
   border-block: 1px solid var(--line);

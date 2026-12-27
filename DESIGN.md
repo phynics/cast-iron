@@ -1237,7 +1237,7 @@ Loading text is a `.status` line with `role="status"` (see Callouts and status l
 
 ### Empty
 
-A filtered list that has no rows says so in one sentence and offers the way out: `No Combat feats in your active books.` with `Show all feats` and `Manage books` (see Filter menu). The spell lists draw their empty state as `.empty`: a 1 px dashed `--ink-muted` box on `--surface` with the card radius. Search says it in one plain line. Home with no active book shows one line, `No books are active. Manage books`; Manage books itself says `No books are active. Turn some on below.`. When a narrowed list has no rows, its count line reads `0 of 1,885 feats` and drops `Show all`; the block below it offers that link once.
+A filtered list that has no rows says so in one sentence and offers the way out: `No Combat feats in your active books.` with `Show all feats` and `Manage books` (see Filter menu). The spell lists draw their empty state as `.empty`: a 1 px dashed `--ink-muted` box on `--surface` with the card radius. Search says it in one plain line. Home with no active book shows one line, `No books are active. Manage books`; Manage books itself says `No books are active. Turn some on below.`. When a narrowed list has no rows, its count line normally reads `0 of 1,885 feats` and the block below it offers `Show all` once. Animal forms, Monster rules and Occult rituals keep their single `Show all` link on the count line even at zero results.
 
 ### Recovery and unavailable pages (#445)
 
