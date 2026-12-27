@@ -262,29 +262,37 @@ impl HitSummary {
 #[derive(Clone, Debug)]
 pub struct Highlighter {
     matcher: Matcher,
+    /// Only needed when highlighting includes extra words. Otherwise the
+    /// matcher itself already describes the entire query.
+    title_groups: Vec<Matcher>,
     phrases: Vec<Vec<String>>,
 }
 
 impl Highlighter {
-    /// A title can explain the whole hit only if it contains every query word
-    /// and quoted phrase. A highlighted word alone can be part of a body hit.
+    /// Keep the body excerpt unless the title covers one whole reading of
+    /// the query (as typed or written out), including every quoted phrase.
     pub fn covers_title(&self, title: &str) -> bool {
-        let m = &self.matcher;
+        let groups = if self.title_groups.is_empty() {
+            std::slice::from_ref(&self.matcher)
+        } else {
+            &self.title_groups
+        };
         let words = scan(title);
-        !m.exact.is_empty()
-            && m.exact.iter().enumerate().all(|(i, q)| {
-                words.iter().any(|word| {
-                    word.norm == *q
-                        || (m.prefix.contains(q) && word.norm.starts_with(q))
-                        || m.forms
-                            .iter()
-                            .any(|(form, at)| *at == i && *form == word.norm)
+        groups.iter().any(|m| {
+            !m.exact.is_empty()
+                && m.exact.iter().enumerate().all(|(i, q)| {
+                    words.iter().any(|word| {
+                        word.norm == *q
+                            || (m.prefix.contains(q) && word.norm.starts_with(q))
+                            || m.forms
+                                .iter()
+                                .any(|(form, at)| *at == i && *form == word.norm)
+                    })
                 })
-            })
-            && self
-                .phrases
-                .iter()
-                .all(|phrase| contains_phrase(title, phrase))
+        }) && self
+            .phrases
+            .iter()
+            .all(|phrase| contains_phrase(title, phrase))
     }
 }
 
@@ -758,13 +766,24 @@ impl SearchIndex {
         let (raw_tokens, phrases) = parse_query_text(&query.text);
         let qtokens = self.resolve_tokens(raw_tokens);
         let mut matcher = self.matcher(&qtokens).unwrap_or_else(empty_matcher);
-        if phrases.is_empty()
-            && let Some(written) = written_out(&qtokens)
-        {
-            matcher.mark_written_out(written);
+        let written = phrases.is_empty().then(|| written_out(&qtokens)).flatten();
+        let lookups = title_lookups(&query.text);
+        let mut title_groups = Vec::new();
+        if written.is_some() || !lookups.is_empty() {
+            // Save the query before adding highlights. Lookup aliases can mark
+            // words on a hit without satisfying any of the typed terms.
+            title_groups.push(matcher.clone());
+            if let Some(words) = written {
+                title_groups.extend(self.matcher(&words));
+                matcher.mark_written_out(words);
+            }
+            matcher.mark_lookups(&lookups);
         }
-        matcher.mark_lookups(&title_lookups(&query.text));
-        Highlighter { matcher, phrases }
+        Highlighter {
+            matcher,
+            title_groups,
+            phrases,
+        }
     }
 
     /// Fills a hit's highlighted title and snippet. The hit fields, score, and

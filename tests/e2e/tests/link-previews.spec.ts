@@ -255,6 +255,8 @@ test.describe("Short spell lines", () => {
     expect(full).toContain(". ");
     await page.goto("#/entry/ref/spell/bestow-curse-greater");
     const link = bodyLink(page, "#/entry/" + id);
+    // Scrolling cancels an in-flight preview. Finish it before hovering.
+    await link.scrollIntoViewIfNeeded();
     await link.hover();
     await expect(page.getByRole("tooltip").locator(":scope > span")).toHaveText(full);
     await expect(link).toHaveAccessibleName("abeyance");
@@ -276,7 +278,9 @@ test.describe("Short spell lines", () => {
       };
     });
     await page.goto("#/entry/ref/spell/bestow-curse-greater");
-    await bodyLink(page, "#/entry/ref/spell/abeyance").hover();
+    const link = bodyLink(page, "#/entry/ref/spell/abeyance");
+    await link.scrollIntoViewIfNeeded();
+    await link.hover();
     await expect(page.getByRole("tooltip").locator(":scope > span")).toHaveText(
       "Abeyance suppresses the effects of a single curse on a creature.",
     );
@@ -302,6 +306,32 @@ test.describe("Short spell lines", () => {
           .toHaveText(corpus.entries.get(other)!.title);
       }
     }
+  });
+
+  test("a mythic title and body match shows the matching words even on a phone", async ({ page }) => {
+    await searchFromHeader(page, "fireball mythic extinguished");
+    const link = page.locator('.results a[href^="#/entry/ref/spell/fireball/mythic"]');
+    await expect(link.locator(".hit-snippet mark").filter({ hasText: /extinguished/i })).toBeVisible();
+    await expect(link.locator(".hit-gist")).toHaveCount(0);
+  });
+
+  test("a title keeps ordinary excerpt styling until its effect arrives", async ({ page }) => {
+    await page.evaluate(() => {
+      const match = Cache.prototype.match;
+      const ready = new Promise<void>(resolve => {
+        window.addEventListener("release-lists", () => resolve(), { once: true });
+      });
+      Cache.prototype.match = async function (request, options) {
+        if (String(request).includes("/lists.json")) await ready;
+        return match.call(this, request, options);
+      };
+    });
+    await searchFromHeader(page, "ironbeard");
+    const link = page.locator('.results a[href="#/entry/ref/spell/ironbeard"]');
+    await expect(link.locator(".hit-snippet")).toHaveCount(1);
+    await expect(link.locator(".hit-gist")).toHaveCount(0);
+    await page.evaluate(() => window.dispatchEvent(new Event("release-lists")));
+    await expect(link.locator(".hit-gist")).toHaveText(gist("ref/spell/ironbeard").split(". ")[0] + ".");
   });
 
   test("a name shows the effect, a body match keeps its words and preparing adds no line", async ({ page, server }) => {

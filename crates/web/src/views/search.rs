@@ -2642,11 +2642,17 @@ impl Rows {
             return (None, None);
         }
         let (id, note_id) = (format!("hit-snippet-{}", hit.id), hit.id.clone());
+        // The text and its wrapping change together when a line arrives.
+        // Share the lookup and leave ordinary excerpts out of the list load.
+        let effect = spell_title.then(|| {
+            let id = note_id.clone();
+            Memo::new(move |_| {
+                lists.with(|lists| crate::spell_row::effect(lists.as_ref()?.as_deref()?, &id))
+            })
+        });
+        let has_effect = move || effect.is_some_and(|line| line.with(Option::is_some));
         let words = move || {
-            if spell_title
-                && let Some(text) = lists
-                    .with(|lists| crate::spell_row::effect(lists.as_ref()?.as_deref()?, &note_id))
-            {
+            if let Some(text) = effect.and_then(|line| line.get()) {
                 return marked(&text, &[]);
             }
             let noted = notes.and_then(|notes| {
@@ -2656,7 +2662,7 @@ impl Rows {
             marked(&shown.text, &shown.matches)
         };
         let view = view! {
-            <span class="hit-snippet" class:hit-gist=spell_title id=id.clone() aria-hidden="true">{words}</span>
+            <span class="hit-snippet" class:hit-gist=has_effect id=id.clone() aria-hidden="true">{words}</span>
         };
         (Some(id), Some(view.into_any()))
     }
@@ -2666,7 +2672,7 @@ impl Rows {
     fn show_text(hit: &Hit, spell_title: bool) -> bool {
         hit.title_matches.is_empty()
             || (!spell_title
-                && hit.kind == EntryKind::Spell.slug()
+                && crate::spell_row::is_spell(&hit.kind, &hit.id)
                 && !hit.snippet.matches.is_empty())
     }
 
