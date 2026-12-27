@@ -25,10 +25,10 @@ app = [
   "Search creature stat blocks and see the matching lines in Creatures and Add creatures.",
   "Update the rules library to filter creatures by terrain and climate alongside type and CR.",
   "Choose a creature from a summon spell and see how templates and Augment Summoning change its stats.",
-  "After updating the library, compare animal forms and abilities granted by Beast Shape and Polymorph.",
+  "Update the library to compare animal forms for Beast Shape I, Beast Shape II and Polymorph.",
   "Pick archetypes on a class page to see how they change the class table and features.",
   "Find a feat in a chain and follow its branches without losing your place.",
-  "On phones, pick filters, search categories and book sections without scrolling sideways.",
+  "On phones, pick filters, search kinds and book sections without scrolling sideways.",
   "The smaller library needs one full download of about 39 MB for this update.",
 ]
 library = []
