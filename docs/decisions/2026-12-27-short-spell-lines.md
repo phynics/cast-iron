@@ -27,5 +27,10 @@ A picker without a line keeps its facts and Search keeps its usual excerpt.
 
 Keep prepared rows at their old height. Leave the full entry, bookmarks and the
 feat list alone. Next feats need approved feat summaries. A printed opening
-sentence from a stat note is no substitute. On All versions, use only the line
-for the particular version when available.
+sentence from a stat note is no substitute.
+
+On [All versions](2026-12-27-numbered-spell-lists.md) each of the 26 reviewed
+members has its own approved summary in corpus v1. Use its own id even when
+several effects read alike. Earlier libraries and untagged ones keep the
+levels alone because their list field can contain ordinary opening prose.
+Check the summaries again before extending this to a new corpus major version.

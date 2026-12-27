@@ -282,6 +282,28 @@ test.describe("Short spell lines", () => {
     );
   });
 
+  test("All versions adds each numbered effect only to its own printed row", async ({ page }) => {
+    for (const [family, count] of [
+      ["beast-shape", 4], ["contact-entity", 4], ["summon-monster", 9], ["summon-natures-ally", 9],
+    ] as const) {
+      const base = "ref/spell/" + family;
+      await page.goto("#/entry/" + base);
+      await expect(page.getByTestId("entry-title")).toHaveText(corpus.entries.get(base)!.title);
+      for (let number = 1; number <= count; number++) {
+        const id = base + "-" + number;
+        const row = page.locator(`.entry > .rich li:has(a[href="#/entry/${id}"])`).first();
+        await expect(row).toContainText(gist(id) + ".");
+        await expect(row.locator("a").first()).toHaveAccessibleName(corpus.entries.get(id)!.title);
+        await expect(row).toContainText(/ · [A-Z].* [1-9]/);
+      }
+      if (family === "beast-shape") {
+        const other = "ref/spell/magical-beast-shape";
+        await expect(page.locator(`.entry > .rich li:has(a[href="#/entry/${other}"])`).first())
+          .toHaveText(corpus.entries.get(other)!.title);
+      }
+    }
+  });
+
   test("a name shows the effect, a body match keeps its words and preparing adds no line", async ({ page, server }) => {
     const requests: string[] = [];
     page.on("request", request => requests.push(request.url()));

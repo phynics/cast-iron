@@ -463,7 +463,7 @@ pub fn variants_of(
 /// class name, then level. Empty when the index does not list the spell. The index is already
 /// in memory, so a variants row never opens the spell's shard.
 fn spell_level_rows(lists: &SpellLists, id: &EntryId) -> Vec<(String, u8)> {
-    let Some(position) = lists.spells.iter().position(|spell| &spell.0 == id) else {
+    let Some(position) = crate::spell_row::position(lists, id.as_str()) else {
         return Vec::new();
     };
     let position = position as u32;
@@ -481,6 +481,42 @@ fn spell_level_rows(lists: &SpellLists, id: &EntryId) -> Vec<(String, u8)> {
             .then(a.1.cmp(&b.1))
     });
     rows
+}
+
+/// Keep the page's printed links (including related spells) and give just the
+/// numbered versions their class levels and individual effects.
+pub(super) fn series_rows(
+    id: &EntryId,
+    body: &mut [Block],
+    lists: &SpellLists,
+    corpus: Option<&str>,
+) {
+    let Some(series) = crate::graph::SERIES.iter().find(|s| s.page == id.as_str()) else {
+        return;
+    };
+    for block in body {
+        let Block::List { items, .. } = block else {
+            continue;
+        };
+        for item in items {
+            if let [Block::Paragraph { content, .. }] = item.as_mut_slice()
+                && let [Inline::Link { target, .. }] = content.as_slice()
+                && series.members.contains(&target.as_str())
+                && let Some(levels) = levels_line(&spell_level_rows(lists, target))
+            {
+                // The 26 reviewed ids have summaries from corpus v1. Earlier
+                // lists put ordinary opening prose in the same field.
+                let effect = corpus
+                    .filter(|tag| tag.starts_with("v1."))
+                    .and_then(|_| crate::spell_row::effect(lists, target.as_str()));
+                content.push(Inline::text(format!(" · {levels}")));
+                if let Some(effect) = effect {
+                    content.push(Inline::Break);
+                    content.push(Inline::text(effect));
+                }
+            }
+        }
+    }
 }
 
 /// The muted levels line of a variants row: `Bard 6, Cleric 5, Druid 6`, with level 0 reading

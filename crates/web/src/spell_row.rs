@@ -287,6 +287,16 @@ mod tests {
     use super::*;
 
     #[test]
+    fn phone_summaries_keep_the_effect_and_desktop_keeps_the_rest() {
+        let gist = "Plants entangle everyone in 40-ft. radius";
+        assert_eq!(main_sentence(gist), (gist, ""));
+        assert_eq!(
+            main_sentence("Feeds you. It takes an hour"),
+            ("Feeds you", ". It takes an hour")
+        );
+    }
+
+    #[test]
     fn a_filter_finds_a_spell_under_each_save_and_casting_time_that_it_prints() {
         assert_eq!(saves("Will negates (harmless)"), ["will"]);
         assert_eq!(

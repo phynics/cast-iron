@@ -1,6 +1,6 @@
 import type { Page } from "@playwright/test";
 import { installedTest as test, expect, loadCorpus } from "./fixtures";
-import { allSpellRows, corpusEntry, count, expectOnStrip, featLeadsTo, homeCategory, installLibrary, isMember, leaveSearch, letterId, levelHead, listLetters, num, openManagedGroup, openSearch, openSearchFilter, searchField, searchFilter, searchKind, stripLink, visibleWithout, waitControlled, waitResults } from "./helpers";
+import { allSpellRows, corpusEntry, count, expectOnStrip, featLeadsTo, homeCategory, installLibrary, isMember, leaveSearch, letterId, levelHead, listLetters, num, openManagedGroup, openSearch, openSearchFilter, searchField, searchFilter, searchKind, stripLink, visibleWithout, waitControlled, waitResults, spellChoices } from "./helpers";
 
 const corpus = loadCorpus();
 /** The books the corpus marks third party (#189); a settled profile starts without them. */
@@ -1747,9 +1747,10 @@ test("An inactive book's list still shows its entries with the pill", async ({ p
 
 /** The active spells of a class (any case) at a level, with the school word the index holds. */
 function wizardSpells(level: number, klass = "wizard") {
-  return [...corpus.entries.values()]
+  const rows = [...corpus.entries.values()]
     .filter((entry: any) => entry.kind === "spell" && activeIds.has(entry.id))
-    .filter((entry: any) => entry.fields?.levels?.some((l: any) => l.class.toLowerCase() === klass && l.level === level))
+    .filter((entry: any) => entry.fields?.levels?.some((l: any) => l.class.toLowerCase() === klass && l.level === level));
+  return spellChoices(rows, (entry) => entry.id)
     .map((entry: any) => ({
       title: entry.title as string,
       school: ((entry.fields?.school ?? "") as string).toLowerCase().split(/[[(]/)[0].trim(),
