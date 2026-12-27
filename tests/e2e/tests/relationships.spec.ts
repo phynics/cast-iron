@@ -221,7 +221,7 @@ test("feat pages put the printed rules before the same next steps as the selecte
     await expect(rich.locator(".feat-flavour + .feat-prereq")).toHaveText(`Prerequisites: ${feat.fields.prerequisites}`);
     await expect(rich.locator(".feat-prereq + h2")).toHaveText("Benefit");
     await expect(rich.locator("h2 + p")).toHaveText(feat.fields.benefit);
-    await expect(page.locator(".entry > .rich + .sources-line")).toContainText(`Core Rulebook p. ${feat.sources![0].page}`);
+    await expect(page.locator(".entry > .rich ~ .sources-line")).toContainText(`Core Rulebook p. ${feat.sources![0].page}`);
     await expect(page.locator("#rel-prereq")).toHaveCount(0);
     if (id === cleave) {
       await expect(rich.getByRole("link", { name: "Power Attack" })).toHaveAttribute("href", `#/entry/${power}`);
