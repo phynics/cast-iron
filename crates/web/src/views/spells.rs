@@ -313,7 +313,8 @@ fn density_button(said: RwSignal<&'static str>) -> AnyView {
             {move || app.density.get().other().rows_label()}
         </button>
     }
-    .into_any()
+    // Mounted only on entering the wide layout. The label updates in place.
+    .into_fresh()
 }
 
 /// The phone sheet keeps a pending choice across field switches. Until the reader
@@ -471,7 +472,8 @@ impl Levels {
                 }
             })
             .collect_view();
-        let list = view! { <ul class="single-choices">{links}</ul> }.into_any();
+        // Each opening builds a new sheet with a fixed set of levels.
+        let list = view! { <ul class="single-choices">{links}</ul> }.into_fresh();
         sheets.frame(
             "Go to a level".into_any(),
             ().into_any(),
@@ -705,7 +707,8 @@ fn ListPage(lists: Shared<SpellLists>, class: String, library: Library) -> impl 
     let strip = strip_frame(
         format!("{name} spell levels"),
         "level-strip",
-        items.into_any(),
+        // The class owns a fixed list of levels. Each link updates its count in place.
+        items.into_fresh(),
         track,
     );
 
