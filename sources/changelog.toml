@@ -21,6 +21,7 @@
 version = "1.6.1"
 corpus = "v1.0.0"
 app = [
+  "A creature’s attacks link to the monster rules they use, and dotted labels explain the rest of each line.",
   "On a phone, see your filters for animal forms, monster rules and occult rituals and switch class option groups without scrolling sideways.",
   "Spellcasting counts spells known at each level and lets you mark extra spells.",
   "On phones, the page index stays where you scroll after you lift your finger.",

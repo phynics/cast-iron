@@ -73,6 +73,7 @@ pub mod sources;
 pub mod spell_table;
 pub mod spellcasting;
 pub mod spells;
+mod stat_links;
 pub mod stat_note;
 pub mod stat_search;
 pub mod stat_sets;

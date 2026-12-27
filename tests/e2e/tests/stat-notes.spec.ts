@@ -108,3 +108,23 @@ installedTest("Notes fit a narrow view with large text, and paper has no marks",
   await page.emulateMedia({ media: "print" });
   expect(await label(page, "Senses").evaluate((button) => getComputedStyle(button).textDecorationLine)).toBe("none");
 });
+
+installedTest("Attack links use the line matches and preserve the printed words and other destinations", async ({ page }) => {
+  await installLibrary(page);
+  const links = page.locator(".stat-block dd a.xref");
+  await open(page, "ref/monster/wolf");
+  await expect(links).toHaveText(["trip"]);
+  await open(page, "ref/monster/akhlut");
+  await expect(links).toHaveText(["grab", "swallow whole"]);
+  await expect(links.last()).toHaveAttribute("href", "#/entry/ref/umr/swallow-whole");
+  await expect(label(page, "Special Attacks").locator("../..")).toContainText(
+    "savage bite, shore storming, swallow whole (2d8+15 bludgeoning damage plus 4d6 cold, AC 19, 18 hp)",
+  );
+  await label(page, "SQ").click();
+  await expect(note(page).getByRole("link")).toHaveText(["Change Shape", "Beast Shape III", "Hold Breath", "Snow Walking"]);
+  await open(page, "ref/monster/devil-pit-fiend");
+  await expect(links).toHaveText(["grab", "constrict", "Hell"]);
+  await expect(links.last()).toHaveAttribute("href", "#/entry/ref/rule/hell");
+  await label(page, "Melee").click();
+  await expect(note(page).getByRole("link")).toHaveText(["Poison", "Disease", "Grab"]);
+});

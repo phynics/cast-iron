@@ -49,7 +49,7 @@ pub enum Term {
 pub struct Line {
     pub block: usize,
     pub label: String,
-    terms: Rc<Vec<Term>>,
+    pub(super) terms: Rc<Vec<Term>>,
 }
 
 /// The lines of an entry that have a note, and the paragraphs that need an address because a note
