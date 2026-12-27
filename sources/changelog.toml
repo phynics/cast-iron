@@ -18,6 +18,14 @@
 # `cargo xtask check` validates this file.
 
 [[release]]
+version = "1.6.1"
+corpus = "v1.0.0"
+app = [
+  "On phones, cancelling spell filters keeps your previous row layout.",
+]
+library = []
+
+[[release]]
 version = "1.6.0"
 date = "2026-12-27"
 corpus = "v1.0.0"
