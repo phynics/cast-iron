@@ -1,6 +1,6 @@
 # Status
 
-Updated 2026-12-26. This page says what readers have now. The history is a log with one file per entry in [`docs/status/`](status/README.md). Decisions are in [`docs/decisions/`](decisions/README.md). Open work is in [GitHub Issues](https://github.com/phynics/cast-iron/issues).
+Updated 2026-12-27. This page says what readers have now. The history is a log with one file per entry in [`docs/status/`](status/README.md). Decisions are in [`docs/decisions/`](decisions/README.md). Open work is in [GitHub Issues](https://github.com/phynics/cast-iron/issues).
 
 Only the pull request that records a release edits this page ([releasing.md](releasing.md)).
 
@@ -8,15 +8,17 @@ Only the pull request that records a release edits this page ([releasing.md](rel
 
 | | |
 |---|---|
-| Version | [`v1.5.0`](https://github.com/phynics/cast-iron/releases/tag/v1.5.0), published 2026-12-26 |
-| Commit | `ebd25ddb9b3b72eb19f2e0d4b1eb2d406e4d57ec`, the tip of `release` |
+| Version | [`v1.6.0`](https://github.com/phynics/cast-iron/releases/tag/v1.6.0), published 2026-12-27 |
+| Commit | `d9cfa48c9ea5851b69351b33b97331714918d3a3`, the tip of `release` |
 | Corpus | `phynics/cast-iron-data` tag `v1.0.0`, corpus format 4 |
-| Content version | `v370eae4d2019fd28` |
+| Content version | `v9db08269c0e7b37f` |
 | Library | 32,247 entries, 445 publications, 445 books |
 | Formats | `SCHEMA_VERSION` 11, `INDEX_FORMAT_VERSION` 3 |
-| Checks | [Release entry](status/2026-12-26-release-1-5-0.md): CI, Pages, update and live checks |
+| Checks | [Release entry](status/2026-12-27-release-1-6-0.md) covers CI, Pages, upgrade and live checks |
 
-A physical iPhone and Safari on macOS remain untested. Two WebKit failures are tracked in [#1221](https://github.com/phynics/cast-iron/issues/1221).
+Updating from 1.5.0 requires one full library download. In Settings, open About Cast Iron,
+update the app, then check for the library update. A physical iPhone and Safari on macOS
+remain untested.
 
 ## `main`
 
