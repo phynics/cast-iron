@@ -89,6 +89,17 @@ const SECOND: [(&str, &str, &str); 2] = [
 /// Takes the spells out of `body`: the spell columns of the class table, and the second table with its
 /// heading. `None` leaves a body without spell columns as it is. `prestige` keeps the printed columns.
 pub fn take(body: &[Block], prestige: bool) -> Option<(Vec<Block>, Part)> {
+    let (core, part) = read(body, prestige)?;
+    let mut rest = body.to_vec();
+    rest[part.at - 1] = Block::Table(core);
+    if matches!(&part.content, Content::Numbers(numbers) if numbers.sets.len() > 1) {
+        rest.drain(part.at..part.at + 2);
+    }
+    Some((rest, part))
+}
+
+/// The worksheet reads the same columns as the class page without copying the rest of the entry.
+pub(crate) fn read(body: &[Block], prestige: bool) -> Option<(Table, Part)> {
     let (table, split) = body
         .iter()
         .enumerate()
@@ -98,15 +109,13 @@ pub fn take(body: &[Block], prestige: bool) -> Option<(Vec<Block>, Part)> {
         })?;
     let per_day = split.spells?;
     let at = table + 1;
-    let mut rest = body.to_vec();
-    rest[table] = Block::Table(split.core);
     if prestige {
         let part = Part {
             at,
             content: Content::Printed(per_day),
             old_key: None,
         };
-        return Some((rest, part));
+        return Some((split.core, part));
     }
     let second = second_table(body, at);
     let mut printed = vec![("Per day", "Spells per day", grid(&per_day)?)];
@@ -116,14 +125,13 @@ pub fn take(body: &[Block], prestige: bool) -> Option<(Vec<Block>, Part)> {
     {
         printed.push((name, title, second));
         old_key = key;
-        rest.drain(at..at + 2);
     }
     let part = Part {
         at,
         content: Content::Numbers(join(printed)),
         old_key,
     };
-    Some((rest, part))
+    Some((split.core, part))
 }
 
 type Second<'a> = (&'static str, &'static str, Option<String>, &'a Table);

@@ -1,6 +1,8 @@
 //! What changes between the days of play: the classes with their slots, and the ways to the other
 //! sheets. The first visit is the form of a class on the page.
 
+use std::sync::Arc;
+
 use super::forms::Form;
 use super::*;
 use crate::spellcasting::{ClassDraft, ClassProgression, parse_class_progression};
@@ -63,11 +65,20 @@ pub(super) struct ClassForm {
 
 /// The class table of a list.
 #[derive(Clone, Default)]
-enum Table {
+pub(super) enum Table {
     #[default]
     Unread,
     Reading,
-    Read(Option<Box<ClassProgression>>),
+    Read(Option<Arc<ClassProgression>>),
+}
+
+impl Table {
+    fn progression(&self) -> Option<&ClassProgression> {
+        match self {
+            Table::Read(table) => table.as_deref(),
+            _ => None,
+        }
+    }
 }
 
 impl ClassForm {
@@ -80,10 +91,7 @@ impl ClassForm {
     }
 
     fn table(&self) -> Option<&ClassProgression> {
-        match &self.table {
-            Table::Read(table) => table.as_deref(),
-            _ => None,
-        }
+        self.table.progression()
     }
 
     fn is_new(&self) -> bool {
@@ -144,39 +152,77 @@ pub(super) fn open_class(page: Page, id: u32, opener: Opener) {
     }
 }
 
-/// Reads the class table of the list that the form has, and gives a new class what it says.
-fn read_table(page: Page) {
-    let form = page.forms.class;
-    let unread = memo(move || {
-        let list =
-            form.with(|form| matches!(form.table, Table::Unread).then(|| form.draft.list.clone()));
-        list.filter(|_| page.has_read.get())
-    });
-    effect(move || {
-        let Some(list) = unread.get() else { return };
-        let class = page.lists.with_untracked(|lists| {
-            let lists = lists.as_deref()?;
-            crate::graph::find_list(lists, &list)?.class.clone()
-        });
-        let Some(class) = class else {
-            form.update(|form| form.table = Table::Read(None));
-            return;
+impl Page {
+    /// Look up the table by list, never by the name the reader gave the class.
+    fn table(self, list: &str) -> Table {
+        self.tables.with(|tables| {
+            tables
+                .iter()
+                .find(|(name, _)| name == list)
+                .map(|(_, table)| table.clone())
+                .unwrap_or_default()
+        })
+    }
+
+    pub(super) fn known(self, sheet: &Worksheet, class_id: u32, number: u8) -> String {
+        let Some(class) = sheet.class(class_id) else {
+            return String::new();
         };
-        form.update(|form| form.table = Table::Reading);
-        let library = page.library.get_value();
-        spawn_local(async move {
-            let entry = library.entry(&class).await.ok();
-            let table = entry.and_then(|entry| parse_class_progression(&entry));
-            form.try_update(|form| {
-                // The reader can choose another class while this one is read.
-                if form.draft.list != list || !matches!(form.table, Table::Reading) {
-                    return;
-                }
+        sheet.known_line(class, number, self.table(&class.list).progression())
+    }
+}
+
+/// Read each list once for both the form and the saved worksheet, including after import or Undo.
+/// An old result stays with its list if the reader has already chosen another class.
+pub(super) fn read_tables(page: Page) {
+    let form = page.forms.class;
+    effect(move || {
+        if !page.has_read.get() {
+            return;
+        }
+        let load = |list: &str| {
+            let table = page.table(list);
+            if !matches!(table, Table::Unread) {
+                return table;
+            }
+            let class = page.lists.with_untracked(|lists| {
+                crate::graph::find_list(lists.as_deref()?, list)?
+                    .class
+                    .clone()
+            });
+            let Some(class) = class else {
+                return Table::Read(None);
+            };
+            let at = page.tables.with_untracked(Vec::len);
+            page.tables
+                .update(|tables| tables.push((list.into(), Table::Reading)));
+            let library = page.library.get_value();
+            spawn_local(async move {
+                let entry = library.entry(&class).await.ok();
+                let table = entry.and_then(|entry| parse_class_progression(&entry));
+                page.tables
+                    .try_update(|tables| tables[at].1 = Table::Read(table.map(Arc::new)));
+            });
+            Table::Reading
+        };
+        let unread =
+            form.with(|form| matches!(form.table, Table::Unread).then(|| form.draft.list.clone()));
+        if let Some(list) = unread
+            && let Table::Read(table) = load(&list)
+        {
+            form.update(|form| {
                 if let Some(table) = &table {
                     form.draft.take_defaults(table);
                 }
-                form.table = Table::Read(table.map(Box::new));
+                form.table = Table::Read(table);
             });
+        }
+        page.session.with(|sheet| {
+            for class in &sheet.classes {
+                if class.style == Style::Known && class.class_level.is_some() {
+                    load(&class.list);
+                }
+            }
         });
     });
 }
@@ -209,7 +255,7 @@ fn slots_line(form: &ClassForm) -> String {
 }
 
 fn slots_note(form: &ClassForm) -> String {
-    if matches!(form.table, Table::Reading) {
+    if matches!(form.table, Table::Unread) {
         return "Reading the class table…".into();
     }
     let slots = form.draft.slots(&form.start, form.table());
@@ -224,7 +270,6 @@ fn slots_note(form: &ClassForm) -> String {
 
 /// The rows that the first visit and the sheet of a class share.
 fn fields(page: Page) -> Vec<AnyView> {
-    read_table(page);
     let form = page.forms.class;
     let start = form.with_untracked(|form| form.start.clone());
     let is_new = start.id.is_none();
@@ -394,7 +439,7 @@ fn fields(page: Page) -> Vec<AnyView> {
 /// The worksheet with the class of the form, or nothing when the form says why not.
 fn save(page: Page) -> Option<(Worksheet, String)> {
     let form = page.forms.class;
-    if form.with_untracked(|form| matches!(form.table, Table::Unread | Table::Reading)) {
+    if form.with_untracked(|form| matches!(form.table, Table::Unread)) {
         form.update(|form| form.error = "The class table is still being read.".into());
         return None;
     }
@@ -488,9 +533,9 @@ fn by_hand_sheet(page: Page) -> AnyView {
         });
         let set = on(move |total: i32| {
             form.update(|form| {
-                let table = form.table().cloned();
-                let start = form.start.clone();
-                form.draft.count(&start, table.as_ref(), level, total as u8);
+                // Count from the slots on screen even while the class table is on its way.
+                form.draft
+                    .count(&form.start, form.table.progression(), level, total as u8);
                 form.error.clear();
             });
         });
@@ -508,8 +553,8 @@ fn by_hand_sheet(page: Page) -> AnyView {
     let follow = move |opener| {
         page.sheets.keep_focus(opener);
         form.update(|form| {
-            if let Some(table) = form.table().cloned() {
-                form.draft.follow_table(&table);
+            if let Table::Read(Some(table)) = &form.table {
+                form.draft.follow_table(table);
             }
         });
     };
@@ -581,22 +626,15 @@ pub(super) fn first_visit(page: Page) -> AnyView {
 /// The slots that the form of the first visit gives.
 fn page_numbers(page: Page) -> AnyView {
     let form = page.forms.class;
-    let slots = memo(move || {
-        form.with(|form| {
-            let slots = form.draft.slots(&form.start, form.table());
-            let slots = slots.iter().map(|slot| (slot.level, slot.total()));
-            slots.collect::<Vec<_>>()
-        })
-    });
     live(move || {
-        let slots = slots.get();
+        let slots = form.with(|form| form.draft.slots(&form.start, form.table()));
         if slots.is_empty() {
             let hint = "Choose a class to see its slots. They are saved on this device.";
             return view! { <p class="tool-note">{hint}</p> }.into_any();
         }
         let count = slots.len();
-        let cells = slots.into_iter().map(|(level, total)| {
-            view! { <div class="cast-cell"><small>{ordinal(level)}</small><span><b>{total}</b></span></div> }
+        let cells = slots.into_iter().map(|slot| {
+            view! { <div class="cast-cell"><small>{ordinal(slot.level)}</small><span><b>{slot.total()}</b></span></div> }
         });
         let cells: Vec<_> = cells.collect();
         view! {

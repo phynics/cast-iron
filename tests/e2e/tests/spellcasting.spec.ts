@@ -181,6 +181,175 @@ test("a press moves nothing and keeps the focus", async ({ page }) => {
   await expectStill(row);
 });
 
+for (const missing of [false, true]) {
+  test(`manual slots survive a pending class table that ${missing ? "cannot be read" : "arrives later"}`, async ({ page }) => {
+    await page.goto(tool);
+    const list = page.getByRole("combobox", { name: "Class", exact: true });
+    await expect(list).toBeVisible();
+    await page.evaluate((missing) => {
+      const match = Cache.prototype.match;
+      const wait = new Promise<void>((resolve) => Object.assign(window, { resumeTable: resolve }));
+      Cache.prototype.match = async function (request, options) {
+        const address = typeof request === "string" ? request : (request as Request).url ?? String(request);
+        if (address.includes("/entries/class-")) {
+          await wait;
+          Cache.prototype.match = match;
+          if (missing) return undefined;
+        }
+        return match.call(this, request, options);
+      };
+    }, missing);
+    await list.selectOption({ label: "Wizard" });
+    const slots = page.getByRole("button", { name: /^Slots for each level/ });
+    await expect(slots).toContainText("Reading the class table");
+    await slots.click();
+    const sheet = page.getByRole("dialog");
+    await field(sheet, "1st level").fill("5");
+    await field(sheet, "2nd level").fill("1");
+    await field(sheet, "2nd level").fill("0");
+    await press(sheet, "Back");
+    await page.evaluate(() => (window as unknown as { resumeTable: () => void }).resumeTable());
+    await expect(slots).toContainText(missing ? "Counted by hand5" : "Counted by hand6");
+    await expect(field(page, missing ? "Ability score" : "Intelligence")).toBeVisible();
+    await press(page, "Create");
+    await expect(left(page, missing ? "1st level: 0 of 5 left" : "1st level: 0 of 6 left")).toBeVisible();
+    if (!missing) await expect(level(page, "1st level")).toContainText("School");
+    await expect(level(page, "2nd level")).toHaveCount(0);
+  });
+}
+
+test("extra spell labels follow the casting style in the worksheet and the change sheet", async ({ page }) => {
+  await create(page, "Sorcerer", 4, "Charisma", 12);
+  const sheet = page.getByRole("dialog");
+  const second = level(page, "2nd level");
+  const cantrips = page.locator("details").filter({ hasText: "Cantrips" });
+  await cantrips.locator("summary").click();
+  const extra = async (scope: Locator, name: string, spell: string) => {
+    await press(scope, name === "Cantrips" ? "Choose cantrips" : "Choose spells");
+    await take(page, spell);
+    await press(sheet, "Done");
+    await press(scope, `Change ${name}`);
+    await press(sheet, `Edit ${spell}`);
+    await sheet.getByRole("switch", { name: "Extra spell" }).check();
+    await press(sheet, "Save");
+    await expect(sheet.locator(".cast-slot")).toContainText("Extra spell");
+    await press(sheet, "Done");
+    await expect(rowOf(scope, spell)).toContainText("Extra spell");
+  };
+  await extra(cantrips, "Cantrips", "Light");
+  await extra(second, "2nd level", "Invisibility");
+  const style = async (name: string) => {
+    await press(page.locator(".cast-setup"), /^Class/);
+    await sheet.getByRole("group", { name: "Casting" }).getByRole("radio", { name }).check();
+    await press(sheet, "Save");
+  };
+  const ordinary = async (scope: Locator, name: string, spell: string) => {
+    const row = rowOf(scope, spell);
+    await expect(row).toBeVisible();
+    await expect(row).not.toContainText(/Extra spell|Bonus/);
+    await press(scope, `Change ${name}`);
+    await expect(sheet.locator(".cast-slot")).toContainText(spell);
+    await expect(sheet.locator(".cast-slot")).not.toContainText(/Extra spell|Bonus/);
+    await press(sheet, "Done");
+  };
+  await style("Hybrid");
+  await ordinary(second, "2nd level", "Invisibility");
+  await style("Spontaneous");
+  await expect(rowOf(second, "Invisibility")).toContainText("Extra spell");
+  // With no second-level pool left, Invisibility still needs one standard slot on the way back.
+  const changeLevel = async (value: string) => {
+    await press(page.locator(".cast-setup"), /^Class/);
+    await field(sheet, "Level").fill(value);
+    await press(sheet, "Save");
+  };
+  await changeLevel("2");
+  await style("Prepared");
+  await ordinary(cantrips, "Cantrips", "Light");
+  await changeLevel("4");
+  await expect(rowOf(second, "Invisibility")).toBeVisible();
+  await expect(left(page, "2nd level: 1 of 3 left")).toBeVisible();
+  await expect(second.locator(".cast-row")).toHaveCount(3);
+});
+
+test("spells known follow each class table independently of daily slots and extra spells", async ({ page }) => {
+  await create(page, "Sorcerer", 4, "Charisma", 16);
+  const first = level(page, "1st level");
+  const second = level(page, "2nd level");
+  const sheet = page.getByRole("dialog");
+  const count = sheet.locator(".tool-sheet:not([hidden]) .tool-sheet-result");
+  const cantrips = page.locator("details").filter({ hasText: "Cantrips" });
+  await expect(left(page, "1st level: 7 of 7 left")).toBeVisible();
+  await expect(left(page, "2nd level: 4 of 4 left")).toBeVisible();
+  await cantrips.locator("summary").click();
+  await press(cantrips, "Choose cantrips");
+  await expect(count).toHaveText("0 of 6 known");
+  await take(page, "Light");
+  await expect(count).toHaveText("1 of 6 known");
+  await take(page, "Light");
+  await expect(count).toHaveText("0 of 6 known");
+  await press(sheet, "Done");
+
+  await press(second, "Choose spells");
+  await take(page, "Invisibility");
+  await expect(count).toHaveText("1 of 1 known · Full");
+  await take(page, "Invisibility");
+  await expect(count).toHaveText("0 of 1 known");
+  await take(page, "Invisibility");
+  await press(sheet, "Done");
+
+  await press(first, "Choose spells");
+  await expect(count).toHaveText("0 of 3 known");
+  for (const name of ["Magic Missile", "Shield", "Grease"]) await take(page, name);
+  await expect(count).toHaveText("3 of 3 known · Full");
+  await take(page, "Sleep");
+  await expect(count).toHaveText("4 of 3 known · Over limit");
+  await take(page, "Sleep");
+  await expect(count).toHaveText("3 of 3 known · Full");
+  await take(page, "Sleep");
+  await press(sheet, "Done");
+  await expect(first).toContainText("4 of 3 known · Over limit");
+  await press(first, "Change 1st level");
+  await press(sheet, "Edit Sleep");
+  await sheet.getByRole("switch", { name: "Extra spell" }).check();
+  await press(sheet, "Save");
+  const full = "3 of 3 known · Full · 1 extra";
+  await expect(count).toHaveText(full);
+  await press(sheet, "Done");
+  await press(first, "Cast Sleep");
+  await expect(left(page, "1st level: 6 of 7 left")).toBeVisible();
+  await expect(first).toContainText(full);
+  await press(first, "Restore one, 1st level");
+  await expect(first).toContainText(full);
+  await press(first, "Cast Magic Missile");
+  await press(page, "Restore all");
+  await expect(left(page, "1st level: 7 of 7 left")).toBeVisible();
+  await page.reload();
+  await expect(first).toContainText(full);
+  await expect(first.locator(".cast-row")).toHaveCount(4);
+
+  // The same spell on the Bard's list has its own allowance.
+  await press(page.locator(".cast-setup"), /^Add a class/);
+  await fillClass(sheet, "Bard", 4, "Charisma", 16);
+  await press(sheet, "Save");
+  await press(first, "Choose spells");
+  await take(page, "Grease");
+  await expect(count).toHaveText("1 of 4 known");
+  await press(sheet, "Done");
+  const groups = first.locator(".cast-group");
+  await expect(groups.first()).toContainText(full);
+  await expect(groups.last()).toContainText("1 of 4 known");
+
+  // Lowering the class level leaves the spells in place, even at a level without slots.
+  await press(page.locator(".cast-setup"), /^Class\s*Sorcerer/);
+  await field(sheet, "Level").fill("2");
+  await press(sheet, "Save");
+  await expect(groups.first()).toContainText("3 of 2 known · Over limit · 1 extra");
+  await expect(groups.last()).toContainText("1 of 4 known");
+  await expect(second).toContainText("1 of 0 known · Over limit");
+  await expect(rowOf(second, "Invisibility")).toBeVisible();
+  await expect(groups.first().locator(".cast-row")).toHaveCount(4);
+});
+
 test("a shared pool casts and restores in place, and a level without slots takes the next one", async ({ page }, info) => {
   await create(page, "Sorcerer", 4, "Charisma", 16);
   const first = level(page, "1st level");
