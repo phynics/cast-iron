@@ -3,7 +3,7 @@ import os from "node:os";
 import path from "node:path";
 import { type Page } from "@playwright/test";
 import { installedTest, test, expect, loadCorpus, distManifest, logicalPath, GENERATED } from "./fixtures";
-import { allSpellRows, bookSources, count, homeCategories, homeCategory, installLibrary, searchFilter, visibleWithout, waitHomeIdle, waitReady, writeMeta } from "./helpers";
+import { allSpellRows, bookSources, count, homeCategories, homeCategory, installLibrary, searchFilter, visibleWithout, waitHomeIdle, waitReady, writeMeta, spellChoices } from "./helpers";
 
 // The lists of 1.5.0 (#1168, #1170, #1171): mythic versions under their spells, the categories "Occult
 // rituals" and "Monster rules", the Slot menu of items and the CR menu of templates. The expected
@@ -29,7 +29,8 @@ const labels = (texts: string[]) => texts.map((text) => text.trim());
 installedTest("A mythic version is a row under its spell, and the count is spells only", async ({ page }) => {
   await installLibrary(page);
   const wizard = lists.classes.find((list: any) => list.name === "Wizard");
-  const first: number[] = wizard.levels.find((level: any) => level.level === 1).spells;
+  const first = spellChoices(wizard.levels.find((level: any) => level.level === 1).spells,
+    (at: number) => lists.spells[at][0]);
   const own = mythic.filter(([spell]) => first.includes(spell));
   expect(own.length).toBeGreaterThan(20);
   await page.goto("#/spells/Wizard/1");
@@ -111,6 +112,27 @@ installedTest("Occult rituals: the card, the levels, the menus and the name", as
   await page.goto("#/lists/occult-rituals");
   await row.getByRole("link").click();
   await expect(page.getByRole("heading", { level: 1, name: "Avoidance Ward" })).toBeVisible();
+});
+
+installedTest("Phone fields show the ritual level, school and monster rule type from a link", async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 640 });
+  await installLibrary(page);
+  const ward = rules.rituals.find((row: any) => stubs.get(row.id)!.title === "Avoidance Ward");
+  expect(ward).toMatchObject({ level: 4, school: "enchantment" });
+  await page.goto("#/lists/occult-rituals?facet=ritual_level:4&facet=school:enchantment&name=ward");
+  const fields = page.locator(".named-fields");
+  await expect(fields.getByRole("button", { name: "Level 4" })).toBeVisible();
+  await fields.getByRole("button", { name: "School Enchantment" }).click();
+  const sheet = page.getByRole("dialog", { name: "Filter rituals" });
+  await sheet.getByRole("button", { name: "Clear" }).click();
+  await sheet.getByRole("button", { name: /^Show [\d,]+ rituals?$/ }).click();
+  await expect(page).toHaveURL(/occult-rituals\?facet=ritual_level:4&name=ward$/);
+  await expect(fields.getByRole("button", { name: "School Any" })).toBeFocused();
+  await page.getByRole("searchbox", { name: "Find by name" }).fill("");
+  await expect(page).toHaveURL(/occult-rituals\?facet=ritual_level:4$/);
+  await page.goto("#/lists/monster-rules?facet=ability_type:Ex&facet=ability_type:Su");
+  await expect(fields.getByRole("button", { name: "Type Extraordinary (Ex) or Supernatural (Su)" })).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
 });
 
 installedTest("Monster rules: A to Z with their tags, and the counts follow the active books", async ({ page }) => {

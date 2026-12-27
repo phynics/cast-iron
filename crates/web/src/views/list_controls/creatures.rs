@@ -321,7 +321,7 @@ fn open(
             "Filter creatures".into_any(),
             ().into_any(),
             vec![tabs, panel],
-            actions(&controls, draft, sheets, clear),
+            actions(&controls, draft, &filters, clear),
         )
     });
     sheets.open(sheet, opener);
@@ -388,6 +388,7 @@ fn editor(
             .into_any()
         };
         let toggle = move |event: web_sys::MouseEvent| {
+            filters.edit.flush();
             if !wide {
                 open(&controls, &filters, key, adding, draft, pressed(&event));
             } else if active.get_untracked() == key {

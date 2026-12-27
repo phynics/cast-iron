@@ -136,6 +136,7 @@ pub fn combines_line(library: &Library, entry: &RuleEntry, indexes: &Indexes) ->
         id: of.clone(),
         anchor: None,
         book: None,
+        chain: None,
         section: Some(Section::Archetypes),
         arch: ArchFilter {
             with: Some(entry.id.clone()),

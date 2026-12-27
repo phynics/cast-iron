@@ -452,6 +452,7 @@ fn section(chapter: &Shared<Chapter>, at: usize, of: &str) -> AnyView {
                     id: entry.clone(),
                     anchor: piece.anchor.clone(),
                     book: Some(chapter.source.clone()),
+                    chain: None,
                     section: None,
                     arch: Default::default(),
                 }

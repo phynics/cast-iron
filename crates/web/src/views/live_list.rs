@@ -33,7 +33,7 @@ use crate::views::icons;
 use crate::views::list_controls::{
     Controls, Filters, GroupJump, LIST_ID, TITLE_ID, controls_row, field_strip, several,
 };
-use crate::views::name_filter::{FILTER_BY_NAME, name_field};
+use crate::views::name_filter::{FILTER_BY_NAME, NameEdit};
 use crate::views::scope::{FilterPill, Scope};
 use crate::views::tool::{Sheets, on};
 use crate::views::util::{Shared, local_resource, set_title};
@@ -373,8 +373,26 @@ fn page(
             })
         };
 
-    let stats =
-        (kind == EntryKind::Creature).then(|| super::stat_search::Scope::new(library, wanted));
+    let edit = NameEdit::new(move |route, name| {
+        let Route::BrowseKind {
+            kind: now,
+            name: previous,
+            stat_blocks,
+            ..
+        } = &route
+        else {
+            return None;
+        };
+        if *now != kind {
+            return None;
+        }
+        if *stat_blocks && *previous != name {
+            crate::route::forget_disclosures_under("stat-fields");
+        }
+        Some(route.with_group(None).with_name(name))
+    });
+    let stats = (kind == EntryKind::Creature)
+        .then(|| super::stat_search::Scope::new(library, wanted, edit));
     // Which rows the name leaves, then which the choices leave. The titles are made ready to
     // compare once, when the reader first types.
     let named = {
@@ -461,6 +479,7 @@ fn page(
     let strip = categories::strip_field(kind);
     let sheets = Sheets::new(TITLE_ID, on(|()| {}));
     let filters = Filters {
+        edit,
         menus: specs
             .iter()
             .filter(|spec| Some(spec.field) != strip.map(|strip| strip.field))
@@ -469,22 +488,13 @@ fn page(
             .collect(),
         strip,
         order,
-        extra: None,
+        spell_rows: None,
         sheets,
     };
     let field = if let Some(stats) = stats {
         stats.field(name)
     } else {
-        name_field(
-            FILTER_BY_NAME.to_string(),
-            name.into(),
-            move |route, name| match &route {
-                Route::BrowseKind { kind: now, .. } if *now == kind => {
-                    Some(route.with_group(None).with_name(name))
-                }
-                _ => None,
-            },
-        )
+        edit.field(FILTER_BY_NAME.to_string(), name.into())
     };
     let creatures = kind == EntryKind::Creature;
     let row = if creatures {

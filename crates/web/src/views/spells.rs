@@ -19,11 +19,11 @@ use crate::views::crumbs::{Crumb, Crumbs};
 use crate::views::fresh::IntoFresh as _;
 use crate::views::icons;
 use crate::views::list_controls::{
-    Controls, Extra, Filters, LIST_ID, TITLE_ID, chip, chip_group, controls_row, strip_frame,
+    Controls, Filters, LIST_ID, TITLE_ID, chip, chip_group, controls_row, strip_frame,
 };
 use crate::views::list_parts::{Part, drawn_near_reader};
 use crate::views::live_list::{Facets, LoadedFacets, RouteWith, named_books};
-use crate::views::name_filter::{FILTER_BY_NAME, name_field};
+use crate::views::name_filter::{FILTER_BY_NAME, NameEdit};
 use crate::views::page_index::Mark;
 use crate::views::tool::{Close, Row, Sheet, Sheets, on, pressed, rows, rows_title};
 use crate::views::util::{Shared, at_least_64rem, local_resource, set_title};
@@ -90,10 +90,21 @@ fn class_jump(list: &SpellListClass) -> impl IntoView + use<> {
     let total = list_total(list);
     let label = format!("{} spells, {}", list.name, spells_noun(total));
     view! {
-        <li>
-            <a class="jump class-jump" href=href aria-label=label>
-                <span>{list.name.clone()}</span>
-                <small class="muted">{fmt::count(total)}</small>
+        <li class="chain-branch">
+            <details name="spell-classes" data-keep=list.name.clone()>
+                <summary class="chain-row">
+                    {icons::chevron_right("disclosure-chevron")}
+                    <span class="chain-name">{list.name.clone()}</span>
+                    <span class="muted chain-count">{fmt::count(total)}</span>
+                </summary>
+                <nav class="spell-box" aria-label=format!("{} spell levels", list.name)>
+                    <ol style=("--n", list.levels.len().to_string())>
+                        {super::class_card::level_cells(list)}
+                    </ol>
+                </nav>
+            </details>
+            <a class="chain-open" href=href aria-label=label.clone() title=label>
+                {icons::arrow_right("chain-arrow")}
             </a>
         </li>
     }
@@ -129,7 +140,7 @@ pub fn SpellsHub() -> impl IntoView {
                     let more = (!rest.is_empty()).then(|| {
                         view! {
                             <h3 id="other-classes" class="sub-head">"More classes"</h3>
-                            <ul class="jump-list class-picker" aria-labelledby="other-classes">
+                            <ul class="chain-rows class-picker" aria-labelledby="other-classes">
                                 {rest_jumps}
                             </ul>
                         }
@@ -138,9 +149,9 @@ pub fn SpellsHub() -> impl IntoView {
                         <p class="muted list-count" role="status" aria-live="polite">
                             {fmt::pluralize(lists.classes.len(), "spell list", "spell lists")}
                         </p>
-                        <section aria-labelledby="class-lists">
+                        <section class="spell-classes" aria-labelledby="class-lists">
                             <h2 id="class-lists" class="sub-head">"Choose a class"</h2>
-                            <ul class="jump-list class-picker" aria-labelledby="class-lists">
+                            <ul class="chain-rows class-picker" aria-labelledby="class-lists">
                                 {common_jumps}
                             </ul>
                             {more}
@@ -233,24 +244,50 @@ fn part(class: &'static str, text: String) -> Option<impl IntoView> {
     (!text.is_empty()).then(|| view! { <span class=class>{text}</span>" " })
 }
 
-/// One row. The link wraps the name only, so its accessible name stays the title; a stretched
-/// overlay makes the whole row the tap target. The markup has the reading order: name, save, school,
-/// book, summary. The stylesheet gives each layout its order and draws the dots.
-///
-/// A phone draws two texts a second time, hidden from a screen reader: the short school, and the save,
-/// which floats at the end of the summary and so has to stand inside it.
+/// A separate link at the end of the name line, also on the spell page.
+pub(super) fn versions(library: &Library, id: &EntryId) -> Option<AnyView> {
+    let series = crate::graph::spell_series(id)?;
+    let books = library.discovery();
+    if !books.is_eligible(series.page) {
+        return None;
+    }
+    let page = EntryId::parse(series.page).ok()?;
+    let total = series
+        .members
+        .iter()
+        .filter(|id| books.is_eligible(id))
+        .count();
+    let label = fmt::pluralize(total, "version", "versions");
+    let title = &library.stub(&page)?.title;
+    Some(
+        view! {
+            <a class="spell-versions" href=Route::entry(page).href()
+                aria-label=format!("All {label} of {title}")>
+                <span>{format!("All {label}")}</span><span>"Versions"</span>
+            </a>
+        }
+        .into_any(),
+    )
+}
+
+/// Only the title names the stretched link. The series link sits above it. The
+/// school stays whole for a screen reader, even when a phone draws the short form.
 fn spell_row(library: &Library, spell: ListedSpell<'_>) -> impl IntoView + use<> {
     let source = library
         .entry_row_book(spell.id)
         .and_then(|id| library.source(id).cloned());
     let row = RowText::new(spell.detail, source.as_ref().map(|s| s.title.as_str()));
-    let save_end = (!row.save.is_empty()).then(
-        || view! { <span class="spell-save-end" aria-hidden="true">{row.save.clone()}</span> },
-    );
+    let gist = (!row.gist.is_empty()).then(|| {
+        let (main, rest) = spell_row::main_sentence(&row.gist);
+        view! { <span class="spell-gist">{main.to_string()}{part("spell-rest", rest.to_string())}</span> }
+    });
     view! {
         <li class="spell-row">
             <div class="spell-row-head">
-                <a class="spell-name" href=Route::entry(spell.id.clone()).href()>{spell.title.to_string()}</a>
+                <span class="spell-title">
+                    <a class="spell-name" href=Route::entry(spell.id.clone()).href()>{spell.title.to_string()}</a>
+                    {versions(library, spell.id)}
+                </span>
                 " "
                 {part("spell-save", row.save)}
                 <span class="spell-tags">
@@ -263,13 +300,8 @@ fn spell_row(library: &Library, spell: ListedSpell<'_>) -> impl IntoView + use<>
                 </span>
             </div>
             <p class="spell-row-meta">
-                <span class="spell-flow">
-                    <span class="spell-lead">
-                        {save_end}
-                        {part("spell-cast", row.cast)}
-                        {part("spell-gist", row.gist)}
-                    </span>
-                </span>
+                {part("spell-cast", row.cast)}
+                {gist}
             </p>
         </li>
     }
@@ -293,9 +325,7 @@ fn mythic_row(library: &Library, id: &EntryId, line: &str) -> Option<impl IntoVi
             </div>
             {(!line.is_empty()).then(|| view! {
                 <p class="spell-row-meta">
-                    <span class="spell-flow">
-                        <span class="spell-lead">{part("spell-gist", line.to_string())}</span>
-                    </span>
+                    {part("spell-gist", line.to_string())}
                 </p>
             })}
         </li>
@@ -313,23 +343,47 @@ fn density_button(said: RwSignal<&'static str>) -> AnyView {
             {move || app.density.get().other().rows_label()}
         </button>
     }
-    .into_any()
+    // Mounted only on entering the wide layout. The label updates in place.
+    .into_fresh()
 }
 
-/// The same choice in the sheet of a phone.
-fn density_chips(said: RwSignal<&'static str>) -> AnyView {
-    let app = use_app();
-    let chips = [Density::Expanded, Density::Compact]
-        .into_iter()
-        .map(|density| {
-            chip(
-                density.label().to_string(),
-                Signal::derive(move || app.density.get() == density),
-                Callback::new(move |()| choose_density(app.density, density, said)),
-            )
-        })
-        .collect();
-    chip_group("Rows", chips)
+/// The phone sheet keeps a pending choice across field switches. Until the reader
+/// picks a layout, follow the saved preference (including changes from other tabs).
+#[derive(Clone, Copy)]
+pub(super) struct SpellRows {
+    shown: RwSignal<Density>,
+    pending: RwSignal<Option<Density>>,
+    said: RwSignal<&'static str>,
+}
+
+impl SpellRows {
+    pub(super) fn reset(self) {
+        self.pending.set(None);
+    }
+
+    pub(super) fn apply(self) {
+        if let Some(next) = self.pending.get_untracked()
+            && next != self.shown.get_untracked()
+        {
+            choose_density(self.shown, next, self.said);
+        }
+    }
+
+    pub(super) fn chips(self) -> AnyView {
+        let chips = [Density::Expanded, Density::Compact]
+            .into_iter()
+            .map(|density| {
+                chip(
+                    density.label().to_string(),
+                    Signal::derive(move || {
+                        self.pending.get().unwrap_or_else(|| self.shown.get()) == density
+                    }),
+                    Callback::new(move |()| self.pending.set(Some(density))),
+                )
+            })
+            .collect();
+        chip_group("Rows", chips)
+    }
 }
 
 fn choose_density(shown: RwSignal<Density>, next: Density, said: RwSignal<&'static str>) {
@@ -448,7 +502,8 @@ impl Levels {
                 }
             })
             .collect_view();
-        let list = view! { <ul class="single-choices">{links}</ul> }.into_any();
+        // Each opening builds a new sheet with a fixed set of levels.
+        let list = view! { <ul class="single-choices">{links}</ul> }.into_fresh();
         sheets.frame(
             "Go to a level".into_any(),
             ().into_any(),
@@ -457,11 +512,11 @@ impl Levels {
         )
     }
 
-    fn heading(this: &Shared<Self>, level: u8, count: usize) -> AnyView {
+    fn heading(this: &Shared<Self>, level: u8, count: usize, total: usize) -> AnyView {
         let levels = this.clone();
         let content = move || {
             let label = view! {
-                {level_label(level)}" "<span class="muted">{spells_noun(count)}</span>
+                {level_label(level)}" "<span class="muted">{count_line(count, total, count < total)}</span>
             };
             if levels.wide.get() {
                 return label.into_any();
@@ -682,7 +737,8 @@ fn ListPage(lists: Shared<SpellLists>, class: String, library: Library) -> impl 
     let strip = strip_frame(
         format!("{name} spell levels"),
         "level-strip",
-        items.into_any(),
+        // The class owns a fixed list of levels. Each link updates its count in place.
+        items.into_fresh(),
         track,
     );
 
@@ -699,8 +755,22 @@ fn ListPage(lists: Shared<SpellLists>, class: String, library: Library) -> impl 
     };
     let said = RwSignal::new("");
     let sheets = Sheets::new(TITLE_ID, on(|()| {}));
-    let rows_chips: Extra = Shared::new(Box::new(move || density_chips(said)));
+    let edit = NameEdit::new(|route, name| match route {
+        Route::SpellList {
+            class,
+            level,
+            facets,
+            ..
+        } => Some(Route::SpellList {
+            class,
+            level,
+            facets,
+            name,
+        }),
+        _ => None,
+    });
     let filters = Filters {
+        edit,
         menus: vec![
             categories::SCHOOL_MENU,
             categories::SPELL_SAVE_MENU,
@@ -709,27 +779,14 @@ fn ListPage(lists: Shared<SpellLists>, class: String, library: Library) -> impl 
         ],
         strip: None,
         order: None,
-        extra: Some(rows_chips),
+        spell_rows: Some(SpellRows {
+            shown: app.density,
+            pending: RwSignal::new(None),
+            said,
+        }),
         sheets,
     };
-    let field = name_field(
-        FILTER_BY_NAME.to_string(),
-        text.into(),
-        |route, name| match route {
-            Route::SpellList {
-                class,
-                level,
-                facets,
-                ..
-            } => Some(Route::SpellList {
-                class,
-                level,
-                facets,
-                name,
-            }),
-            _ => None,
-        },
-    );
+    let field = edit.field(FILTER_BY_NAME.to_string(), text.into());
     let row = controls_row(&controls, filters, field);
 
     // ---- the rows ----
@@ -783,7 +840,14 @@ fn ListPage(lists: Shared<SpellLists>, class: String, library: Library) -> impl 
             });
             let heads = parts
                 .iter()
-                .map(|part| Levels::heading(&levels, places[part.rows[0]].0, part.rows.len()))
+                .map(|part| {
+                    let level = places[part.rows[0]].0;
+                    let total = counts_for_heads
+                        .iter()
+                        .find(|(l, _)| *l == level)
+                        .map_or(part.rows.len(), |(_, n)| *n);
+                    Levels::heading(&levels, level, part.rows.len(), total)
+                })
                 .collect();
             let draw = {
                 let (lists, library, places) = (lists.clone(), library.clone(), places.clone());
@@ -797,7 +861,8 @@ fn ListPage(lists: Shared<SpellLists>, class: String, library: Library) -> impl 
                             .collect_view();
                         Some((spell_row(&library, spell), mythic))
                     });
-                    rows.collect_view().into_any()
+                    // A chunk draws its rows once. Filtering builds new chunks.
+                    rows.collect_view().into_fresh()
                 }
             };
             let density = app.density.get_untracked().slug();

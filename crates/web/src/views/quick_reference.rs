@@ -170,6 +170,7 @@ fn panel(library: &Library, rule: &'static Rule, place: Memo<Place>) -> AnyView 
         id: id.clone(),
         anchor: rule.anchor.map(str::to_string),
         book: None,
+        chain: None,
         section: None,
         arch: Default::default(),
     };

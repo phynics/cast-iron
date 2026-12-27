@@ -653,6 +653,40 @@ test("Printed alternatives, planes and missing environments stay distinct on des
   await expect(row.filter({ has: page.getByText("Wolf", { exact: true }) })).toContainText(environment("Wolf"));
 });
 
+test("Opening a filter before the next frame keeps the last name edit on Back and Apply", async ({ page }) => {
+  const main = page.locator("main");
+  const query = main.getByRole("searchbox", { name: "Find by name" });
+  for (const path of ["#/browse/kind/creature", "#/quick/encounter/creatures"]) {
+    await page.goto(path);
+    const terrain = button(main, "Terrain: Any");
+    for (const text of ["Wolf", "Yeti"]) {
+      await expect(terrain).toBeEnabled();
+      // No frame between the input event and opening the sheet.
+      await terrain.evaluate((button, value) => {
+        const input = document.querySelector<HTMLInputElement>("main #list-filter")!;
+        input.value = value;
+        input.dispatchEvent(new Event("input", { bubbles: true }));
+        (button as HTMLButtonElement).click();
+      }, text);
+      await expect(sheet(page)).toBeVisible();
+      await expect(page).toHaveURL(new RegExp("name=" + text + "$"));
+      if (text === "Wolf") {
+        await page.goBack();
+      } else {
+        await button(sheet(page), "Cold").click();
+        await button(sheet(page), /^Show /).click();
+        await expect(page).toHaveURL(/climate:cold/);
+        await expect(query).toHaveValue(text);
+        await page.goBack();
+      }
+      await expect(sheet(page)).toHaveCount(0);
+      await expect(terrain).toBeVisible();
+      await expect(query).toHaveValue(text);
+      await expect(page).toHaveURL(new RegExp("name=" + text + "$"));
+    }
+  }
+});
+
 test("Reset filters keeps the latest query when consecutive edits have no matches", async ({ page }) => {
   const main = page.locator("main");
   const name = main.getByRole("searchbox", { name: "Find by name" });
@@ -721,6 +755,41 @@ test("A broad forest print keeps individual stat sets and their XP", async ({ pa
   await expect(sets.locator("summary")).toContainText("CR 4 · 2 stat sets");
   await sets.locator("summary").click();
   await expect(sets.locator(".encounter-found")).toHaveCount(2);
+});
+
+test("A saved creature without a stat set keeps its own count and XP after a library upgrade", async ({ page }) => {
+  await find(page, "Weremantis");
+  const sets = list(page).locator(".encounter-sets");
+  await sets.locator("summary").click();
+  const printed = sets.locator(".encounter-found");
+  await printed.first().getByRole("button", { name: /one more$/ }).click();
+  const key = "tool:encounter_builder";
+  await expect.poll(async () => JSON.parse((await storedMeta(page, key)) ?? "{}").encounters?.[0].creatures.length).toBe(1);
+  // v1.5 saved one distinct CR as a single row, without a stat-set anchor.
+  const saved = JSON.parse((await storedMeta(page, key))!);
+  Object.assign(saved.encounters[0].creatures[0], { name: "Weremantis", set: null, number: 2 });
+  await writeMeta(page, key, JSON.stringify(saved));
+  await page.reload();
+  await expect(sets.locator("summary .tool-row-value")).toHaveText("2");
+  if (!(await sets.evaluate(el => (el as HTMLDetailsElement).open))) await sets.locator("summary").click();
+  const old = "No stat set chosen · CR 4 · 1,200 XP";
+  await expect(number(sets, old)).toHaveValue("2");
+  await expect(printed).toHaveCount(2);
+  await expect(printed.first().getByRole("spinbutton")).toHaveValue("0");
+  await expect(printed.last().getByRole("spinbutton")).toHaveValue("0");
+  const total = list(page).locator(".encounter-foot");
+  await expect(total).toContainText("2,400 XP");
+  await button(sets, old + ": one less").click();
+  await expect(number(sets, old)).toHaveValue("1");
+  await expect(total).toContainText("1,200 XP");
+  await printed.first().getByRole("button", { name: /one more$/ }).click();
+  await expect(total).toContainText("2,400 XP");
+  await number(sets, old).focus();
+  await page.keyboard.press("ArrowDown");
+  await expect(number(sets, old)).toHaveCount(0);
+  await expect(sets.locator("summary")).toBeFocused();
+  await expect(printed.first().getByRole("spinbutton")).toHaveValue("1");
+  await expect(total).toContainText("1,200 XP");
 });
 
 test("Terrain draft survives a resize to the wide creature list", async ({ page }) => {

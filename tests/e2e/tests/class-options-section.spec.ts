@@ -70,7 +70,7 @@ test("Rogue has an Options row in the index with a chip for each group of talent
   await expect(page.locator(".opt-rows .opt-tag").first()).toHaveCSS("font-style", "italic");
 
   // Typing narrows the list in place, and the text is the address's (`find=`).
-  await page.locator("#opt-find").fill("bleed");
+  await page.locator(".opt-list").getByRole("searchbox", { name: "Find by name" }).fill("bleed");
   const wanted = titles.filter((title) => title.toLowerCase().includes("bleed")).length;
   expect(wanted).toBeGreaterThan(0);
   await expect(rows(page)).toHaveCount(wanted);
@@ -207,25 +207,29 @@ test("The options of a higher tier have their own group, which says from which l
   expect(tiers.map((group) => group.level)).toEqual([undefined, 10, 18]);
   // The hexes come first, whatever the order of the groups in the library, and state no level.
   await openClass(page, WITCH, "?s=options", 390);
-  await expect(chips(page).getByRole("link").first()).toBeVisible();
-  const labels = await chips(page).getByRole("link").allTextContents();
+  const picker = chips(page).getByRole("button");
+  await picker.press("Enter");
+  const sheet = page.getByRole("dialog", { name: "Option groups" });
+  await expect(sheet.getByRole("link").first()).toBeVisible();
+  const labels = await sheet.getByRole("link").allTextContents();
   const place = tiers.map((group) => labels.findIndex((text) => labelled(group.label).test(text)));
   expect(place).toEqual([...place].sort((a, b) => a - b));
   expect(place[0]).toBeGreaterThanOrEqual(0);
+  await page.keyboard.press("Escape");
+  await expect(picker).toBeFocused();
   const level = page.locator(".opt-level");
   await page.goto(`#/entry/${WITCH}?s=options&group=${hexes.slug}`);
   await expect(rows(page)).toHaveCount(hexes.entries.length);
   await expect(level).toHaveCount(0);
 
-  // A link to a group further along the row shows its chip, not only its list.
+  // A direct link names the active group in the field, even for the last tier.
   const last = tiers[2];
   for (const group of [major, last]) {
     await page.goto(`#/entry/${WITCH}?s=options&group=${group.slug}`);
     await expect(rows(page)).toHaveCount(group.entries.length);
     await expect(level).toHaveText(`From level ${group.level}`);
-    const chip = chips(page).getByRole("link", { name: labelled(group.label) });
-    await expect(chip).toHaveAttribute("aria-current", "true");
-    await expect(chip).toBeInViewport({ ratio: 0.99 });
+    await expect(picker).toHaveAccessibleName(`Group ${group.label} ${group.entries.length}`);
+    await expect(picker).toBeInViewport({ ratio: 0.99 });
   }
 
   // The option's own page says it too.
@@ -250,7 +254,7 @@ test("A class with no option group has no Options row in the index and drops an 
   await expect.poll(() => page.evaluate(() => location.hash)).toBe(`#/entry/${FIGHTER}`);
 });
 
-test("At 390 px the chips and the list fit the screen", async ({ page }) => {
+test("At 390 px the group picker fits and switches groups in one step", async ({ page }) => {
   await openClass(page, ROGUE, "?s=options&group=rogue-talent", 390);
   await expect(rows(page).first()).toBeVisible();
   const overflow = await page.evaluate(
@@ -259,10 +263,19 @@ test("At 390 px the chips and the list fit the screen", async ({ page }) => {
   expect(overflow).toBeLessThanOrEqual(0);
   // The bar is one line, so it keeps the height every section's scroll margin assumes.
   expect((await page.locator(".page-index-bar").boundingBox())!.height).toBeLessThan(64);
-  // The chips are one row that scrolls sideways, not a page that does.
-  const chip = (await chips(page).getByRole("link").first().boundingBox())!;
-  expect(chip.height).toBeGreaterThanOrEqual(44);
-  expect(chip.x + chip.width).toBeLessThanOrEqual(390);
+  const picker = chips(page).getByRole("button");
+  const box = (await picker.boundingBox())!;
+  expect(box.height).toBeGreaterThanOrEqual(44);
+  expect(box.x + box.width).toBeLessThanOrEqual(390);
+  await picker.press("Enter");
+  const sheet = page.getByRole("dialog", { name: "Option groups" });
+  await expect(sheet.getByRole("link", { name: labelled(talents.label) })).toHaveAttribute("aria-current", "true");
+  await sheet.getByRole("link", { name: labelled(advanced.label) }).press("Enter");
+  await expect(picker).toHaveAccessibleName(`Group ${advanced.label} ${advanced.entries.length}`);
+  await expect(picker).toBeFocused();
+  await expect(rows(page)).toHaveCount(advanced.entries.length);
+  await page.goBack();
+  await expect(picker).toHaveAccessibleName(`Group ${talents.label} ${talents.entries.length}`);
 });
 
 /** The number of an option's `Level:` row, or undefined when it prints none. */

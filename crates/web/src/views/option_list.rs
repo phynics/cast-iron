@@ -1,10 +1,10 @@
-//! The Options section of a class page (#739; DESIGN.md, "Options section"): a chip for each
-//! option group of the class, and under the chips the group's options as rows, with a name field,
+//! The Options section of a class page (#739; DESIGN.md, "Options section"): a group picker
+//! on a phone or direct links on a wide screen, then the group's options as rows, with a name field,
 //! a book menu and (where the printed options carry a level) a level menu. The rules are in
 //! [`crate::option_list`]; this file draws them.
 //!
 //! The choices are the route's (`?s=options&group=<slug>&find=<text>&source=<book>&level=<n>`):
-//! a chip or a menu choice is one more history entry, typing replaces the current one, and the
+//! a group or a menu choice is one more history entry, typing replaces the current one, and the
 //! page is not rebuilt for any of it, so Back undoes a choice and a shared link opens the same
 //! list. A group whose options start at a higher level says so above the list (#993). The options
 //! of a group are read from the one or two shards that hold them when the group is shown, and kept
@@ -15,13 +15,15 @@ use crate::class_sections::Section;
 use crate::fmt;
 use crate::library::Library;
 use crate::option_list::{self, OptionRow};
-use crate::route::{ArchFilter, OptionChoice, Route, push, replace, use_route};
+use crate::route::{ArchFilter, OptionChoice, Route, push, use_route};
 use crate::short_view::{Pinned, pinned};
 use crate::views::filter_menu::{
     MenuOption, MenuSpec, MenuState, dismiss_on_change, focus_without_scroll, menu_button,
     menu_panel, one_open,
 };
 use crate::views::icons;
+use crate::views::name_filter::{FILTER_BY_NAME, NameEdit};
+use crate::views::tool::{Sheets, derive, live, memo, on};
 use crate::views::util::{Shared, reveal_current, sort_key};
 use cast_iron_schema::{EntryId, OptionGroup, OptionGroupIndex, TypedFields};
 use leptos::prelude::*;
@@ -49,9 +51,6 @@ const LEVEL: MenuSpec = MenuSpec {
     singular: "level",
     plural: "levels",
 };
-
-/// The id of the name field, for the focus that `Show all` returns to.
-const FIND_ID: &str = "opt-find";
 
 /// The page position that a late list must not move.
 ///
@@ -227,6 +226,7 @@ fn options_route(
         id: class.clone(),
         anchor: None,
         book: book.clone(),
+        chain: None,
         section: Some(Section::Options),
         arch: ArchFilter {
             options: Box::new(options),
@@ -319,11 +319,11 @@ pub fn OptionsSection(
     let route = use_route();
     let library = crate::library::use_library();
     let groups = Shared::new(groups);
-    let choice = Memo::new(move |_| route.with(|route| *route.arch().options));
+    let choice = memo(move || route.with(|route| *route.arch().options));
     // The route's group, or the class's first when it names none that the class has.
     let shown = {
         let groups = groups.clone();
-        Memo::new(move |_| {
+        memo(move || {
             choice.with(|choice| {
                 option_list::shown_group(&groups, |group| &group.slug, choice.group.as_deref())
                     .map_or(0, |group| {
@@ -409,70 +409,87 @@ pub fn OptionsSection(
         }
     };
 
-    // Chips.
-    let chips = groups
-        .iter()
-        .enumerate()
-        .map(|(index, group)| {
-            let (slug, route_for) = (group.slug.clone(), route_for.clone());
-            let href = move || {
-                route_for(OptionChoice {
-                    group: Some(slug.clone()),
-                    ..Default::default()
-                })
-                .href()
-            };
-            view! {
-                <li>
-                    <a
-                        class="jump"
-                        href=href
-                        aria-current=move || (shown.get() == index).then_some("true")
-                    >
-                        {group.label.clone()}
-                        <span class="jump-count">{fmt::count(group.entries.len())}</span>
-                    </a>
-                </li>
-            }
+    let edit = {
+        let with_group = with_group.clone();
+        NameEdit::new(move |route, text| {
+            matches!(route, Route::Entry { id, .. } if id == class)
+                .then(|| with_group(&|next| next.find.clone_from(&text)))
         })
-        .collect_view();
+    };
+    let field = edit.field(
+        FILTER_BY_NAME.into(),
+        derive(move || choice.with(|choice| choice.find.clone())),
+    );
 
-    // A link can open a group whose chip is out of sight in a row that scrolls sideways.
-    let chip_row = NodeRef::<leptos::html::Ul>::new();
-    reveal_current(chip_row, move || shown.track());
+    // The same group links open directly on a wide screen and in a picker on a phone.
+    let links = {
+        let groups = groups.clone();
+        move || {
+            groups
+                .iter()
+                .enumerate()
+                .map(|(index, group)| {
+                    let (slug, route_for) = (group.slug.clone(), route_for.clone());
+                    let href = move || {
+                        route_for(OptionChoice {
+                            group: Some(slug.clone()),
+                            ..Default::default()
+                        })
+                        .href()
+                    };
+                    view! {
+                        <li>
+                            <a
+                                class="jump"
+                                href=href
+                                aria-current=move || (shown.get() == index).then_some("true")
+                            >
+                                <span>{group.label.clone()}</span>
+                                <span class="jump-count">{fmt::count(group.entries.len())}</span>
+                            </a>
+                        </li>
+                    }
+                })
+                .collect_view()
+                .into_any()
+        }
+    };
+    let wide = super::util::at_least_64rem();
+    let sheets = Sheets::new("opt-section", on(|()| {}));
+    let picker = move || {
+        if groups.len() > 1 && !wide.get() {
+            let groups = groups.clone();
+            let value = derive(move || {
+                let group = &groups[shown.get()];
+                format!("{} {}", group.label, fmt::count(group.entries.len()))
+            });
+            return super::list_choices::single(
+                sheets,
+                "Group",
+                "Option groups",
+                value,
+                move || edit.flush(),
+                links.clone(),
+            );
+        }
+        let chip_row = NodeRef::<leptos::html::Ul>::new();
+        reveal_current(chip_row, move || shown.track());
+        view! {
+            <nav aria-label="Option groups">
+                <ul class="opt-chips" node_ref=chip_row>{links()}</ul>
+            </nav>
+        }
+        .into_any()
+    };
 
     // The rows that the choices keep, as indexes into the loaded rows.
-    let kept = Memo::new(move |_| {
+    let kept = memo(move || {
         rows.with(|rows| match rows {
             Some(Ok(rows)) => choice.with(|choice| option_list::narrow(rows, choice)),
             _ => Vec::new(),
         })
     });
     let narrowed = move || choice.with(OptionChoice::narrows);
-
-    // The name field. Typing replaces the history entry, written on the next animation frame from
-    // the route as it is then, so a fast typist rebuilds the list once per frame and a stale field
-    // cannot write into another page.
-    let typed: StoredValue<Option<String>> = StoredValue::new(None);
-    let on_find = {
-        let (with_group, class) = (with_group.clone(), class.clone());
-        move |text: String| {
-            let waiting = typed.with_value(Option::is_some);
-            typed.set_value(Some(text));
-            if waiting {
-                return;
-            }
-            let (with_group, class) = (with_group.clone(), class.clone());
-            request_animation_frame(move || {
-                let Some(text) = typed.try_update_value(Option::take).flatten() else {
-                    return;
-                };
-                if matches!(route.get_untracked(), Route::Entry { id, .. } if id == class) {
-                    replace(&with_group(&|next| next.find = text.clone()));
-                }
-            });
-        }
-    };
 
     // The two menus. A menu choice closes its panel and puts focus back on the button, as in the
     // archetype list; this page has no rebuild to read the focus request, so it is read here.
@@ -494,7 +511,7 @@ pub fn OptionsSection(
         dismiss_on_change(menu, spec, pick);
     }
 
-    let book_text = Signal::derive(move || {
+    let book_text = derive(move || {
         rows.with(|rows| {
             let Some(Ok(rows)) = rows else {
                 return None;
@@ -513,7 +530,7 @@ pub fn OptionsSection(
             ))
         })
     });
-    let book_on = Signal::derive(move || choice.with(|choice| choice.source.is_some()));
+    let book_on = derive(move || choice.with(|choice| choice.source.is_some()));
     let book_panel = {
         let with_group = with_group.clone();
         move || {
@@ -538,13 +555,13 @@ pub fn OptionsSection(
     };
 
     // Only a group whose printed options carry a level has a level menu.
-    let has_levels = Memo::new(move |_| {
+    let has_levels = memo(move || {
         rows.with(|rows| match rows {
             Some(Ok(rows)) => option_list::level_counts(rows, &OptionChoice::default()).len() > 1,
             _ => false,
         })
     });
-    let level_text = Signal::derive(move || {
+    let level_text = derive(move || {
         rows.with(|rows| {
             rows.as_ref().and_then(|rows| rows.as_ref().ok()).map(|_| {
                 let label = choice.with(|choice| choice.level.map(|level| level.to_string()));
@@ -556,7 +573,7 @@ pub fn OptionsSection(
             })
         })
     });
-    let level_on = Signal::derive(move || choice.with(|choice| choice.level.is_some()));
+    let level_on = derive(move || choice.with(|choice| choice.level.is_some()));
     let level_panel = {
         let with_group = with_group.clone();
         move || {
@@ -608,7 +625,7 @@ pub fn OptionsSection(
                 next.source = None;
                 next.level = None;
             }));
-            request_animation_frame(|| focus_without_scroll(FIND_ID));
+            request_animation_frame(|| focus_without_scroll("list-filter"));
         }
     };
     let list = move || {
@@ -650,29 +667,16 @@ pub fn OptionsSection(
             <h2 id="opt-section" data-class-section=Section::Options.slug() data-printed-level="3" tabindex="-1">
                 "Options"
             </h2>
-            <nav aria-label="Option groups">
-                <ul class="opt-chips" node_ref=chip_row>{chips}</ul>
-            </nav>
+            {live(picker)}
+            {sheets.dialog(|| false)}
             <div class="opt-list">
                 {from_level}
-                <form class="search-form list-filter" role="search" on:submit=|event| event.prevent_default()>
-                    <label class="sr-only" for=FIND_ID>"Filter this list by name"</label>
-                    <input
-                        id=FIND_ID
-                        type="search"
-                        placeholder="Filter this list by name"
-                        autocomplete="off"
-                        autocapitalize="off"
-                        spellcheck="false"
-                        prop:value=move || choice.with(|choice| choice.find.clone())
-                        on:input=move |event| on_find(event_target_value(&event))
-                    />
-                </form>
+                {field}
                 <div class="filter-row">
                     {menu_button(BOOK, book_menu, book_text, book_on)}
                     {move || has_levels.get().then(|| menu_button(LEVEL, level_menu, level_text, level_on))}
                 </div>
-                {book_panel}
+                {live(book_panel)}
                 {move || has_levels.get().then(&level_panel)}
                 <p class="list-count" role="status">
                     {count_line}
@@ -682,7 +686,7 @@ pub fn OptionsSection(
                     })}
                 </p>
                 {move || notice().map(|text| view! { <p class="hint">{text}</p> })}
-                <ul class="entry-list opt-rows">{list}</ul>
+                <ul class="entry-list opt-rows">{live(list)}</ul>
             </div>
         </section>
     }

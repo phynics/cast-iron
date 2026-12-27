@@ -230,6 +230,14 @@ test("A backdrop press and reference links keep the casting until Done", async (
   expect((await page.getByRole("dialog").boundingBox())!.y).toBeGreaterThan(1);
   await page.mouse.click(1, 1);
   await expect(picker).toBeVisible();
+  await page.goBack();
+  await expect(button(page, /^Template/)).toBeFocused();
+  await page.goForward();
+  await expect(picker).toBeVisible();
+  await button(page, /^Cancel$/).click();
+  await expect(button(page, /^Template/)).toBeFocused();
+  await expect.poll(() => page.evaluate(() => history.state?.dialog)).toBe(2);
+  await button(page, /^Template/).click();
   await page.keyboard.press("Escape");
   await expect(sheet.getByRole("switch")).toBeChecked();
 
@@ -341,7 +349,10 @@ test("Back and Forward keep edits made since opening the printed entry", async (
   await page.goBack();
   await expect(name).toHaveValue("dog");
   await name.fill("do");
-  await page.evaluate(() => history.go(2));
+  await page.goForward();
+  await expect(stats(page)).toContainText("Str 13, Dex 13, Con 19");
+  await expect(stats(page)).toContainText("smite evil");
+  await page.goForward();
   await expect(page.getByTestId("entry-title")).toHaveText(printed.title);
   await page.goBack();
   await expect(sheet.getByRole("heading", { name: "Dog", exact: true })).toBeVisible();

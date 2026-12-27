@@ -96,6 +96,7 @@ impl ClassDraft {
         }
         self.cantrips = table.has_cantrips;
         self.specialty = table.default_specialty;
+        self.special_by_hand();
     }
 
     pub fn choose_style(&mut self, style: Style) {
@@ -123,7 +124,7 @@ impl ClassDraft {
     fn special_by_hand(&mut self) {
         let kind = self.special();
         for slot in self.by_hand.iter_mut().flatten() {
-            slot.specialty = kind;
+            slot.specialty = kind.filter(|_| slot.base > 0 || slot.bonus > 0);
         }
     }
 
@@ -341,6 +342,7 @@ mod tests {
             default_specialty: (style == Style::Individual).then_some(SlotKind::Domain),
             show_book: false,
             has_cantrips: true,
+            known: vec![],
             levels: (1..=20)
                 .map(|level: u8| {
                     let mut row = vec![(1, slot(level.min(4)))];
@@ -351,6 +353,24 @@ mod tests {
                 })
                 .collect(),
         }
+    }
+
+    #[test]
+    fn a_late_school_slot_only_applies_to_levels_still_counted_by_hand() {
+        let start = ClassDraft::new();
+        let mut draft = start.clone();
+        draft.choose_list("Wizard".into());
+        draft.count(&start, None, 1, 5);
+        draft.count(&start, None, 2, 1);
+        draft.count(&start, None, 2, 0);
+        let mut wizard = table(Style::Individual);
+        wizard.default_specialty = Some(SlotKind::School);
+        draft.take_defaults(&wizard);
+        let slots = draft.slots(&start, Some(&wizard));
+        assert_eq!(slots.len(), 1);
+        assert_eq!(slots[0].level, 1);
+        assert_eq!(slots[0].base, 5);
+        assert_eq!(slots[0].specialty, Some(SlotKind::School));
     }
 
     fn new_class(list: &str, style: Style, level: u8) -> Worksheet {

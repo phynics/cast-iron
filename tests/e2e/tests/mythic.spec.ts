@@ -41,7 +41,7 @@ test("Core only: a base feat shows no Mythic section, row or result", async ({ p
 
   await page.goto(`#/entry/${BASE}`);
   await expect(page.getByRole("heading", { name: "Power Attack", level: 1 })).toBeVisible();
-  await expect(page.locator(".rel-addon")).toHaveCount(0);
+  await expect(page.locator(".rel-mythic")).toHaveCount(0);
   await expect(page.locator(".entry-rel").getByRole("heading", { name: "Mythic", level: 2 })).toHaveCount(0);
 
   await page.goto("#/browse/kind/feat?l=P");
@@ -54,7 +54,7 @@ test("Core only: a base feat shows no Mythic section, row or result", async ({ p
   expect(titles.some((title) => title.endsWith(", Mythic"))).toBe(false);
 });
 
-test("Mythic Adventures active: the base stacks one expanded version", async ({ page }) => {
+test("Mythic Adventures active: the base folds one mythic version", async ({ page }) => {
   await installLibrary(page);
   await waitControlled(page);
   await onlyBooks(page, [CORE]);
@@ -68,8 +68,11 @@ test("Mythic Adventures active: the base stacks one expanded version", async ({ 
   await expect(toggle).toBeChecked();
 
   await page.goto(`#/entry/${BASE}`);
-  const section = page.locator(".rel-addon");
-  await expect(section.getByRole("heading", { name: "Mythic", level: 2 })).toBeVisible();
+  const section = page.locator("details.rel-mythic");
+  await expect(section).toHaveJSProperty("open", false);
+  await expect(section.locator("summary")).toHaveText("Power Attack, Mythic · Mythic Adventures");
+  await expect(section.locator(".rich")).toHaveCount(0);
+  await section.locator("summary").press("Enter");
   await expect(section.getByRole("heading", { name: "Power Attack, Mythic", level: 3 })).toBeVisible();
   // The add-on cites its page since corpus v0.1.40 (phynics/cast-iron-data#170).
   await expect(section.locator(".sources-line")).toHaveText("Sources: Mythic Adventures p. 71");
@@ -85,7 +88,7 @@ test("Mythic Adventures active: the base stacks one expanded version", async ({ 
   await expect(meta.getByRole("link", { name: "Mythic version of Power Attack", exact: true })).toBeVisible();
   await expect(meta).not.toContainText("Inactive");
 
-  // The add-on is not a chain follower: the base's Leads to panel omits it.
+  // The add-on is not a chain follower: the base's Next in the chain panel omits it.
   await page.goto(`#/entry/${BASE}`);
   // The links sit in the list beside the heading, so search the whole panel, and only after it lists its feats.
   const leads = page.locator('section[aria-labelledby="rel-leads"]');

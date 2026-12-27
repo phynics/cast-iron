@@ -145,6 +145,7 @@ fn inline(item: &Inline) -> AnyView {
                 id: target.clone(),
                 anchor: anchor.clone(),
                 book: None,
+                chain: None,
                 section: None,
                 arch: Default::default(),
             }
@@ -242,6 +243,7 @@ fn favored_rules_href(rules: &EntryId) -> String {
         id: rules.clone(),
         anchor: Some("favored-class-options".into()),
         book: None,
+        chain: None,
         section: None,
         arch: Default::default(),
     }
@@ -363,6 +365,7 @@ struct Renderer {
     /// renders as a feature head.
     features: Vec<FeatureFact>,
     class_page: Option<ClassPage>,
+    feat: bool,
     /// The chapter whose page prints this body between others.
     chapter: Option<String>,
 }
@@ -372,6 +375,7 @@ struct Renderer {
 struct NoteState {
     entry: EntryId,
     book: Option<String>,
+    chain: Option<EntryId>,
     /// The chapter page that prints the entry, when that is the page.
     chapter: Option<String>,
     /// Per note, in order: the final heading key, the printed label, the anchor as written, and
@@ -397,6 +401,7 @@ impl NoteState {
                 id: self.entry.clone(),
                 anchor,
                 book: self.book.clone(),
+                chain: self.chain.clone(),
                 section: None,
                 arch: Default::default(),
             },
@@ -476,6 +481,7 @@ impl Renderer {
             book: None,
             features: Vec::new(),
             class_page: None,
+            feat: false,
             chapter: None,
         }
     }
@@ -611,6 +617,10 @@ impl Renderer {
         self.notes = Some(NoteState {
             entry,
             book,
+            chain: self
+                .feat
+                .then(|| route::use_route().with_untracked(Route::chain))
+                .flatten(),
             chapter: self.chapter.clone(),
             cited_by: vec![Vec::new(); notes.len()],
             notes,
@@ -756,6 +766,13 @@ impl Renderer {
                 ().into_any()
             }
             Block::Paragraph { style, content } => {
+                if self.feat
+                    && top
+                    && *style == ParagraphStyle::Normal
+                    && let Some(view) = self.feat_paragraph(content)
+                {
+                    return view;
+                }
                 if *style == ParagraphStyle::Normal
                     && let Some(target) = favored_rules(content)
                 {
@@ -1200,6 +1217,52 @@ impl SpecialCell {
 }
 
 impl Renderer {
+    /// Only split at printed field boundaries. Keep every inline (including
+    /// citations, links and revision marks) in the original block position.
+    fn feat_paragraph(&mut self, items: &[Inline]) -> Option<AnyView> {
+        let mut parts = Vec::new();
+        let mut start = 0;
+        let mut class = None;
+        for (at, item) in items.iter().enumerate() {
+            let Inline::Strong { c } = item else { continue };
+            if at != 0 && !matches!(items[at - 1], Inline::Break) {
+                continue;
+            }
+            let [Inline::Text { v }] = c.as_slice() else {
+                continue;
+            };
+            let benefit = v == "Benefit:";
+            if !benefit && v != "Prerequisites:" && v != "Prerequisite:" {
+                continue;
+            }
+            let end = at.saturating_sub(1);
+            if start < end {
+                let text = self.paragraph_content(&items[start..end]);
+                let class = class.unwrap_or("feat-flavour");
+                parts.push(view! { <p class=class data-rule-prose="">{text}</p> }.into_any());
+            }
+            if benefit {
+                let changed = self.changed.contains("benefit").then(|| {
+                    view! {
+                        <span class="tag changed-tag">"changed"</span>
+                    }
+                });
+                parts.push(view! { <h2 class="feat-benefit">"Benefit"{changed}</h2> }.into_any());
+                start = at + 1;
+                class = Some("feat-rules");
+            } else {
+                start = at;
+                class = Some("feat-prereq");
+            }
+        }
+        let class = class?;
+        if start < items.len() {
+            let text = self.paragraph_content(&items[start..]);
+            parts.push(view! { <p class=class data-rule-prose="">{text}</p> }.into_any());
+        }
+        Some(parts.into_any())
+    }
+
     /// Paragraph inlines. On an entry page, a footnote marker that cites a note of this entry
     /// becomes a link to it, and gets an id so the note can link back.
     fn paragraph_content(&mut self, items: &[Inline]) -> Vec<AnyView> {
@@ -1741,6 +1804,7 @@ pub fn RichBody(
     inserts: Inserts,
     #[prop(optional_no_strip)] class_page: Option<ClassPage>,
     #[prop(optional)] companion_sheet: bool,
+    #[prop(optional)] feat: bool,
 ) -> impl IntoView {
     let body = if companion_sheet {
         crate::animal_companion::stat_sheet(&body)
@@ -1761,6 +1825,7 @@ pub fn RichBody(
         .with_inserts(&body, inserts)
         .with_slot(archetype_list);
     renderer.class_page = class_page;
+    renderer.feat = feat;
     let content = match entry {
         Some(entry) => renderer.entry_body(&body, entry, book, &plan),
         None => renderer.blocks(&body),
@@ -2147,6 +2212,7 @@ mod tests {
         NoteState {
             entry: EntryId::parse("ref/spell/nightmare").unwrap(),
             book: None,
+            chain: None,
             chapter: None,
             cited_by: vec![Vec::new(); notes.len()],
             notes,

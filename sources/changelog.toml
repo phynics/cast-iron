@@ -18,31 +18,35 @@
 # `cargo xtask check` validates this file.
 
 [[release]]
-version = "1.6.0"
+version = "1.6.1"
 corpus = "v1.0.0"
 app = [
-  "Library errors link straight to About to verify the library or check for updates.",
-  "The library takes less space, but this update downloads the whole library once.",
-  "Filter Creatures and Add creatures by terrain and climate, and see each creature’s printed environment.",
-  "Choose an animal form from Beast Shape I, Beast Shape II or Polymorph and see which abilities the spell grants.",
-  "Follow a summon rule or a creature’s printed entry and use Back to return to your casting.",
-  "Narrow a summon list by several creature types, sizes or abilities at once.",
-  "Choose a creature from a summon spell and see its stats with a template or Augment Summoning.",
-  "Find any feat in a chain and follow its branches beside the list or on a screen of their own.",
-  "On phones, choose creature types, terrain and a CR range together, then apply them in one step.",
-  "Find a type or terrain by name and relax one filter at a time when no creatures match.",
-  "Reset filters keeps your latest search in Creatures and Add creatures.",
-  "Selected filters and challenge ratings stay underlined in high contrast mode.",
-  "When you filter by CR, you can open the creatures left out because they have no rating.",
-  "On wide screens, checking a box under Choose several in Creatures keeps the page in place.",
-  "In Creatures and Add creatures, search stat blocks and see which line matched in each set.",
-  "When you add a level in Encounter and start typing right away, the new count keeps the focus.",
-  "Pick archetypes on a class page to see what changes in the table, features and index.",
-  "Archetype counts show how many choices are visible and how many more fit your class.",
-  "On phones, choose filters, search kinds and book sections without scrolling sideways.",
-  "Keyboard focus stays on a checkbox you reach while a filter opens.",
-  "Tap a spell level to jump to another, or use the arrows.",
   "The app takes less space and does less work when opening Home and searching your books.",
+  "Feat pages separate prerequisites and benefits, then show the next feats and a link to the whole chain.",
+  "In Spell lists, unfold a class to pick a level or use its arrow to open the whole list.",
+  "Expanded spell rows on phones put the effect under the name and the save, school and book together below it.",
+  "Class lists show the numbered spell once, with a link to all its versions here and on the spell page.",
+  "On phones, cancelling spell filters keeps your previous row layout.",
+  "On a phone, see your filters for animal forms, monster rules and occult rituals and switch class option groups without scrolling sideways.",
+  "On a phone, Back closes Sections, your cart or the iPhone install guide and keeps your place.",
+  "Spellcasting counts spells known at each level and lets you mark extra spells.",
+  "On phones, the page index stays where you scroll and opens the section you tap.",
+]
+library = []
+
+[[release]]
+version = "1.6.0"
+date = "2026-12-27"
+corpus = "v1.0.0"
+app = [
+  "Search creature stat blocks and see the matching lines in Creatures and Add creatures.",
+  "Update the rules library to filter creatures by terrain and climate alongside type and CR.",
+  "Choose a creature from a summon spell and see how templates and Augment Summoning change its stats.",
+  "Update the library to compare animal forms for Beast Shape I, Beast Shape II and Polymorph.",
+  "Pick archetypes on a class page to see how they change the class table and features.",
+  "Find a feat in a chain and follow its branches without losing your place.",
+  "On phones, pick filters, search kinds and book sections without scrolling sideways.",
+  "The smaller library needs one full download of about 39 MB for this update.",
 ]
 library = []
 

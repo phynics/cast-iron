@@ -19,7 +19,7 @@
 //! `Find a book` (#587) looks in every group, and on a phone's group page in that group.
 
 use crate::book_presets::{self, Change, Preset};
-use crate::focus_guard::FocusTicket;
+use crate::focus_guard::{FocusTicket, Verdict, focus_by_id};
 use crate::library::{Library, Planned, use_library};
 use crate::route::{self, Route, replace, use_route};
 use crate::views::book_find::{self, Find, Page as FindPage};
@@ -334,9 +334,16 @@ impl Panel {
                     let Some(by) = panel.changed_by.try_get_untracked() else {
                         return;
                     };
-                    let mut targets: Vec<String> = by.or(now.map(preset_id)).into_iter().collect();
-                    targets.extend([PRESETS_HEADING.to_string(), PAGE_HEADING.to_string()]);
-                    ticket.focus_after_render(targets);
+                    // The controls are already mounted. Waiting a frame leaves focus on the
+                    // body when Undo disappears, so a late page-arrival frame can claim it.
+                    if ticket.verdict() == Verdict::Proceed {
+                        let target = by.or_else(|| now.map(preset_id));
+                        if !target.as_deref().is_some_and(focus_by_id)
+                            && !focus_by_id(PRESETS_HEADING)
+                        {
+                            focus_by_id(PAGE_HEADING);
+                        }
+                    }
                 }
                 // Another change landed first, so this Undo no longer describes the set.
                 Ok(None) => {}
