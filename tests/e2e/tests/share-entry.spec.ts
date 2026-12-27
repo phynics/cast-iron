@@ -1,5 +1,5 @@
 import { test, expect, distManifest, goOffline, goOnline, type Page, type Stub } from "./fixtures";
-import { activeLibrary, cacheContents, contentCaches, findLibraryFile, readLibraryFile, storedMeta, waitControlled, waitReady, writeMeta } from "./helpers";
+import { activeLibrary, cacheContents, contentCaches, findLibraryFile, installLibrary, readLibraryFile, storedMeta, waitControlled, waitReady, writeMeta } from "./helpers";
 import { decodeCatalog } from "../catalog.cjs";
 
 const spell = "#/entry/ref/spell/make-lost";
@@ -69,6 +69,60 @@ test("Share sends only the entry and chosen heading, with a manual fallback", as
   await expect(trigger).toBeFocused();
 });
 
+test("Sharing revised Dodge explains whose books apply and opens the original for a visitor", async ({ page, openProfile, baseURL }) => {
+  const dodge = entries.find(s => s.id === "ref/feat/dodge")!;
+  expect(dodge.title).toBe("Dodge");
+  const hash = "#/entry/" + dodge.id;
+  await installLibrary(page);
+  await page.goto(hash);
+  await expect(page.locator(".revision-notice")).toContainText("Revised by The Elephant in the Room");
+  await expect(page.locator(".entry > .rich")).toContainText("+5 against attacks of opportunity");
+  await page.getByRole("button", { name: "Share Dodge", exact: true }).click();
+  await expect(page.locator(".entry-sharing")).toContainText(
+    "Visitors see the original rule. Readers with the library installed see the version from their own active books.",
+  );
+  const link = await page.getByRole("textbox", { name: "Cast Iron link" }).inputValue();
+  expect(link).toBe(baseURL + hash);
+
+  const visitor = await (await openProfile()).newPage();
+  await visitor.goto(link);
+  await expect(visitor.locator(".sources-line")).toContainText("Core Rulebook");
+  await expect(visitor.locator(".rich")).toContainText("You gain a +1 dodge bonus to your AC.");
+  await expect(visitor.locator(".rich")).not.toContainText("+5 against attacks of opportunity");
+  await visitor.getByRole("button", { name: "Share Dodge", exact: true }).click();
+  await expect(visitor.locator(".entry-sharing")).not.toContainText("Visitors see");
+  await uninstalled(visitor);
+});
+
+test("Repeated headings name their parents and open the Elves heading in both readers", async ({ page, baseURL }) => {
+  const races = entries.find(s => s.title === "Example Races" && s.kind === "rule")!;
+  const hash = "#/entry/" + races.id;
+  const anchor = "defense-racial-traits-2";
+  await page.goto(hash);
+  const share = page.getByRole("button", { name: "Share Example Races", exact: true });
+  await share.click();
+  const picker = page.getByRole("combobox", { name: "Link to" });
+  await picker.selectOption({ label: "Dwarves › Defense Racial Traits" });
+  await expect(picker).toHaveValue("defense-racial-traits");
+  await picker.selectOption({ label: "Elves › Defense Racial Traits" });
+  await expect(picker).toHaveValue(anchor);
+  const field = page.getByRole("textbox", { name: "Cast Iron link" });
+  await expect(field).toHaveValue(baseURL + hash + "?a=" + anchor);
+  const link = await field.inputValue();
+  const elves = page.locator("#h-" + anchor);
+  await page.goto(link);
+  await expect(elves).toBeFocused();
+  await expect(elves).toBeInViewport();
+  await installLibrary(page);
+  await page.goto(link);
+  await expect(elves).toBeInViewport();
+  await expect(page.locator("#h-defense-racial-traits")).not.toBeInViewport();
+  await share.click();
+  await expect(picker).toHaveValue(anchor);
+  await expect(picker.locator("option:checked")).toHaveText("Elves › Defense Racial Traits");
+  await expect(field).toHaveValue(link);
+});
+
 test("An old address shares its canonical id and an unknown id requests no entry file", async ({ page, server, baseURL }) => {
   const aliases = JSON.parse(read("aliases.json").toString());
   const { old, target } = aliases.entries.find((row: { old: string }) => row.old === "ref/tech-misc/silverdisk");
@@ -83,6 +137,44 @@ test("An old address shares its canonical id and an unknown id requests no entry
   await uninstalled(page);
 });
 
+test("Back to rule returns to the verified heading offline before Download", async ({ page, context, server }) => {
+  await page.goto(bond);
+  const heading = page.locator("#h-arcane-bond");
+  await expect(heading).toBeFocused();
+  await page.getByRole("button", { name: "Download for offline use" }).click();
+  await expect(page.getByRole("button", { name: "Download", exact: true })).toBeVisible();
+  await expect(page.getByRole("main")).toBeFocused();
+  await server.clearLog();
+  await goOffline(context, server);
+  try {
+    await page.getByRole("button", { name: "Back to rule" }).press("Enter");
+    await expect(heading).toBeFocused();
+    await expect(heading).toBeInViewport();
+    expect(new URL(page.url()).hash).toBe(bond);
+    expect((await server.requests()).filter(p => p.startsWith("content/"))).toEqual([]);
+    await uninstalled(page);
+  } finally {
+    await goOnline(context, server);
+  }
+});
+
+test("A browser that can verify a rule but cannot install it can return to the heading", async ({ page }) => {
+  await page.addInitScript(() => {
+    delete (Navigator.prototype as { serviceWorker?: unknown }).serviceWorker;
+  });
+  await page.goto(bond);
+  const heading = page.locator("#h-arcane-bond");
+  await expect(heading).toBeFocused();
+  await page.getByRole("button", { name: "Download for offline use" }).click();
+  await expect(page.getByTestId("install-blocked")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Download", exact: true })).toHaveCount(0);
+  await page.getByRole("button", { name: "Back to rule" }).click();
+  await expect(heading).toBeFocused();
+  await expect(heading).toBeInViewport();
+  expect(new URL(page.url()).hash).toBe(bond);
+  await uninstalled(page);
+});
+
 test("An idle installer follows a new entry link but a paused download keeps its recovery screen", async ({ page, server }) => {
   await page.goto("./");
   const setup = page.getByRole("heading", { name: "Install the rules library" });
@@ -94,6 +186,7 @@ test("An idle installer follows a new entry link but a paused download keeps its
   await page.reload();
   await expect(setup).toBeVisible();
   await expect(page.getByText(/earlier download did not finish/)).toBeVisible();
+  await expect(page.getByRole("button", { name: "Back to rule" })).toHaveCount(0);
   await page.goto(bond);
   await expect(page.getByRole("button", { name: "Download", exact: true })).toBeVisible();
   expect(await server.requests()).not.toContain(shard(wizard));
@@ -123,7 +216,10 @@ test("Installation keeps the place and the installed reader can send and reopen 
   await page.goto(bond);
   await expect(page.locator("#h-arcane-bond")).toBeInViewport();
   await page.getByRole("button", { name: "Download for offline use" }).click();
+  const back = page.getByRole("button", { name: "Back to rule" });
+  await expect(back).toBeVisible();
   await page.getByRole("button", { name: "Download", exact: true }).click();
+  await expect(back).toHaveCount(0);
   await waitReady(page);
   await waitControlled(page);
   await expect(page.locator("#h-arcane-bond")).toBeInViewport();

@@ -14,7 +14,7 @@ fn address(base: &str, id: &EntryId, heading: &str) -> String {
     format!("{base}{}", Route::entry_at(id.clone(), anchor).href())
 }
 
-pub(super) fn control(entry: &RuleEntry) -> impl IntoView + use<> {
+pub(super) fn control(entry: &RuleEntry, revised: bool) -> impl IntoView + use<> {
     let id = entry.id.clone();
     let headings = entry_contents::headings(&entry.body);
     let current = route::use_route();
@@ -47,8 +47,8 @@ pub(super) fn control(entry: &RuleEntry) -> impl IntoView + use<> {
                         message.set("");
                     }>
                         <option value="">"Whole entry"</option>
-                        {headings.iter().map(|h| view! {
-                            <option value=h.anchor.clone() selected=h.anchor == selected prop:selected=h.anchor == selected>{h.title.clone()}</option>
+                        {headings.iter().zip(entry_contents::share_labels(&headings)).map(|(h, label)| view! {
+                            <option value=h.anchor.clone() selected=h.anchor == selected prop:selected=h.anchor == selected>{label}</option>
                         }).collect_view()}
                     </select>
                 </label>
@@ -60,6 +60,9 @@ pub(super) fn control(entry: &RuleEntry) -> impl IntoView + use<> {
                         if let Some(node) = button.get_untracked() { let _ = node.focus(); }
                     }
                 }>
+                    {revised.then(|| view! {
+                        <p>"Visitors see the original rule. Readers with the library installed see the version from their own active books."</p>
+                    })}
                     {pick}
                     <div class="actions">
                         {native.then(|| view! {

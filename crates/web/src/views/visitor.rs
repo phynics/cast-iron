@@ -32,51 +32,65 @@ pub(crate) fn destination(route: &Route) -> Option<EntryId> {
 pub fn Visitor() -> impl IntoView {
     let app = use_app();
     let current = route::use_route();
-    // Following a heading within this entry needs neither a new page nor a request.
-    let id = Memo::new(move |_| current.with(destination));
-    let session = RwSignal::new(Shared::<LoadOnce<Rc<Visit>>>::default());
-    let download = move || {
-        app.boot.set(Boot::Install { notice: None });
-        route::scroll_to_top();
-        request_animation_frame(focus_main);
-    };
-    effect(move || {
-        if id.get().is_none() {
-            download();
+    let review = RwSignal::new(false);
+    // Keep the verified entry through setup, even if the network goes away. The installer
+    // handles new addresses while it is open, including during a running download.
+    let id = Memo::new(move |previous: Option<&Option<EntryId>>| {
+        if review.get() {
+            previous.cloned().flatten()
+        } else {
+            current.with(destination)
         }
     });
-    view! {
-        <div class="app app-install visitor">
-            <header class="app-header">
-                <span class="brand">
-                    <span class="brand-mark" aria-hidden="true"></span>
-                    <span class="sr-only">"Cast Iron"</span>
-                </span>
-                <button type="button" class="text-btn" on:click=move |_| download()>"Download for offline use"</button>
-            </header>
-            <main id="main" tabindex="-1">
-                {move || {
-                    let Some(id) = id.get() else {
-                        return ().into_any();
-                    };
-                    let visit = session.get();
-                    set_title("Shared entry");
-                    let loaded = local_resource(async move {
-                        // Another tab may have started or finished a download since this visit began.
-                        // A late check must not replace the installer the reader just opened.
-                        let boot = boot_check().await;
-                        if session.is_disposed() || current.with_untracked(destination).as_ref() != Some(&id) {
-                            return Ok(None);
-                        }
-                        if !matches!(boot, Boot::Visitor) {
-                            app.boot.set(boot);
-                            return Ok(None);
-                        }
-                        let data = visit.get(Visit::load()).await?;
-                        let entry = data.entry(&id).await?;
-                        Ok::<_, String>(entry.map(|entry| (data, entry)))
-                    });
-                    view! {
+    let session = RwSignal::new(Shared::<LoadOnce<Rc<Visit>>>::default());
+    effect(move || {
+        if id.get().is_none() {
+            app.boot.set(Boot::Install { notice: None });
+            route::scroll_to_top();
+            request_animation_frame(focus_main);
+        }
+    });
+    move || {
+        let Some(id) = id.get() else {
+            return ().into_any();
+        };
+        let visit = session.get();
+        set_title("Shared entry");
+        let loaded = local_resource(async move {
+            // Another tab may have started or finished a download since this visit began.
+            // A late check must not replace the installer the reader just opened.
+            let boot = boot_check().await;
+            if session.is_disposed() || current.with_untracked(destination).as_ref() != Some(&id) {
+                return Ok(None);
+            }
+            if !matches!(boot, Boot::Visitor) {
+                if !review.get_untracked() {
+                    app.boot.set(boot);
+                }
+                return Ok(None);
+            }
+            let data = visit.get(Visit::load()).await?;
+            let entry = data.entry(&id).await?;
+            Ok::<_, String>(entry.map(|entry| (data, entry)))
+        });
+        (move || {
+            if review.get() {
+                return view! { <super::installer::InstallerScreen notice=None review /> }.into_any();
+            }
+            view! {
+                <div class="app app-install visitor">
+                    <header class="app-header">
+                        <span class="brand">
+                            <span class="brand-mark" aria-hidden="true"></span>
+                            <span class="sr-only">"Cast Iron"</span>
+                        </span>
+                        <button type="button" class="text-btn" on:click=move |_| {
+                            review.set(true);
+                            route::scroll_to_top();
+                            request_animation_frame(focus_main);
+                        }>"Download for offline use"</button>
+                    </header>
+                    <main id="main" tabindex="-1">
                         <article class="entry">
                             {move || loaded.with(|state| match state {
                                 None => view! { <p class="status" role="status">"Opening entry…"</p> }.into_fresh(),
@@ -93,13 +107,13 @@ pub fn Visitor() -> impl IntoView {
                                 Some(Ok(Some((data, entry)))) => article(data, entry),
                             })}
                         </article>
-                    }.into_fresh()
-                }}
-            </main>
-            <footer class="app-footer">
-                <p>"Cast Iron is an unofficial fan project. It is not published, endorsed, or approved by Paizo Inc."</p>
-            </footer>
-        </div>
+                    </main>
+                    <footer class="app-footer">
+                        <p>"Cast Iron is an unofficial fan project. It is not published, endorsed, or approved by Paizo Inc."</p>
+                    </footer>
+                </div>
+            }.into_fresh()
+        }).into_any()
     }
 }
 
@@ -147,7 +161,7 @@ fn article(data: &Visit, entry: &RuleEntry) -> AnyView {
         <header class="entry-head">
             <div class="entry-title-row">
                 <h1 data-testid="entry-title">{entry.title.clone()}</h1>
-                {share_entry::control(entry)}
+                {share_entry::control(entry, false)}
             </div>
             <p class="muted">{entry.kind.label()}</p>
             <p class="sources-line">{sources::line_text(&citations)}</p>
