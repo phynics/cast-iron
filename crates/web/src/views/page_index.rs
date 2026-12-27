@@ -372,6 +372,13 @@ pub fn PageIndex(
             }
         });
     };
+    // On iPhone a press can focus <main> before the click. That focusout would hide
+    // the panel and leave the click with no link. Let the jump move focus instead.
+    let keep_focus = move |event: web_sys::MouseEvent| {
+        if open.get_untracked() && super::spellcasting::plain_click(&event) {
+            event.prevent_default();
+        }
+    };
     // Each index builds its list once. Its mark and links update in place through signals.
     let link = {
         let (rows, mark) = (rows.clone(), mark.clone());
@@ -441,7 +448,8 @@ pub fn PageIndex(
                 view! { <span class="jump-count">{level}{text}</span> }
             });
             view! {
-                <a href=href class:is-chosen=row.chosen aria-current=move || is_current().then_some("true") on:click=choose>
+                <a href=href class:is-chosen=row.chosen aria-current=move || is_current().then_some("true")
+                    on:mousedown=keep_focus on:click=choose>
                     <span>{row.name.clone()}{tag}</span>
                     " "
                     {note}
@@ -466,7 +474,7 @@ pub fn PageIndex(
     let out = out.map(|out| {
         view! {
             <li>
-                <a class="page-index-out" href=out.href>
+                <a class="page-index-out" href=out.href on:mousedown=keep_focus>
                     <span>{out.name}</span>
                     " "
                     <span class="jump-count">{out.count}</span>
