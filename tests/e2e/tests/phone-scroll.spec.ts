@@ -1,5 +1,5 @@
 import { expect, installedTest as test, loadCorpus, type Locator, type Page } from "./fixtures";
-import { afterRouteFrame, installLibrary, searchKind, waitControlled } from "./helpers";
+import { afterRouteFrame, installLibrary, searchStrip, waitControlled, waitResults } from "./helpers";
 
 test.use({ viewport: { width: 402, height: 874 }, hasTouch: true });
 
@@ -78,7 +78,9 @@ test("Switching Known back to Per day keeps the last rows under the pinned strip
   await panels.locator("[hidden=until-found]").dispatchEvent("beforematch");
   await expect(strip.getByRole("button", { name: "Known" })).toHaveAttribute("aria-pressed", "true");
   await expect.poll(left).toBe(90);
-  await strip.getByRole("button", { name: "Per day" }).press("Enter");
+  const daily = strip.getByRole("button", { name: "Per day" });
+  await daily.press("Enter");
+  await expect(daily).toHaveAttribute("aria-pressed", "true");
   await expect(row("19th")).toHaveAttribute("aria-pressed", "true");
   await expect.poll(left).toBe(90);
 });
@@ -89,6 +91,8 @@ test("A deep spell result opens at the title and Back restores the filtered row 
   expect(entry).toBeDefined();
   const search = "#/search?q=fire&kind=spell";
   await page.goto(search);
+  await waitResults(page, "fire");
+  await afterRouteFrame(page);
   const link = page.locator(`.results a[href="#/entry/${id}"]`);
   await expect(link).toBeAttached();
   await link.evaluate(el => el.scrollIntoView({ block: "center" }));
@@ -131,7 +135,7 @@ test("A deep spell result opens at the title and Back restores the filtered row 
   await page.goBack();
   await expect.poll(() => new URL(page.url()).hash).toBe(search);
   await expect(link).toBeFocused();
-  await expect(searchKind(page, "Spells")).toHaveAttribute("aria-current", "true");
+  await expect(searchStrip(page).getByRole("button")).toContainText("Spells");
   await afterRouteFrame(page);
   expect(Math.abs(await top(link) - at)).toBeLessThan(2);
   await page.goForward();
