@@ -5,13 +5,12 @@ use crate::forms::Spell;
 use crate::library::{Library, use_library};
 use crate::list_filter::{FacetValue, Names, RowFacets, needle};
 use crate::route::{ListSort, Route, use_route};
-use crate::views::browse::focus_heading_later;
 use crate::views::categories::CREATURE_SIZE_MENU;
 use crate::views::crumbs::{Crumb, Crumbs};
-use crate::views::filter_menu::{MenuSpec, MenuState, one_open};
-use crate::views::list_controls::{Controls, menu};
+use crate::views::filter_menu::MenuSpec;
+use crate::views::list_controls::{Controls, TITLE_ID};
 use crate::views::live_list::{Facets, RouteWith};
-use crate::views::name_filter::{FILTER_BY_NAME, name_field};
+use crate::views::name_filter::NameEdit;
 use crate::views::util::{Shared, local_resource, set_title, sort_key};
 use cast_iron_schema::EntryId;
 use cast_iron_schema::forms::AnimalForm;
@@ -51,7 +50,7 @@ pub fn page(spell: Spell, id: Option<EntryId>) -> impl IntoView {
     view! {
         <div class="list-page animal-forms">
             <Crumbs items=trail />
-            <h1 tabindex="-1">{title}</h1>
+            <h1 id=TITLE_ID tabindex="-1">{title}</h1>
             {move || forms.with(|loaded| match loaded {
                 None => view! { <p role="status">"Loading forms…"</p> }.into_any(),
                 Some(Err(error)) => super::util::unreadable(error.to_string()),
@@ -207,32 +206,18 @@ fn list(library: &Library, forms: &[AnimalForm], spell: Spell) -> AnyView {
             name,
         })),
     };
-    let field = name_field(
-        FILTER_BY_NAME.into(),
-        name.into(),
-        |route, name| match route {
-            Route::Forms { spell, facets, .. } => Some(Route::Forms {
-                spell,
-                facets,
-                name,
-            }),
-            _ => None,
-        },
-    );
-    let (size_menu, ability_menu) = (MenuState::new(), MenuState::new());
-    let (size, sizes) = menu(&controls, CREATURE_SIZE_MENU, size_menu);
-    let (ability, abilities) = menu(&controls, ABILITY, ability_menu);
-    one_open(&[size_menu, ability_menu]);
-    let count = move || {
-        let n = shown.with(Vec::len);
-        if applied.with(Vec::is_empty) && name.with(String::is_empty) {
-            return crate::fmt::pluralize(total, "form", "forms").into_any();
-        }
-        view! {
-            {format!("{n} of {total} forms · ")}
-            <a class="count-action" href=spell.list().href() on:click=focus_heading_later>"Reset filters"</a>
-        }.into_any()
-    };
+    let edit = NameEdit::new(move |route, name| match route {
+        Route::Forms {
+            spell: current,
+            facets,
+            ..
+        } if current == spell => Some(Route::Forms {
+            spell,
+            facets,
+            name,
+        }),
+        _ => None,
+    });
     let body = move || {
         let shown = shown.get();
         if shown.is_empty() {
@@ -264,17 +249,15 @@ fn list(library: &Library, forms: &[AnimalForm], spell: Spell) -> AnyView {
         }).collect_view();
         view! { <ul class="entry-list">{entries}</ul> }.into_any()
     };
-    view! {
-        {scope(spell)}
-        {field}
-        <div class="lenses">
-            <div class="filter-row">{size}{ability}</div>
-            {sizes}{abilities}
-        </div>
-        <p class="muted list-count" role="status" aria-live="polite">{count}</p>
-        {body}
-    }
-    .into_any()
+    let list = super::rule_lists::filtered_list(
+        controls,
+        vec![CREATURE_SIZE_MENU, ABILITY],
+        edit,
+        shown,
+        total,
+        body.into_any(),
+    );
+    view! { {scope(spell)}{list} }.into_any()
 }
 
 fn line(label: &'static str, value: impl Into<String>) -> AnyView {

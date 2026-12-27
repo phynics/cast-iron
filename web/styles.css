@@ -9053,9 +9053,21 @@ label.choice-row {
   font-size: var(--step-0);
 }
 
-/* The Options section of a class page (#739): one chip per option group, then the group's list in
-   the archetype list's form. The chips are Navigation (rectangles, never pills) and scroll
-   sideways on a phone, so a class with several long group names keeps one row. */
+/* The class index already pins a bar above Options. Its group picker scrolls with the text. */
+.opt-section > .part-choice {
+  position: static;
+}
+
+/* A single group stays a direct link. Let a long label wrap at larger text sizes. */
+.opt-section .opt-chips li:only-child {
+  max-width: 100%;
+}
+
+.opt-section .opt-chips li:only-child .jump {
+  white-space: normal;
+  flex-wrap: wrap;
+}
+
 .opt-chips {
   position: relative; /* the offset parent of the chips, for `reveal_link` */
   display: flex;
@@ -13986,10 +13998,6 @@ button.cast-cell:enabled {
 
 .form-switch {
   display: block;
-}
-
-.animal-forms .lenses {
-  margin-block: var(--space-2);
 }
 
 /* A match can be the last ability on the line. Keep all of them visible. */

@@ -650,7 +650,12 @@ fn named_filters(
         }
         filters.menus = specs
             .filter(|spec| {
-                let plain = matches!(spec.field, "cr" | "book");
+                // Animal forms and rituals each have just two fields. Name both on the page.
+                let pair = matches!(
+                    (direct.first().map(|first| first.field), spec.field),
+                    (Some("size"), "ability") | (Some("ritual_level"), "school")
+                );
+                let plain = pair || matches!(spec.field, "cr" | "book");
                 if plain && direct.len() < 2 {
                     direct.push(*spec);
                     false
