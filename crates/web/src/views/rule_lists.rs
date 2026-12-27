@@ -293,7 +293,7 @@ pub(super) fn filtered_list(
         menus,
         strip: None,
         order: None,
-        extra: None,
+        spell_rows: None,
         sheets,
     };
     let field = edit.field(FILTER_BY_NAME.into(), controls.name.into());

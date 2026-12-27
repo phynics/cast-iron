@@ -488,7 +488,7 @@ fn page(
             .collect(),
         strip,
         order,
-        extra: None,
+        spell_rows: None,
         sheets,
     };
     let field = if let Some(stats) = stats {
