@@ -362,7 +362,7 @@ A list folds entries into one `{title} · N publication entries` disclosure only
 
 ### Lists of rules
 
-`Occult rituals` (`#/lists/occult-rituals`) and `Monster rules` (`#/lists/monster-rules`) are categories without a kind (#1168; `views/rule_lists.rs`). Home leads to them, and their addresses do not depend on that.
+`Occult rituals` (`#/lists/occult-rituals`) and `Monster rules` (`#/lists/monster-rules`) are categories without a kind (#1168; `views/rule_lists.rs`). Home leads to both. The Spells heading has links to Spell lists and Rituals, and the Creatures heading links to Monster rules (#1197). The links wrap and give the rule lists' totals across active books, including zero. A library that predates these lists omits their links. The addresses work independently of the shortcuts.
 
 - **Head.** The title is followed by `Find by name`, the filters and a count line. Rituals have `Level` and `School`. Monster rules have `Type` with `Extraordinary (Ex)`, `Supernatural (Su)` and `Spell-Like (Sp)`. Animal forms use the same controls after the spell’s limits, with `Size` and `Ability`.
 - **Filters.** Each filter has its own named field on a phone and a multi-select menu from 64rem. In the sheet, `Clear` clears just the open field. Clearing the name leaves the filters in place. On the count line, `Show all` clears both filters and name within the active books and, for animal forms, the chosen spell.

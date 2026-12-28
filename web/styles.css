@@ -12944,6 +12944,29 @@ button.cast-cell:enabled {
   margin: 0;
 }
 
+.list-related {
+  display: flex;
+  flex-wrap: wrap;
+  column-gap: var(--space-3);
+  min-width: 0;
+  margin-inline-start: auto;
+}
+
+.list-related > .page-link {
+  min-width: 0;
+  margin-inline-start: 0;
+}
+
+.list-related > .page-link > span {
+  min-width: 0;
+  overflow-wrap: break-word;
+}
+
+.list-related-count {
+  color: var(--ink-muted);
+  font-variant-numeric: tabular-nums;
+}
+
 @media (max-width: 47.99rem) {
   .list-head {
     margin-block-end: 0;
@@ -14055,6 +14078,11 @@ button.cast-cell:enabled {
 
   .list-controls > .list-filter {
     flex-basis: 12rem;
+  }
+
+  /* Leave room for the price order beside Slot before wrapping the row. */
+  .list-controls:has(.list-sort [value="price"]) > .list-filter {
+    flex-basis: 10rem;
   }
 
   .kind-list[data-kind="feat"] .entry-list > .kind-row {
