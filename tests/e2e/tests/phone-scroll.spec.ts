@@ -337,6 +337,8 @@ async function checkSearchReplay(page: Page, event: "scroll" | "scrollend") {
   const y = await offset(page);
   const at = await top(link);
   expect(y).toBeGreaterThan(1500);
+  // Keep the synthetic replay within the browser's correction window even on a slow runner.
+  await page.clock.setFixedTime(Date.now());
   await tap(page, link);
   const title = page.getByTestId("entry-title");
   await expect(title).toHaveText("Touch of Combustion");
@@ -359,6 +361,7 @@ async function checkSearchReplay(page: Page, event: "scroll" | "scrollend") {
     return clamped;
   }, { oldY: y, event });
   expect(bottom).toBeGreaterThan(0);
+  expect(bottom).toBeLessThan(y);
   await afterRouteFrame(page);
   expect(await offset(page)).toBe(0);
   await expect(title).toBeInViewport();

@@ -4,7 +4,7 @@ date: 2026-12-28
 status: current
 superseded_by: []
 issues: [1320]
-prs: []
+prs: [1323]
 area: ui
 ---
 
@@ -16,6 +16,10 @@ top had succeeded. The entry title was already visible. The first event
 reported exactly the offset of the results list, even beyond the bottom of
 the spell. The next event reported the bottom of the spell. The toolbar
 changed height later. No reader input or focus change intervened.
+
+In a later trial, only `scrollend` and the animation frame exposed the old
+5,024 px offset. By the next `scroll`, 39 ms later, Safari had clamped it
+to 2,450 px. Listen for both events and let them share a single correction.
 
 Keep the [normal handoff to the reader](2026-12-24-one-owner-for-the-place-after-back.md).
 On a fresh entry reached from Search without a named destination or saved
