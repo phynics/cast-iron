@@ -121,6 +121,9 @@ pub(super) fn open_link() -> impl IntoView {
                 event.prevent_default();
                 if let Some(field) = input.get_untracked() {
                     if let Some(route) = pasted(&field.value(), &page_address()) {
+                        // If Home removes the focused input, WebKit can scroll to its former
+                        // selection after the entry has already jumped to the linked heading.
+                        let _ = field.blur();
                         route::navigate(&route);
                     } else {
                         invalid.set(true);

@@ -34,6 +34,7 @@ app = [
   "See what a spell does in link previews, when searching by name and when choosing a spell in Spellcasting.",
   "On a phone, tap a linked rule in a creature’s attacks to read a short note, then tap again to open the rule.",
   "In Search on a narrow screen, Tab and Shift+Tab stay in the Kind sheet until you close it.",
+  "In Safari, opening a pasted link from Home keeps the shared heading in view.",
 ]
 library = []
 
