@@ -347,7 +347,7 @@ test("Wrapped fields clear keyboard focus and leave room to read at 200% text", 
     await expect(bar).toContainText(kind === "spell" ? "School" : "Item Creation or Metamagic");
     await expect.poll(() => page.evaluate(() => {
       scrollTo(0, 3000);
-      const covered = ["header.app-header", ".named-fields", "header.app-header nav"].map(selector => {
+      const covered = ["header.app-header", ".named-fields", 'nav[aria-label="Primary"]'].map(selector => {
         const box = document.querySelector(selector)!.getBoundingClientRect();
         return Math.max(0, Math.min(box.bottom, innerHeight) - Math.max(box.top, 0));
       });
@@ -468,7 +468,7 @@ test("Wizard level headings stay handy when compact and scroll away at 200% text
     const bounds = await heading.evaluate(el => {
       const top = Math.max(0, el.getBoundingClientRect().bottom,
         document.querySelector("header.app-header")!.getBoundingClientRect().bottom);
-      const bottom = document.querySelector("header.app-header nav")!.getBoundingClientRect().top;
+      const bottom = document.querySelector('nav[aria-label="Primary"]')!.getBoundingClientRect().top;
       return { top, bottom, free: (bottom - top) / innerHeight };
     });
     expect(bounds.free).toBeGreaterThanOrEqual(0.6);

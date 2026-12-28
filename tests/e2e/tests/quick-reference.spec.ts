@@ -469,7 +469,8 @@ test("At 390 px the bottom bar holds four equal targets of at least 44 px, Tools
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("#/quick");
   await expect(page.getByRole("heading", { name: "Tools", level: 1 })).toBeVisible();
-  const boxes = await page.locator("header.app-header nav a.nav-link").evaluateAll((links) =>
+  const nav = page.getByRole("navigation", { name: "Primary" });
+  const boxes = await nav.getByRole("link").evaluateAll((links) =>
     links.map((a) => {
       const r = a.getBoundingClientRect();
       return { text: (a.textContent ?? "").trim(), x: r.x, y: r.y, width: r.width, height: r.height };
@@ -484,7 +485,7 @@ test("At 390 px the bottom bar holds four equal targets of at least 44 px, Tools
     expect(Math.abs(box.width - boxes[0].width), `${box.text} has the width of the others`).toBeLessThanOrEqual(1);
   }
   for (let i = 1; i < boxes.length; i++) expect(boxes[i].x).toBeGreaterThanOrEqual(boxes[i - 1].x + boxes[i - 1].width - 1);
-  await expect(page.locator("header.app-header nav a[aria-current=page]")).toHaveText("Tools");
+  await expect(nav.locator("a[aria-current=page]")).toHaveText("Tools");
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
   expect(overflow).toBeLessThanOrEqual(0);
   // The last row of the page is not hidden behind the bar.
@@ -498,7 +499,7 @@ test("At 390 px the bottom bar stays pinned to the bottom after scrolling down a
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("#/quick");
   await expect(page.getByRole("heading", { name: "Tools", level: 1 })).toBeVisible();
-  const bar = page.locator("header.app-header nav");
+  const bar = page.getByRole("navigation", { name: "Primary" });
   await page.evaluate(() => window.scrollTo(0, 1200));
   const down = (await bar.boundingBox())!;
   expect(Math.round(down.y + down.height)).toBe(844);

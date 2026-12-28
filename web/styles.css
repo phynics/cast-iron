@@ -320,7 +320,7 @@ main:focus {
   }
 }
 
-.app-header nav {
+.primary-nav {
   display: flex;
   flex-wrap: nowrap;
   gap: var(--space-1);
@@ -1153,8 +1153,7 @@ main:has(> .wide, > .search-page, > .entry) {
     scroll-padding-bottom: calc(4.25em + env(safe-area-inset-bottom));
   }
 
-  /* Keep the mobile header fixed rather than sticky so the fixed bottom nav is not nested
-     inside a sticky compositing layer (#786). */
+  /* The masthead and bottom bar are separate fixed siblings (#786, #1292). */
   .app-header {
     position: fixed;
     inset: 0 0 auto 0;
@@ -1162,7 +1161,7 @@ main:has(> .wide, > .search-page, > .entry) {
   }
 
   /* The bottom bar: one equal column per tab, whatever the count. */
-  .app-header nav {
+  .primary-nav {
     position: fixed;
     inset: auto 0 0 0;
     z-index: 6;
@@ -1792,13 +1791,8 @@ mark {
     z-index: 5;
   }
 
-  /* The bar under the view is a child of the header. */
   .on-search > .app-header {
     visibility: hidden;
-  }
-
-  .on-search > .app-header nav {
-    visibility: visible;
   }
 
   :root[data-short] .on-search > .search-bar {
@@ -4818,6 +4812,7 @@ mark {
 
 @media print {
   .app-header,
+  .primary-nav,
   .app-footer,
   .bookmark-control,
   .share-entry,
@@ -8551,8 +8546,7 @@ html:has(.home-undo.has-status) {
 /* The wide masthead at large text stays on one row (#979): the wordmark gives way first, then
    the tab labels become visually hidden, then the label of the action. The masthead measures
    itself, so that a larger root font size counts. Page zoom and a larger default font reach the
-   phone form instead. The phone form is no container: its fixed tab bar must stay fixed to the
-   view, and layout containment would hold it. */
+   phone form instead. */
 @media (min-width: 48rem) {
   .app-header {
     container: app-header / inline-size;

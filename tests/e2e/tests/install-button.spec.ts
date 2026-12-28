@@ -64,6 +64,7 @@ test("The header button is reachable with Tab and named for screen readers", asy
     const items = [...document.querySelectorAll<HTMLElement>("header.app-header a, header.app-header button, header.app-header input")];
     return items.map((el) => el.getAttribute("aria-label") ?? el.className);
   });
+  expect(order.filter(item => item === "nav-link")).toHaveLength(4);
   expect(order.indexOf(INSTALL_NAME)).toBeGreaterThan(order.lastIndexOf("nav-link"));
   await page.keyboard.press("Enter");
   await expect.poll(() => page.evaluate(() => (window as any).__installPrompts)).toBe(1);

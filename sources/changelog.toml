@@ -42,6 +42,7 @@ date = "2026-12-28"
 corpus = "v1.0.0"
 app = [
   "On phones, search results open at the title and Back returns to the same result.",
+  "On iPhone, the header and bottom tabs stay visible when you open a result deep in Search.",
   "Switch between Known and Per day on your phone without losing your row.",
   "Spellcasting shows how many spells you can know at each level and lets you mark extras.",
   "On phones, the page index keeps your place and opens the section you tap.",

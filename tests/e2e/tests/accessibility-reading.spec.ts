@@ -768,10 +768,11 @@ test("Large text in a short view lets the pinned bars scroll away with the page 
   // The share of the view that no bar covers, once the page has scrolled.
   const free = (bar: string) => page.evaluate((selector) => {
     scrollTo(0, 3000);
-    const covered = ["header.app-header", selector, "header.app-header nav"].map((each) => {
-      const box = document.querySelector(each)!.getBoundingClientRect();
-      const inHeader = each.endsWith("nav") && box.top < innerHeight / 2;
-      return inHeader ? 0 : Math.max(0, Math.min(box.bottom, innerHeight) - Math.max(box.top, 0));
+    const covered = ["header.app-header", selector, 'nav[aria-label="Primary"]'].map((each) => {
+      const element = document.querySelector(each)!;
+      if (element.matches("header.app-header nav")) return 0; // Already counted in the wide header.
+      const box = element.getBoundingClientRect();
+      return Math.max(0, Math.min(box.bottom, innerHeight) - Math.max(box.top, 0));
     });
     return 1 - covered.reduce((sum, each) => sum + each, 0) / innerHeight;
   }, bar);
