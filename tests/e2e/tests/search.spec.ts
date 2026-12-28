@@ -232,7 +232,7 @@ installedTest("The strip holds every kind with a match, and another kind drops t
   await expect(searchKind(page, "All")).toHaveAttribute("aria-current", "true");
   const names = await searchStrip(page).locator(".jump > span:first-child").allInnerTexts();
   const order = [
-    "All", "Spells", "Feats", "Rules", "Classes", "Prestige classes", "Class options", "Races", "Traits", "Items", "Creatures",
+    "All", "Spells", "Creatures", "Feats", "Rules", "Items", "Classes", "Prestige classes", "Class options", "Races", "Traits",
     "Archetypes", "Racial traits", "Skills", "Afflictions", "Traps", "Haunts", "Deities", "Templates", "Book sections",
   ];
   expect(names.map((name) => name.trim())).toEqual(order.filter((name) => names.includes(name)));

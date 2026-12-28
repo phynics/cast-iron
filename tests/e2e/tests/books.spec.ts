@@ -960,8 +960,8 @@ for (const width of [320, 390, 1280]) {
 installedTest("A chapter page links the list-page kinds it holds, counted from its own entries, in Home order", async ({ page }) => {
   const book = bookTrees().find((row) => row.source === core.id)!;
   const kindOf = new Map<string, string>(corpus.catalog.entries.map((stub: any) => [stub.id, stub.kind]));
-  const homeOrder = ["spell", "feat", "class", "prestige_class", "class_option", "race", "trait", "item",
-    "creature", "archetype", "racial_trait", "skill", "affliction", "trap", "haunt", "deity", "template"];
+  const homeOrder = ["spell", "creature", "feat", "item", "class", "prestige_class", "class_option", "race", "trait",
+    "archetype", "racial_trait", "skill", "affliction", "trap", "haunt", "deity", "template"];
   const labels: Record<string, string> = {
     spell: "Spells", feat: "Feats", class: "Classes", prestige_class: "Prestige classes",
     class_option: "Class options", race: "Races", trait: "Traits", item: "Items", creature: "Creatures",

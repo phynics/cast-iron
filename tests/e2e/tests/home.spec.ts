@@ -1,5 +1,18 @@
 import { installedTest as test, expect, distManifest, loadCorpus } from "./fixtures";
-import { columnEdges, homeCategories, homeCategory, homeContinue, homeStars, installLibrary, seedHome, showAllStars } from "./helpers";
+import {
+  columnEdges,
+  count,
+  homeCategories,
+  homeCategory,
+  homeContinue,
+  homeStars,
+  installLibrary,
+  openManagedGroup,
+  seedHome,
+  showAllStars,
+  visibleWithout,
+  waitControlled,
+} from "./helpers";
 
 const corpus = loadCorpus();
 const spells = corpus.catalog.entries.filter((entry) => entry.kind === "spell");
@@ -19,6 +32,50 @@ test("Home of a new reader has only the categories, with a line that teaches the
   await expect(page.locator(".home-hint")).toHaveText("Tap the star on an entry to keep it here.");
   await expect(page.locator("#home-books")).toHaveText(/^[\d,]+ of [\d,]+ books active\. Manage books$/);
   await expect(page.locator("#home-books")).toHaveAttribute("href", "#/books/manage");
+});
+
+test("Home categories follow the same order across rows and by Tab when books change (#1300)", async ({ page, context }) => {
+  const primary = [
+    ["spell", "Spells"], ["creature", "Creatures"], ["feat", "Feats"], ["item", "Items"],
+    ["class", "Classes"], ["prestige_class", "Prestige classes"], ["class_option", "Class options"],
+    ["race", "Races"], ["trait", "Traits"],
+  ];
+  const links = homeCategories(page);
+  const checkOrder = async (off: string[]) => {
+    const active = corpus.catalog.entries.filter((stub) => visibleWithout(stub, off));
+    await expect(links.first()).toBeVisible();
+    const positions = await links.evaluateAll((rows) => rows.map((row) => {
+      const { top, left } = row.getBoundingClientRect();
+      return { top, left };
+    }));
+    expect(positions).toEqual([...positions].sort((a, b) => a.top - b.top || a.left - b.left));
+
+    await page.locator("#home-books").focus();
+    for (const [i, [kind, label]] of primary.entries()) {
+      const n = active.filter((stub) => stub.kind === kind).length;
+      expect(n, label).toBeGreaterThan(0);
+      await page.keyboard.press("Tab");
+      const link = links.nth(i);
+      await expect(link).toBeFocused();
+      await expect(link).toHaveAccessibleName(`${label} ${count(n)}`);
+      await expect(link).toHaveAttribute("href", `#/browse/kind/${kind}`);
+    }
+  };
+
+  await waitControlled(page);
+  await context.setOffline(true);
+  const off = corpus.catalog.sources.filter((book) => book.third_party).map((book) => book.id);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await checkOrder(off);
+
+  await openManagedGroup(page, "core-rulebook");
+  const toggle = page.locator('.manage-books [data-book-id="core-rulebook"] input');
+  await toggle.uncheck();
+  await expect(toggle).toBeEnabled();
+  await page.goto("#/");
+  await checkOrder([...off, "core-rulebook"]);
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await checkOrder([...off, "core-rulebook"]);
 });
 
 test("Home lists six stars by name, and All shows the rest with their stars", async ({ page }) => {

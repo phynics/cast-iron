@@ -2339,8 +2339,13 @@ pub fn Search() -> impl IntoView {
 
 /// The kinds of the strip: the order of Home, with the rules after the feats.
 fn strip_order() -> Vec<EntryKind> {
-    let mut order: Vec<EntryKind> = menus::PRIMARY.into_iter().chain(menus::MORE).collect();
-    order.insert(2, EntryKind::Rule);
+    let mut order = Vec::with_capacity(EntryKind::ALL.len());
+    for kind in menus::PRIMARY.into_iter().chain(menus::MORE) {
+        order.push(kind);
+        if kind == EntryKind::Feat {
+            order.push(EntryKind::Rule);
+        }
+    }
     let rest = EntryKind::ALL.into_iter();
     let rest: Vec<EntryKind> = rest.filter(|kind| !order.contains(kind)).collect();
     order.extend(rest);
@@ -3055,12 +3060,13 @@ mod tests {
     fn the_strip_has_every_kind_once_with_the_rules_after_the_feats() {
         let order = strip_order();
         assert_eq!(
-            order[..4],
+            order[..5],
             [
                 EntryKind::Spell,
+                EntryKind::Creature,
                 EntryKind::Feat,
                 EntryKind::Rule,
-                EntryKind::Class
+                EntryKind::Item
             ]
         );
         for kind in EntryKind::ALL {

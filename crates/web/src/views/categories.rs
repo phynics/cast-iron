@@ -10,17 +10,17 @@ use crate::route::{ListSort, Route, RuleListPage};
 use crate::views::filter_menu::MenuSpec;
 use cast_iron_schema::EntryKind;
 
-/// The categories that `PRODUCT.md` names, in the order of the hub.
+/// Primary categories in Home reading order, shared by chapters and the search kind selector.
 pub const PRIMARY: [EntryKind; 9] = [
     EntryKind::Spell,
+    EntryKind::Creature,
     EntryKind::Feat,
+    EntryKind::Item,
     EntryKind::Class,
     EntryKind::PrestigeClass,
     EntryKind::ClassOption,
     EntryKind::Race,
     EntryKind::Trait,
-    EntryKind::Item,
-    EntryKind::Creature,
 ];
 
 /// The remaining kinds. Archetypes and racial traits are reached from their class or race, and
@@ -450,14 +450,14 @@ mod tests {
             names,
             [
                 "Spells",
+                "Creatures",
                 "Feats",
+                "Items",
                 "Classes",
                 "Prestige classes",
                 "Class options",
                 "Races",
-                "Traits",
-                "Items",
-                "Creatures"
+                "Traits"
             ]
         );
         assert_eq!(more.len(), 8);
