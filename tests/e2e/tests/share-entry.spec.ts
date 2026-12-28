@@ -297,9 +297,16 @@ test("Installation keeps the place and the installed reader can send and reopen 
     await field.fill("https://example.invalid/" + bond);
     await field.press("Enter");
     await expect(page.getByText("Use a Cast Iron link to a rule or heading.")).toBeVisible();
+    await expect(field).toBeFocused();
     await field.fill(copied);
+    // Removing a focused field can make WebKit scroll past the heading after the jump.
+    // Check that the field gives up focus on Home even when the landing happens to work.
+    await field.evaluate(input => {
+      input.addEventListener("blur", () => { (window as any).leftPasteAt = location.hash; }, { once: true });
+    });
     await field.press("Enter");
     await expect(page.locator("#h-arcane-bond")).toBeInViewport();
+    expect(await page.evaluate(() => (window as any).leftPasteAt)).toBe("#/");
     expect(page.url()).toBe(copied);
     await page.reload();
     await waitReady(page);
