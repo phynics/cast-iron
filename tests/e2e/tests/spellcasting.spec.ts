@@ -834,7 +834,14 @@ test("the spellbook comes first in the list, also when the book of a spell is of
   await take(page, "Fireball");
   await expect(sheet).toContainText("3 spells");
   await press(sheet, "Done");
-  await expect(sheet.locator(".tool-rows").last().locator(".tool-row")).toHaveText([/^Ant Haul1st/, /^Fireball3rd/, /^Shield1st/]);
+  const recorded = sheet.locator(".tool-rows").last().locator(".tool-row");
+  await expect(recorded.locator(".tool-row-value")).toHaveText(["1st", "3rd", "1st"]);
+  await expect(recorded).toHaveText([/^Ant Haul/, /^Fireball/, /^Shield/]);
+  const fireball = recorded.nth(1);
+  const effect = "1d6 fire damage per level, 20-ft. radius.";
+  await expect(fireball).toHaveAccessibleName("Fireball 3rd");
+  await expect(fireball).toHaveAccessibleDescription(effect);
+  await expect(fireball.getByText(effect, { exact: true })).toBeVisible();
   await sheet.getByRole("combobox", { name: "Level" }).selectOption({ label: "1st level" });
   await expect(sheet.locator(".tool-rows").last().locator(".tool-row")).toHaveCount(2);
   await press(sheet, "Done");

@@ -61,9 +61,18 @@ fn book_sheet(page: Page) -> AnyView {
             0 => "Cantrip".into(),
             _ => ordinal(level),
         });
-        let open = move |opener| read_recorded(page, id.clone(), opener);
-        let row = Row::open(title, on(open));
-        row.value(level.unwrap_or_default()).view()
+        let description = own_id();
+        let spell = id.clone();
+        let effect = derive(move || page.spell_effect(&spell));
+        let open = move |event| read_recorded(page, id.clone(), pressed(&event));
+        view! {
+            <button type="button" class="tool-row" aria-describedby=description on:click=open>
+                <span class="tool-row-name">{title}<small id=description.clone() aria-hidden="true">{words(effect)}</small></span>
+                <span class="tool-row-value">{level.unwrap_or_default()}</span>
+                {icons::chevron_right("tool-row-chevron")}
+            </button>
+        }
+        .into_fresh()
     };
     let count = move || match (found.with(Vec::len), spells.with(Vec::len)) {
         (_, 0) => {

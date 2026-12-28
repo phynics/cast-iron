@@ -148,6 +148,15 @@ fn row(page: Page, target: Target) -> AnyView {
     let session = page.session;
     let title = page.title_of(target);
     let note = page.note_of(target);
+    let description = own_id();
+    let effect = page.of(move |sheet| {
+        if target.replaces || !sheet.class_is_individual(target.class_id, target.number) {
+            return String::new();
+        }
+        page.spell_in(sheet, target)
+            .map(|id| page.spell_effect(&id))
+            .unwrap_or_default()
+    });
     let act = page.act_of(target);
     let open = move |event: web_sys::MouseEvent| {
         let opener = pressed(&event);
@@ -200,8 +209,9 @@ fn row(page: Page, target: Target) -> AnyView {
     });
     view! {
         <div class="tool-row cast-row" data-act=move || act.get().label()>
-            <button type="button" class="tool-row-name" on:click=open>
+            <button type="button" class="tool-row-name" aria-describedby=description on:click=open>
                 {words(title)}<small>{words(note)}</small>
+                <small id=description.clone() aria-hidden="true">{words(effect)}</small>
             </button>
             {button}
         </div>
