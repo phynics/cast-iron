@@ -19,12 +19,12 @@
 
 [[release]]
 version = "1.8.0"
-corpus = "v1.0.0"
+corpus = "v1.2.0"
 app = [
   "Turn to the previous or next entry from a book, including short books such as Bonus Bestiary.",
   "Find a book with short words such as “ult comb” for Ultimate Combat.",
   "Leaving a chapter through the top bar keeps your reading position, and more table columns fit on a phone.",
-  "Search and lists open the newest matching book version, and you can switch books below the text when versions differ.",
+  "After updating the library, open the newest matching version and switch books below the text.",
   "Share a heading from the page you see, including standard racial traits.",
   "Extra details in a shared link no longer trigger a missing filter warning.",
   "Filter a class’s spells by level to see just the levels you choose.",
@@ -36,7 +36,13 @@ app = [
   "Open Rituals from Spells and Monster rules from Creatures.",
   "Star a heading in an entry to open it directly from Home, even offline.",
 ]
-library = []
+library = [
+  "Ultimate Magic now shows that its text was checked against the second printing.",
+  "Equipment entries have corrected prices, statistics and Archives of Nethys links.",
+  "Shared abilities have short explanations.",
+  "Fetchling traits now say which spell each one replaces.",
+  "Find weapon descriptions in Core Rulebook order and alternate racial traits in the Monster Codex.",
+]
 
 [[release]]
 version = "1.7.0"

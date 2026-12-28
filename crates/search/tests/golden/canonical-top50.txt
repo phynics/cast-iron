@@ -1,8 +1,8 @@
 # Top-50 result ids for the 50 queries of tests/e2e/measure-library.mjs.
 # Regenerate with `cargo xtask search-golden` (after `cargo xtask content`) in every corpus-pin PR.
-# corpus 6e7cb3c784b15fdbf5291da63ae057a363bb0991
-# tag v1.0.0
-# content v8f63eaf886bddcd4
+# corpus 8e81ad1b860189d9b4df38daa0831ef7370b4811
+# tag v1.2.0
+# content v268e2cffbb4e46f4
 # Format: `query: <text>` starts a block; each other line is a result id.
 query: fire
 ref/domain/fire
@@ -109,6 +109,7 @@ ref/magic-wondrous/soothing-lyre
 query: grapple
 ref/rule/grapple
 ref/misc/grapple
+ref/rule/weapon-special-features
 ref/carried/ultimate-combat/rules/mastering-combat/eastern-armor-and-weapons
 ref/rule/grapple-conditions
 ref/eq-misc/grapplers-grease
@@ -156,7 +157,6 @@ ref/spell/hungry-earth
 ref/ragepower/suffocating-grip
 ref/magic-wondrous/quicksand-cloak
 ref/feat/unfair-grip
-ref/spell/incorporeal-chains
 query: dragon
 ref/type/dragon
 ref/mystery/dragon
@@ -264,9 +264,9 @@ ref/rule/armor-class
 ref/carried/bestiary/rules/monster-creation/building-the-monster
 ref/misc/armor-class
 book-section/core-rulebook/1-6
+ref/rule/armor
 ref/carried/ultimate-equipment/rules/arms-and-armor/armor
 ref/carried/core-rulebook/rules/equipment/armor
-ref/rule/armor
 ref/carried/technology-guide/rules/equipment/armor
 ref/feat/resilient-armor
 ref/eq-misc/mock-armor
@@ -590,8 +590,7 @@ ref/carried/advanced-players-guide/spells/transmute-potion-to-poison/transmuted-
 ref/carried/advanced-players-guide/spells/transmute-potion-to-poison/transmuted-poisons/1st-level-potion-poison
 ref/carried/advanced-players-guide/spells/transmute-potion-to-poison/transmuted-poisons/2nd-level-potion-poison
 ref/carried/advanced-players-guide/spells/transmute-potion-to-poison/transmuted-poisons/3rd-level-potion-poison
-book-section/core-rulebook/15-12
-book-section/core-rulebook/15-29
+book-section/core-rulebook/15-1-10-3
 book-section/ultimate-equipment/7-1-6
 ref/arc-wizard/arcane-physician
 ref/rule/type-d
@@ -616,6 +615,7 @@ ref/hex/witchs-brew
 ref/trait/liquid-healing
 ref/trait/technological-brewmaster
 ref/trait/perfectionists-brew
+ref/arc-vigilante/experimenter
 query: goblin
 ref/monster/goblin
 ref/race/goblin
@@ -669,7 +669,6 @@ ref/monster/clockwork-clockwork-goblin
 ref/template/mutant-goblin
 query: attack of opportunity
 ref/rule/attacks-of-opportunity
-book-section/core-rulebook/8-6
 ref/feat/target-of-opportunity/stamina
 ref/rule/special-attacks
 ref/rule/melee-and-ranged-attacks
@@ -718,6 +717,7 @@ ref/feat/linnorm-hunter-style
 ref/rule/action-types-and-subtypes
 ref/spell/symbol-of-striking
 ref/feat/counterpunch
+ref/feat/surprising-strategy
 query: ranger
 ref/class/ranger
 ref/template/ranger
@@ -1063,7 +1063,7 @@ ref/magic-wondrous/dimensional-acid-living-pit
 ref/magic-wondrous/dust-of-acid-consumption
 ref/magic-wondrous/portable-pit-acid-pit
 ref/spell/trial-of-fire-and-acid
-book-section/core-rulebook/13-31
+book-section/core-rulebook/13-11-1
 book-section/ultimate-magic/4-12-2
 ref/domain/earth
 ref/blessing/earth
@@ -1282,10 +1282,10 @@ ref/carried/mythic-adventures/feats/arcane-shield/mythic
 query: armor
 ref/carried/advanced-players-guide/rules/gear/armor
 ref/carried/ultimate-equipment/rules/arms-and-armor/armor
+ref/rule/armor
 ref/carried/advanced-players-guide/rules/magic-items/armor
 ref/carried/core-rulebook/rules/equipment/armor
 ref/carried/core-rulebook/rules/magic-items/armor
-ref/rule/armor
 ref/carried/technology-guide/rules/equipment/armor
 ref/carried/ultimate-equipment/rules/arms-and-armor/arms-and-armor
 ref/carried/technology-guide/rules/equipment/introduction
@@ -1304,6 +1304,7 @@ ref/magic-armor/armor-of-grim-triumph-orc
 ref/feat/armor-focus
 ref/eq-misc/armor-truss
 ref/feat/armor-adept
+ref/ability/armor-training
 ref/rule/armor-class
 ref/vigtalent/armor-skin
 ref/rule/armor-attunement
@@ -1329,7 +1330,6 @@ ref/magic-armor/armor-of-fragmenting-stone
 ref/feat/armor-material-mastery/stamina
 ref/rule/armor-pieces-for-unusual-creatures
 ref/feat/armor-of-the-pit
-ref/ragepower/armor-ripper
 query: arrow
 ref/eq-weapon/arrow
 ref/eq-weapon/arrow-lodestone
@@ -1661,8 +1661,8 @@ ref/eq-siegeengine/entangling-bolt
 ref/eq-misc/portable-bolt-trap
 ref/npc/azure-bolt-sorcerer
 ref/trap/lightning-bolt-gallery-trap
-ref/spell/gloomblind-bolts
 ref/spell/web-bolt
+ref/spell/gloomblind-bolts
 ref/eq-weapon/bolas-bolts
 ref/eq-weapon/crossbow-bolts
 ref/eq-weapon/repeating-crossbow-bolts
@@ -2057,6 +2057,7 @@ ref/magic-weapon/darkness-arrow
 ref/discovery/darkness-bomb
 ref/feat/darkness-trick
 ref/rule/spell-lists-2
+book-section/core-rulebook/13-11-3
 book-section/ultimate-magic/2-8-15-6
 ref/umr/see-in-darkness
 ref/spell/deeper-darkness
@@ -2094,7 +2095,6 @@ book-section/bestiary-6/1-330
 ref/arc-bard/sorrowsoul
 ref/arc-sorcerer/umbral-scion
 ref/druiddomain/panther
-ref/spirit/devil
 query: death
 ref/domain/death
 ref/spelldef/death

@@ -7485,7 +7485,6 @@ ref/eq-misc/sled	item	Sled
 ref/eq-misc/sled-travel-per-mile	item	Sled (travel, per mile)
 ref/eq-misc/sledge	item	Sledge
 ref/eq-misc/sleeve-holster	item	Sleeve holster
-ref/eq-misc/sleigh	item	Sleigh
 ref/eq-misc/sleigh-travel-per-mile	item	Sleigh (travel, per mile)
 ref/eq-misc/slow-heart-concoction	item	Slow-heart concoction
 ref/eq-misc/smelling-salts	item	Smelling salts
@@ -8187,7 +8186,6 @@ ref/eq-weapon/blade-of-lifes-defense	item	Blade of Life's Defense
 ref/eq-weapon/bladed-scarf	item	Bladed scarf
 ref/eq-weapon/blanch-bomb-adamantine	item	Blanch bomb (adamantine)
 ref/eq-weapon/blanch-bomb-cold-iron	item	Blanch bomb (cold iron)
-ref/eq-weapon/blanch-bomb-silver	item	Blanch bomb (silver)
 ref/eq-weapon/bloating-solution	item	Bloating solution
 ref/eq-weapon/blowgun	item	Blowgun
 ref/eq-weapon/blowgun-darts	item	Blowgun darts
@@ -8927,7 +8925,6 @@ ref/magic-artifact/dawnflowers-kiss	item	Dawnflower's Kiss
 ref/magic-artifact/decemvirate-helm	item	Decemvirate Helm
 ref/magic-artifact/deck-of-harrowed-tales	item	Deck of Harrowed Tales
 ref/magic-artifact/deck-of-many-things	item	Deck of Many Things
-ref/magic-artifact/demon-prince-armor	item	Demon Prince Armor
 ref/magic-artifact/deskaris-tooth	item	Deskari's Tooth
 ref/magic-artifact/diadem-of-nod	item	Diadem of Nod
 ref/magic-artifact/drakesbane-horn	item	Drakesbane Horn
@@ -8976,7 +8973,6 @@ ref/magic-artifact/horn-of-lies	item	Horn of Lies
 ref/magic-artifact/horns-of-naraga	item	Horns of Naraga
 ref/magic-artifact/hourglass-of-shadows	item	Hourglass of Shadows
 ref/magic-artifact/hourglass-of-transfiguration	item	Hourglass of Transfiguration
-ref/magic-artifact/icecrown-of-irrisen	item	Icecrown of Irrisen
 ref/magic-artifact/id-portrait	item	Id Portrait
 ref/magic-artifact/ihystear	item	Ihystear
 ref/magic-artifact/imago-lens	item	Imago Lens
@@ -9700,7 +9696,6 @@ ref/magic-ring/ring-of-energy-resistance	item	Ring of Energy Resistance
 ref/magic-ring/ring-of-mysticism	item	Ring of Mysticism
 ref/magic-ring/ring-of-protection	item	Ring of Protection
 ref/magic-ring/ring-of-resistance	item	Ring of Resistance
-ref/magic-ring/ring-of-return-dimension-door	item	Ring of Return
 ref/magic-ring/ring-of-spell-knowledge	item	Ring of Spell Knowledge
 ref/magic-ring/ring-of-the-godless	item	Ring of the Godless
 ref/magic-ring/ring-of-wizardry	item	Ring of Wizardry
@@ -9769,7 +9764,6 @@ ref/magic-rod/rod-of-abrupt-hexes	item	Rod of Abrupt Hexes
 ref/magic-rod/rod-of-absorption	item	Rod of Absorption
 ref/magic-rod/rod-of-alertness	item	Rod of Alertness
 ref/magic-rod/rod-of-animal-training	item	Rod of Animal Training
-ref/magic-rod/rod-of-balance	item	Rod of Balance
 ref/magic-rod/rod-of-beguiling	item	Rod of Beguiling
 ref/magic-rod/rod-of-burning-blood	item	Rod of Burning Blood
 ref/magic-rod/rod-of-cancellation	item	Rod of Cancellation
@@ -9950,12 +9944,10 @@ ref/magic-rod/rod-of-subtle-menace	item	Rod of Subtle Menace
 ref/magic-rod/rod-of-tangling-ectoplasm	item	Rod of Tangling Ectoplasm
 ref/magic-rod/rod-of-the-aboleth	item	Rod of the Aboleth
 ref/magic-rod/rod-of-the-alicorn	item	Rod of the Alicorn
-ref/magic-rod/rod-of-the-devoured-dawn	item	Rod of the Devoured Dawn
 ref/magic-rod/rod-of-the-python	item	Rod of the Python
 ref/magic-rod/rod-of-the-thriceborn-greater	item	Rod of the Thriceborn (greater)
 ref/magic-rod/rod-of-the-thriceborn-lesser	item	Rod of the Thriceborn (lesser)
 ref/magic-rod/rod-of-the-thriceborn-normal	item	Rod of the Thriceborn (normal)
-ref/magic-rod/rod-of-the-uraeus	item	Rod of the Uraeus
 ref/magic-rod/rod-of-the-viper	item	Rod of the Viper
 ref/magic-rod/rod-of-the-wayang	item	Rod of the Wayang
 ref/magic-rod/rod-of-thunder-and-lightning	item	Rod of Thunder and Lightning
@@ -10065,10 +10057,8 @@ ref/magic-weapon/boulder-bullet-lesser	item	Boulder Bullet (lesser)
 ref/magic-weapon/boulder-bullet-normal	item	Boulder Bullet (normal)
 ref/magic-weapon/boulderhead-mace	item	Boulderhead Mace
 ref/magic-weapon/bow-of-ashes	item	Bow of Ashes
-ref/magic-weapon/bow-of-erastil	item	Bow of Erastil
 ref/magic-weapon/brines-sting	item	Brine's Sting
 ref/magic-weapon/brinyas-love	item	Brinya's Love
-ref/magic-weapon/brutal-axe	item	Brutal Axe
 ref/magic-weapon/buoyant-harpoon	item	Buoyant Harpoon
 ref/magic-weapon/burrowing-bullet-greater	item	Burrowing Bullet (greater)
 ref/magic-weapon/burrowing-bullet-lesser	item	Burrowing Bullet (lesser)
@@ -10078,7 +10068,6 @@ ref/magic-weapon/carousers-retort	item	Carouser's Retort
 ref/magic-weapon/cavalrymans-bow	item	Cavalryman's Bow
 ref/magic-weapon/cave-dwellers-greataxe	item	Cave Dweller's Greataxe
 ref/magic-weapon/censuring-placard	item	Censuring Placard
-ref/magic-weapon/cerebrum-drill	item	Cerebrum Drill
 ref/magic-weapon/cestus-of-security	item	Cestus of Security
 ref/magic-weapon/chadas-harpoon	item	Chada's Harpoon
 ref/magic-weapon/channelers-aspergillum	item	Channeler's Aspergillum
@@ -10101,7 +10090,6 @@ ref/magic-weapon/cutthroats-apprentice	item	Cutthroat's Apprentice
 ref/magic-weapon/dagger-of-a-thousand-bites	item	Dagger of a Thousand Bites
 ref/magic-weapon/dagger-of-black-sands	item	Dagger of Black Sands
 ref/magic-weapon/dagger-of-doubling	item	Dagger of Doubling
-ref/magic-weapon/dagger-of-repose	item	Dagger of Repose
 ref/magic-weapon/dagger-of-repossession	item	Dagger of Repossession
 ref/magic-weapon/dagger-of-venom	item	Dagger of Venom
 ref/magic-weapon/daggermark-blade	item	Daggermark Blade
@@ -10184,7 +10172,6 @@ ref/magic-weapon/fugitive-finder	item	Fugitive Finder
 ref/magic-weapon/fuming-blood-sabre	item	Fuming Blood Sabre
 ref/magic-weapon/gauntlets-of-rending	item	Gauntlets of Rending
 ref/magic-weapon/gentlemans-foil-taldan	item	Gentleman's Foil (Taldan)
-ref/magic-weapon/ghost-iron-scimitar	item	Ghost Iron Scimitar
 ref/magic-weapon/ghouls-lament	item	Ghoul's Lament
 ref/magic-weapon/glaive-guisarme-of-the-vanguard	item	Glaive-Guisarme of the Vanguard
 ref/magic-weapon/gloom-blade	item	Gloom Blade
@@ -10207,7 +10194,6 @@ ref/magic-weapon/hangmans-noose	item	Hangman's Noose
 ref/magic-weapon/harbingers-scythe	item	Harbinger's Scythe
 ref/magic-weapon/hateful-sting	item	Hateful Sting
 ref/magic-weapon/headsmans-blade	item	Headsman's Blade
-ref/magic-weapon/hearthhammer	item	Hearthhammer
 ref/magic-weapon/heartspit	item	Heartspit
 ref/magic-weapon/heartswood-spear	item	Heartswood Spear
 ref/magic-weapon/hellcallers-edge	item	Hellcaller's Edge
@@ -10292,7 +10278,6 @@ ref/magic-weapon/murderers-machete-greater	item	Greater Murderer's Machete
 ref/magic-weapon/mute-dart	item	Mute Dart
 ref/magic-weapon/nail-of-the-princess	item	Nail of the Princess
 ref/magic-weapon/natron-fang	item	Natron Fang
-ref/magic-weapon/net-of-snaring-cursed	item	Net of Snaring (cursed)
 ref/magic-weapon/nightpiercer	item	Nightpiercer
 ref/magic-weapon/nimble-whip	item	Nimble Whip
 ref/magic-weapon/nine-fold-spirit-sword	item	Nine-Fold Spirit Sword
@@ -10346,8 +10331,6 @@ ref/magic-weapon/sadists-lash	item	Sadist's Lash
 ref/magic-weapon/savage-sting	item	Savage Sting
 ref/magic-weapon/scalerazor-azlanti	item	Scalerazor (Azlanti)
 ref/magic-weapon/scimitar-of-the-spellthief	item	Scimitar of the Spellthief
-ref/magic-weapon/scimitar-of-the-striking-wing	item	Scimitar of the Striking Wing
-ref/magic-weapon/scorpion-tail-whip	item	Scorpion Tail Whip
 ref/magic-weapon/scoundrels-sword-cane	item	Scoundrel's Sword Cane
 ref/magic-weapon/scouting-cartridge	item	Scouting Cartridge
 ref/magic-weapon/screaming-blade	item	Screaming Blade
@@ -10360,7 +10343,6 @@ ref/magic-weapon/seraphic-pistol	item	Seraphic Pistol
 ref/magic-weapon/serpent-necked-flail	item	Serpent-Necked Flail
 ref/magic-weapon/serpents-fang	item	Serpent's Fang
 ref/magic-weapon/serpentseeker-bow	item	Serpentseeker Bow
-ref/magic-weapon/shadde-quah-spirit-bolas	item	Shadde-Quah Spirit Bolas
 ref/magic-weapon/shade-bow	item	Shade Bow
 ref/magic-weapon/shadow-cleaver-elf	item	Shadow Cleaver (Elf)
 ref/magic-weapon/shadow-spike	item	Shadow Spike
@@ -10400,7 +10382,6 @@ ref/magic-weapon/snakebiter-arrow	item	Snakebiter Arrow
 ref/magic-weapon/sparkwake-starknife	item	Sparkwake Starknife
 ref/magic-weapon/spear-of-manhunting	item	Spear of Manhunting
 ref/magic-weapon/spear-of-the-honored-ancestors	item	Spear of the Honored Ancestors
-ref/magic-weapon/spear-of-the-watchful-guardian	item	Spear of the Watchful Guardian
 ref/magic-weapon/spellbreaker	item	Spellbreaker
 ref/magic-weapon/spiders-fang	item	Spider's Fang
 ref/magic-weapon/spine-flail	item	Spine Flail
@@ -10422,7 +10403,6 @@ ref/magic-weapon/storvals-thunder-shoanti	item	Storval's Thunder (Shoanti)
 ref/magic-weapon/summoners-sorrow	item	Summoner's Sorrow
 ref/magic-weapon/sun-blade	item	Sun Blade
 ref/magic-weapon/sunlords-feather	item	Sunlord's Feather
-ref/magic-weapon/swarmbow	item	Swarmbow
 ref/magic-weapon/swashbucklers-rapier	item	Swashbuckler's Rapier
 ref/magic-weapon/swift-obsidian-greataxe	item	Swift Obsidian Greataxe
 ref/magic-weapon/sword-of-inner-fire	item	Sword of Inner Fire
@@ -11616,7 +11596,6 @@ ref/magic-wondrous/harp-of-contagion	item	Harp of Contagion
 ref/magic-wondrous/harp-of-shattering	item	Harp of Shattering
 ref/magic-wondrous/harp-of-slumber	item	Harp of Slumber
 ref/magic-wondrous/harp-of-storms	item	Harp of Storms
-ref/magic-wondrous/harrow-deck-of-secret-schemes	item	Harrow Deck of Secret Schemes
 ref/magic-wondrous/harvesters-bindings	item	Harvester's Bindings
 ref/magic-wondrous/harvesting-lens	item	Harvesting Lens
 ref/magic-wondrous/hat-of-disguise	item	Hat of Disguise
@@ -11706,7 +11685,6 @@ ref/magic-wondrous/hivebrain-symbiote	item	Hivebrain Symbiote
 ref/magic-wondrous/holdout-wand-wrap	item	Holdout Wand Wrap
 ref/magic-wondrous/hollow-mask	item	Hollow Mask
 ref/magic-wondrous/hollywreath-band	item	Hollywreath Band
-ref/magic-wondrous/home-away	item	Home Away
 ref/magic-wondrous/home-stone	item	Home Stone
 ref/magic-wondrous/homebound-timepiece	item	Homebound Timepiece
 ref/magic-wondrous/homunculus-clay	item	Homunculus Clay
@@ -12052,8 +12030,6 @@ ref/magic-wondrous/mockingskull	item	Mockingskull
 ref/magic-wondrous/molech	item	Molech
 ref/magic-wondrous/monkey-belt	item	Monkey Belt
 ref/magic-wondrous/monkey-belt-greater	item	Monkey Belt (Greater)
-ref/magic-wondrous/monkeys-paw	item	Monkey's Paw
-ref/magic-wondrous/monkeys-paw-cursed	item	Monkey's Paw (cursed)
 ref/magic-wondrous/monks-robe	item	Monk's Robe
 ref/magic-wondrous/monocle-of-flawlessness	item	Monocle of Flawlessness
 ref/magic-wondrous/monocle-of-the-investigator	item	Monocle of the Investigator
@@ -12152,7 +12128,6 @@ ref/magic-wondrous/oil-of-attraction	item	Oil of Attraction
 ref/magic-wondrous/oil-of-silence	item	Oil of Silence
 ref/magic-wondrous/ointment-of-secret-seeing-ulfen	item	Ointment of Secret Seeing (Ulfen)
 ref/magic-wondrous/ointment-of-void-sealing	item	Ointment of Void Sealing
-ref/magic-wondrous/one-way-window-cursed	item	One-Way Window (cursed)
 ref/magic-wondrous/oozeclot-unguent	item	Oozeclot Unguent
 ref/magic-wondrous/orb-of-arcane-research	item	Orb of Arcane Research
 ref/magic-wondrous/orb-of-consumption	item	Orb of Consumption
@@ -12370,7 +12345,6 @@ ref/magic-wondrous/restorative-ointment	item	Restorative Ointment
 ref/magic-wondrous/retort-of-control	item	Retort of Control
 ref/magic-wondrous/retriever-drone	item	Retriever Drone
 ref/magic-wondrous/rhombocrystal	item	Rhombocrystal
-ref/magic-wondrous/ribbon-of-the-three	item	Ribbon of the Three
 ref/magic-wondrous/riffle-scroll-1st-level-spell	item	Riffle Scroll (1st-level Spell)
 ref/magic-wondrous/riffle-scroll-2nd-level-spell	item	Riffle Scroll (2nd-Level Spell)
 ref/magic-wondrous/riffle-scroll-3rd-level-spell	item	Riffle Scroll (3rd-Level Spell)
@@ -12840,7 +12814,6 @@ ref/magic-wondrous/trapspringers-gloves	item	Trapspringer's Gloves
 ref/magic-wondrous/travelers-any-tool	item	Traveler's Any-Tool
 ref/magic-wondrous/travelers-grandiose-carrying-case	item	Traveler's Grandiose Carrying Case
 ref/magic-wondrous/travelers-translator	item	Traveler's Translator
-ref/magic-wondrous/travelers-wet-suit	item	Traveler's Wet Suit
 ref/magic-wondrous/traveling-masters-turban	item	Traveling Master's Turban
 ref/magic-wondrous/treasure-hunters-goggles	item	Treasure Hunter's Goggles
 ref/magic-wondrous/treasurers-seal	item	Treasurer's Seal
@@ -12907,7 +12880,6 @@ ref/magic-wondrous/vest-of-the-deep	item	Vest of the Deep
 ref/magic-wondrous/vest-of-the-vengeful-tracker	item	Vest of the Vengeful Tracker
 ref/magic-wondrous/vestments-of-false-faith	item	Vestments of False Faith
 ref/magic-wondrous/vestments-of-war	item	Vestments of War
-ref/magic-wondrous/vial-of-efficacious-medicine	item	Vial of Efficacious Medicine
 ref/magic-wondrous/vial-of-reckless-courage	item	Vial of Reckless Courage
 ref/magic-wondrous/victors-belt	item	Victor's Belt
 ref/magic-wondrous/viol-of-potent-summoning	item	Viol of Potent Summoning
@@ -13012,15 +12984,6 @@ ref/tech-armor/inssuit	item	Inssuit
 ref/tech-armor/nanite-ablative-armor	item	Nanite ablative armor
 ref/tech-armor/neraplast-armor	item	Neraplast armor
 ref/tech-armor/panic-suit	item	Panic suit
-ref/tech-armor/scatterlight-suit-black	item	Scatterlight Suit (black)
-ref/tech-armor/scatterlight-suit-blue	item	Scatterlight Suit (blue)
-ref/tech-armor/scatterlight-suit-brown	item	Scatterlight Suit (brown)
-ref/tech-armor/scatterlight-suit-gray	item	Scatterlight Suit (gray)
-ref/tech-armor/scatterlight-suit-green	item	Scatterlight Suit (green)
-ref/tech-armor/scatterlight-suit-orange	item	Scatterlight Suit (orange)
-ref/tech-armor/scatterlight-suit-prismatic	item	Scatterlight Suit (prismatic)
-ref/tech-armor/scatterlight-suit-red	item	Scatterlight Suit (red)
-ref/tech-armor/scatterlight-suit-white	item	Scatterlight Suit (white)
 ref/tech-armor/smart-armor-compact-form	item	Smart Armor (compact form)
 ref/tech-armor/smart-armor-expanded-form	item	Smart Armor (expanded form)
 ref/tech-armor/spacesuit	item	Spacesuit
@@ -13218,7 +13181,6 @@ ref/tech-weapon/atom-gun	item	Atom gun
 ref/tech-weapon/autograpnel	item	Autograpnel
 ref/tech-weapon/bang-grenade	item	Grenade (bang grenade)
 ref/tech-weapon/beam-cannon	item	Beam Cannon (arc cannon)
-ref/tech-weapon/beam-cannon-emp-cannon	item	Beam Cannon (EMP cannon)
 ref/tech-weapon/beam-cannon-laser-cannon	item	Beam Cannon (laser cannon)
 ref/tech-weapon/beam-cannon-sonic-cannon	item	Beam Cannon (sonic cannon)
 ref/tech-weapon/beam-cannon-zero-cannon	item	Beam Cannon (zero cannon)
@@ -13996,10 +13958,12 @@ ref/ability/animal-foci	rule	Animal Focus
 ref/ability/animal-tricks	rule	Animal Tricks
 ref/ability/annointings	rule	Anointings
 ref/ability/arcane-schools	rule	Arcane Schools
+ref/ability/armor-training	rule	Armor Training
 ref/ability/aspects	rule	Aspects
 ref/ability/blessings	rule	Warpriest Blessings
 ref/ability/bloodline-mutations	rule	Bloodline Mutations
 ref/ability/bloodrager-bloodlines	rule	Bloodrager Bloodlines
+ref/ability/bravery	rule	Bravery
 ref/ability/capstones	rule	Alternate Capstones
 ref/ability/channel-energy	rule	Channel Energy
 ref/ability/combat-styles	rule	Combat Styles
@@ -14009,12 +13973,14 @@ ref/ability/dares	rule	Dares
 ref/ability/defense-wild-talents	rule	Defense Wild Talents
 ref/ability/disciplines	rule	Psychic Disciplines
 ref/ability/domains	rule	Domains
+ref/ability/dragon-senses	rule	Dragon Senses
 ref/ability/druid-domains	rule	Druid Domains
 ref/ability/elements	rule	Kineticist Elements
 ref/ability/emotional-focus	rule	Phantom Emotional Focus
 ref/ability/evasion	rule	Evasion
 ref/ability/exploits	rule	Arcanist Exploits
 ref/ability/familiars	rule	Familiars
+ref/ability/fast-movement	rule	Fast Movement
 ref/ability/favored-enemy	rule	Favored Enemy
 ref/ability/favored-terrain	rule	Favored Terrain
 ref/ability/greater-exploits	rule	Greater Exploits
@@ -14043,6 +14009,7 @@ ref/ability/sneak-attack	rule	Sneak Attack
 ref/ability/sorcerer-bloodlines	rule	Sorcerer Bloodlines
 ref/ability/spirits	rule	Medium Spirits
 ref/ability/swashbuckler-renowned-deeds	rule	Renowned Deeds
+ref/ability/track	rule	Track
 ref/ability/trackless-step	rule	Trackless Step
 ref/ability/trap-sense	rule	Trap Sense
 ref/ability/trapfinding	rule	Trapfinding
@@ -16010,6 +15977,7 @@ ref/rule/cooperative-crafting	rule	Cooperative Crafting
 ref/rule/core-classes	rule	Core Classes
 ref/rule/core-elements-of-the-people	rule	Core Elements of the People
 ref/rule/core-mechanic-and-clarification	rule	Core Mechanic and Clarification
+ref/rule/core-weapon-descriptions	rule	Weapon Descriptions
 ref/rule/corpsefruit-tree	rule	Corpsefruit Tree
 ref/rule/corrupting-a-loci-spirit	rule	Corrupting a Loci Spirit
 ref/rule/corruption	rule	Corruption
@@ -18564,6 +18532,7 @@ ref/rule/weapon-proficiency	rule	Weapon Proficiency (Combat)
 ref/rule/weapon-special-features	rule	Weapon Special Features
 ref/rule/weapon-types	rule	Weapon Types
 ref/rule/weapons	rule	Weapons
+ref/rule/weapons-table	rule	Table 6-4: Weapons
 ref/rule/weather	rule	Weather
 ref/rule/weather-baseline	rule	Weather Baseline
 ref/rule/weather-details	rule	Weather Details
