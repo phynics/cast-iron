@@ -6529,6 +6529,21 @@ ol.book-rows a > span {
   font-weight: 400;
 }
 
+/* On a wide chapter page WebKit scrolls the text when it brings a sticky
+   Books link into view, even with the masthead's scroll margins (#1340).
+   Use the phone's fixed masthead and reserve its height and bottom border.
+   In short views the masthead still scrolls away with the text. */
+@media screen and (min-width: 48rem) {
+  :root:not([data-short]) .app:has(.chapter-page) {
+    padding-top: calc(var(--header-h) + 1px);
+  }
+
+  :root:not([data-short]) .app:has(.chapter-page) > .app-header {
+    position: fixed;
+    inset: 0 0 auto;
+  }
+}
+
 /* A chapter page: one text, with the index of a long page. */
 .chapter-page > h1 {
   margin-bottom: var(--space-1);
