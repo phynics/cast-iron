@@ -590,7 +590,7 @@ fn Reader(library: Library) -> impl IntoView {
         let restore = if stays {
             route::stay_at_entry()
         } else {
-            route::arrive_at_entry(&route)
+            route::arrive_at_entry(&route, matches!(previous, Some(Route::Search { .. })))
         };
         // A newer navigation cancels this frame (the route signal bumps the generation when it
         // changes), and a control the reader focused since keeps focus: the frame then scrolls

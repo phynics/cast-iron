@@ -313,3 +313,56 @@ test("Touch of Combustion returns to its row when the results arrive late (#1272
   await afterRouteFrame(page);
   expect(await offset(page)).toBe(0);
 });
+
+test("An iPhone replay of the Search offset leaves the entry at its title (#1320)", async ({ page }) => {
+  await page.goto("#/books/manage");
+  await page.getByRole("button", { name: "Paizo Rulebooks", exact: true }).click();
+  await expect(page.getByRole("status").filter({ hasText: "Applied Paizo Rulebooks." })).toBeVisible();
+  await page.setViewportSize({ width: 402, height: 748 });
+  await page.evaluate(() => document.documentElement.style.fontSize = "135%");
+  const search = "#/search?q=fire&kind=spell";
+  await page.goto(search);
+  await waitResults(page, "fire");
+  const link = page.locator('.results a[href="#/entry/ref/spell/touch-of-combustion"]');
+  await link.evaluate(el => scrollBy(0, el.getBoundingClientRect().top - 365));
+  await afterRouteFrame(page);
+  const y = await offset(page);
+  const at = await top(link);
+  expect(y).toBeGreaterThan(1500);
+  await tap(page, link);
+  const title = page.getByTestId("entry-title");
+  await expect(title).toHaveText("Touch of Combustion");
+  await afterRouteFrame(page);
+  await expect(title).toBeInViewport();
+
+  // iOS reported the old Search offset on the first unsolicited scroll,
+  // even beyond the bottom of this entry. Desktop engines clamp immediately.
+  const bottom = await page.evaluate(oldY => {
+    scrollTo(0, oldY);
+    const clamped = scrollY;
+    const original = Object.getOwnPropertyDescriptor(window, "scrollY");
+    Object.defineProperty(window, "scrollY", { configurable: true, value: oldY });
+    try {
+      dispatchEvent(new Event("scroll"));
+    } finally {
+      if (original) Object.defineProperty(window, "scrollY", original);
+      else Reflect.deleteProperty(window, "scrollY");
+    }
+    return clamped;
+  }, y);
+  expect(bottom).toBeGreaterThan(0);
+  await afterRouteFrame(page);
+  expect(await offset(page)).toBe(0);
+  await expect(title).toBeInViewport();
+
+  await page.evaluate(() => scrollBy(0, 120));
+  await afterRouteFrame(page);
+  expect(await offset(page)).toBe(120);
+  await page.goBack();
+  await expect(page).toHaveURL(url => url.hash === search);
+  await expect(link).toBeFocused();
+  await expect.poll(async () => Math.abs(await top(link) - at)).toBeLessThan(2);
+  await page.goForward();
+  await expect(title).toHaveText("Touch of Combustion");
+  await expect.poll(() => offset(page)).toBe(120);
+});

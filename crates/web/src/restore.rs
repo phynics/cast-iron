@@ -98,6 +98,8 @@ struct Page {
     entry: u32,
     to: Target,
     phase: Phase,
+    /// The Search offset Safari may replay once, and when to stop watching for it.
+    search_replay: Option<(f64, f64)>,
 }
 
 /// Every history entry of this session that the reader can come back to, and the one on screen.
@@ -128,7 +130,12 @@ impl Restore {
             self.left(before).control = pressed.filter(|_| is_new);
             self.before = Some(before);
         }
-        self.page = Some(Page { entry, to, phase });
+        self.page = Some(Page {
+            entry,
+            to,
+            phase,
+            search_replay: None,
+        });
         self.order.retain(|&known| known != entry);
         self.order.push_back(entry);
         self.left(entry);
@@ -387,6 +394,30 @@ impl Restore {
         whole
     }
 
+    /// Only for a new, untargeted entry reached from Search. On iPhone the two
+    /// scrolls to the top can both succeed, then the exact Search offset returns
+    /// for one event before WebKit clamps it to the end of the entry (#1320).
+    pub fn watch_search_offset(&mut self, now: f64) {
+        let y = self.before.and_then(|id| self.known(id)?.y);
+        if let Some(page) = &mut self.page {
+            page.search_replay = y.filter(|y| *y > 1.0).map(|y| (y, now + BROWSER_SCROLLS));
+        }
+    }
+
+    /// Ignore notifications of the initial move to zero. The first movement
+    /// away from it consumes the check, even when it belongs to the reader.
+    pub fn replayed_search(&mut self, entry: Option<u32>, y: f64, now: f64) -> bool {
+        let Some(page) = &mut self.page else {
+            return false;
+        };
+        if Some(page.entry) != entry || page.phase != Phase::Reading || y.abs() <= 1.0 {
+            return false;
+        }
+        page.search_replay
+            .take()
+            .is_some_and(|(old, until)| now <= until && (old - y).abs() <= 1.0)
+    }
+
     /// The page has scrolled to `y`, and the browser is on the history entry `entry`. Returns
     /// whether that is the reader's place now.
     ///
@@ -419,10 +450,11 @@ impl Restore {
     /// they pressed, if it was one.
     pub fn reader_acts(&mut self, pressed: Option<Control>) {
         self.pressed = pressed;
-        if self.is_holding()
-            && let Some(page) = &mut self.page
-        {
-            page.phase = Phase::Reading;
+        if let Some(page) = &mut self.page {
+            page.search_replay = None;
+            if matches!(page.phase, Phase::Holding { .. }) {
+                page.phase = Phase::Reading;
+            }
         }
     }
 
@@ -505,6 +537,46 @@ mod tests {
         assert_eq!(restore.arrive(entry, false, None), None);
         restore.framed(0.0, 0.0);
         assert!(restore.scrolled(Some(entry), y, 0.0));
+    }
+
+    fn fresh_search_hit() -> Restore {
+        let mut restore = Restore::default();
+        read(&mut restore, A, 5041.0);
+        assert_eq!(restore.arrive(B, false, None), None);
+        restore.watch_search_offset(375.0);
+        restore.framed(0.0, 669.0);
+        restore
+    }
+
+    #[test]
+    fn only_the_first_unsolicited_replay_of_the_search_offset_returns_to_the_top() {
+        let mut restore = fresh_search_hit();
+        assert!(!restore.replayed_search(Some(B), 0.0, 670.0));
+        assert!(restore.replayed_search(Some(B), 5041.0, 894.0));
+        assert_eq!(y(&restore, A), Some(5041.0));
+        assert_eq!(y(&restore, B), Some(0.0));
+        assert!(!restore.replayed_search(Some(B), 5041.0, 930.0));
+    }
+
+    #[test]
+    fn input_other_scrolls_time_and_navigation_end_the_search_replay_check() {
+        let mut restore = fresh_search_hit();
+        restore.reader_acts(None);
+        assert!(!restore.replayed_search(Some(B), 5041.0, 894.0));
+
+        let mut restore = fresh_search_hit();
+        assert!(!restore.replayed_search(Some(B), 90.0, 800.0));
+        assert!(!restore.replayed_search(Some(B), 5041.0, 894.0));
+
+        let mut restore = fresh_search_hit();
+        assert!(!restore.replayed_search(Some(B), 5041.0, 376.0 + BROWSER_SCROLLS));
+
+        let mut restore = fresh_search_hit();
+        assert_eq!(restore.arrive(A, false, None), Some(5041.0));
+        assert_eq!(restore.arrive(B, false, None), Some(0.0));
+        restore.framed(0.0, 800.0);
+        restore.settled(0.0);
+        assert!(!restore.replayed_search(Some(B), 5041.0, 894.0));
     }
 
     /// A was read to 1500 and the reader has come back to it from B. The page is 265 px high.

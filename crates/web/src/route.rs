@@ -2273,7 +2273,12 @@ pub fn has_arrived() -> bool {
 /// Records the offset of the entry on screen. Call it from a window `scroll` listener.
 pub fn remember_scroll() {
     let (entry, y) = (browser_entry(), scrolled_to());
-    if restore(|restore| restore.scrolled(entry, y, js::now_ms())) {
+    let now = js::now_ms();
+    if restore(|restore| restore.replayed_search(entry, y, now)) {
+        scroll_to_top();
+        return;
+    }
+    if restore(|restore| restore.scrolled(entry, y, now)) {
         if HELD_AT.get().is_some_and(|at| (y - at).abs() > 1.0) {
             hold_page(false);
         }
@@ -2287,13 +2292,18 @@ pub fn remember_scroll() {
 ///
 /// `route` is the page that was reached. A new entry for the page that [`continue_at`] asked for
 /// opens at the place it named (see [`open_at_start`]).
-pub fn arrive_at_entry(route: &Route) -> Option<f64> {
+pub fn arrive_at_entry(route: &Route, from_search: bool) -> Option<f64> {
     let entry = mark_current_entry(SCROLL_ID_FIELD);
     let names_place = route.anchor().is_some() || route.section().is_some();
     let asked = CONTINUE_AT.take().filter(|(to, _)| to == route);
     let opens_entry = matches!(route, Route::Entry { .. }) && !names_place && asked.is_none();
-    let offset =
-        restore(|restore| restore.arrive(entry, names_place, asked.map(|(_, place)| place)));
+    let offset = restore(|restore| {
+        let offset = restore.arrive(entry, names_place, asked.map(|(_, place)| place));
+        if from_search && opens_entry && offset.is_none() {
+            restore.watch_search_offset(js::now_ms());
+        }
+        offset
+    });
     ARRIVALS.set(ARRIVALS.get().wrapping_add(1));
     // The ones of the page before can be gone without a report.
     drop(TOGGLING.take());
