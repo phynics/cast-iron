@@ -1012,13 +1012,25 @@ installedTest("A chapter page links the list-page kinds it holds, counted from i
 });
 
 installedTest("Core Races distinguishes the Attributes links by race", async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 844 });
   await page.goto("#/browse/book/advanced-race-guide/core-races");
+  await page.evaluate(() => { document.documentElement.style.fontSize = "200%"; });
   const group = page.locator(".book-kinds details[data-keep=racial_trait]");
   await group.locator("summary").click();
   const names = ["Dwarves", "Elves", "Gnomes", "Half-Elves", "Half-Orcs", "Halflings", "Humans"];
   await expect(group.getByRole("link", { name: /^Attributes / })).toHaveText(names.map(name => `Attributes (${name})`));
   await expect(group.getByRole("link", { name: "Attributes (Elves)" }))
     .toHaveAttribute("href", "#/entry/ref/racial-trait/elf/attributes?book=advanced-race-guide");
+  expect(await page.locator(".book-kinds").evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0);
+});
+
+installedTest("Distinct afflictions with identical section paths keep separate links", async ({ page }) => {
+  await page.goto("#/browse/book/game-mastery-guide/advanced-topics");
+  const group = page.locator(".book-kinds details[data-keep=affliction]");
+  await group.locator("summary").click();
+  const links = group.getByRole("link", { name: /^Ear Seekers/ });
+  await expect(links).toHaveText(["Ear Seekers (Hazards)", "Ear Seekers (Hazards) 2"]);
+  expect(await links.nth(0).getAttribute("href")).not.toBe(await links.nth(1).getAttribute("href"));
 });
 
 for (const width of [390, 1280]) {
