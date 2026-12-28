@@ -1,8 +1,8 @@
 ---
 title: "The body owns printed values; deities and templates become kinds"
 date: 2026-12-22
-status: current
-superseded_by: []
+status: partly-superseded
+superseded_by: ["2026-12-28-keep-format-4-consistency-checks"]
 issues: [134, 670, 671, 672, 673]
 prs: [923]
 area: corpus

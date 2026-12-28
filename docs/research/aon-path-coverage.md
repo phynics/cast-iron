@@ -6,11 +6,11 @@ Every canonical entry of the pinned corpus that has no verified Archives of Neth
 
 | | |
 |---|---|
-| Corpus | [`phynics/cast-iron-data`](https://github.com/phynics/cast-iron-data/tree/6e7cb3c784b15fdbf5291da63ae057a363bb0991) |
-| Tag | `v1.0.0` |
-| Commit | `6e7cb3c784b15fdbf5291da63ae057a363bb0991` |
-| Tree hash | `294f0fcd8cf19955d3ebd4cf52cc7398aa834578bf695d1cd1664b8e56663e0e` |
-| Entries | 32,247 |
+| Corpus | [`phynics/cast-iron-data`](https://github.com/phynics/cast-iron-data/tree/8e81ad1b860189d9b4df38daa0831ef7370b4811) |
+| Tag | `v1.2.0` |
+| Commit | `8e81ad1b860189d9b4df38daa0831ef7370b4811` |
+| Tree hash | `37d8399ccca274761a7d8eab33534b5b3cddff1de8b46bb413ea240b7250b48b` |
+| Entries | 32,254 |
 | Publications | 445 |
 
 ## Totals by kind
@@ -27,17 +27,17 @@ Every canonical entry of the pinned corpus that has no verified Archives of Neth
 | deity | 0 | 463 | 463 |
 | feat | 3,442 | 217 | 3,659 |
 | haunt | 0 | 59 | 59 |
-| item | 439 | 7,656 | 8,095 |
+| item | 477 | 7,618 | 8,095 |
 | prestige_class | 115 | 0 | 115 |
 | race | 74 | 2 | 76 |
 | racial_trait | 0 | 717 | 717 |
-| rule | 0 | 5,345 | 5,345 |
+| rule | 0 | 5,352 | 5,352 |
 | skill | 0 | 38 | 38 |
 | spell | 2,999 | 31 | 3,030 |
 | template | 0 | 170 | 170 |
 | trait | 1,896 | 130 | 2,026 |
 | trap | 0 | 60 | 60 |
-| **Total** | **12,483** | **19,764** | **32,247** |
+| **Total** | **12,521** | **19,733** | **32,254** |
 
 ## Publications
 
@@ -73,9 +73,9 @@ Every canonical entry of the pinned corpus that has no verified Archives of Neth
 
 ## The per-entry list
 
-[`aon-path-coverage.tsv`](aon-path-coverage.tsv) holds one row per missing entry, sorted by kind then id: `id`, `kind`, and `title`, with a header row. 19,764 data rows.
+[`aon-path-coverage.tsv`](aon-path-coverage.tsv) holds one row per missing entry, sorted by kind then id: `id`, `kind`, and `title`, with a header row. 19,733 data rows.
 
-SHA-256 of the list: `34e3c3577cc3557ac237b2589847ff837044bf781fc2693e6621af1f7d406464`
+SHA-256 of the list: `e47065a57a38b4a1ed888984e37f56e484e9824088af376ffd7502fa36dab211`
 
 ## What a missing row means
 
