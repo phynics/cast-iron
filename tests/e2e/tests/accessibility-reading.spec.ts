@@ -228,6 +228,10 @@ test("Keyboard focus stays clear of the fixed bars and small links keep a 44 px 
     };
   }).toEqual({ insideScroller: true });
   await page.keyboard.press("Escape");
+  // Escape closes the sheet before its history step finishes. A late Back would leave
+  // Diagnostics for Search while we measure the link.
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect.poll(() => page.evaluate(() => history.state?.dialog)).toBeFalsy();
 
   // L7: the diagnostics way back and the book page's legal line keep a 44 px target. The hit
   // area is the link's box including its ::after, so probe the point 20 px below the text's
