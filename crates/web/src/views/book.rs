@@ -328,6 +328,7 @@ pub fn BookView(source: String) -> impl IntoView {
         };
         fmt::book_line(s.publication_date.as_deref(), &count)
     });
+    let printing = info.as_ref().and_then(|s| s.printing);
     // The notices are printed once, at the bottom, each distinct notice once.
     // The publication's Archives of Nethys page, when the harvest stored one. Near the
     // copyright lines, where the reader looks for the book's own references.
@@ -375,6 +376,7 @@ pub fn BookView(source: String) -> impl IntoView {
         <div class="wide book" data-points-loaded=move || points_loaded.get().then_some("")>
             <h1>{title}</h1>
             {meta.map(|line| view! { <p class="muted book-meta-line" data-testid="source-count">{line}</p> })}
+            {printing.map(|n| view! { <p class="muted book-meta-line" data-testid="book-printing">{fmt::printing_line(n)}</p> })}
             {continue_link}
             {move || book_off().then(off_line)}
             {move || {

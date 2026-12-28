@@ -1152,7 +1152,11 @@ Six tiers, in this order (`Rulebooks`, `Player Companions`, `Campaign Setting`, 
 
 #### Book page
 
-**Book page** (`#/browse/book/<id>`, decision `docs/decisions/2026-12-24-a-book-page-lists-its-entries.md`), in this order: the H1 (no breadcrumb), the same meta line as the row (a book of one kind names it: `14 creatures`), a `Continue reading: {entry title}` link when this book has a saved place (it opens the entry where the reader left the text), a plain muted line while the book is turned off, the entries, and the colophon. The off line reads `This book is turned off. Its entries don't appear in search or lists.` and ends with a `.count-action` link `Manage books` to `#/books/manage`, a plain link that opens Manage books as the link on Books does (focus on its `h1`, no scroll to the book's row, no route parameter); an active book shows no line and no control. Books are switched on or off only on Manage books. A book page highlights the Books tab; the old `#/browse/source/<id>` address is replaced by it.
+**Book page** (`#/browse/book/<id>`, decision `docs/decisions/2026-12-24-a-book-page-lists-its-entries.md`), in this order: the H1 (no breadcrumb), the same meta line as the row (a book of one kind names it: `14 creatures`), the verified printing when known, a `Continue reading: {entry title}` link when this book has a saved place (it opens the entry where the reader left the text), a plain muted line while the book is turned off, the entries, and the colophon. The off line reads `This book is turned off. Its entries don't appear in search or lists.` and ends with a `.count-action` link `Manage books` to `#/books/manage`, a plain link that opens Manage books as the link on Books does (focus on its `h1`, no scroll to the book's row, no route parameter); an active book shows no line and no control. Books are switched on or off only on Manage books. A book page highlights the Books tab; the old `#/browse/source/<id>` address is replaced by it.
+
+When the publication carries a verified `printing`, one muted line below the date and count reads
+`Checked against the 4th printing`, with the number from the catalog. Omit the whole line when
+the printing is unknown. Keep it off the directory row and chapter pages.
 
 **Up to 30 entries: one list.** Every entry in page order, each kind under a small `h2` (`.book-kind-head`: small serif capitals in the accent colour), the kinds in the order of their first page. A book of one kind has no heading. No strip, no find field, no order.
 
