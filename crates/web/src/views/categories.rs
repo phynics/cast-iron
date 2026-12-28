@@ -70,7 +70,7 @@ pub fn arrange(
 pub enum Lens {
     /// A facet too large for a row of pills: one filter menu that narrows the list in place.
     Menu(MenuSpec),
-    /// A related page, as a plain link in the filter row.
+    /// A related page, as a plain link beside the title.
     Link { label: &'static str, route: Route },
 }
 
@@ -269,6 +269,10 @@ pub fn lenses(kind: EntryKind) -> Vec<Lens> {
             Lens::Link {
                 label: "Spell lists",
                 route: Route::Spells,
+            },
+            Lens::Link {
+                label: "Rituals",
+                route: Route::rule_list(RuleListPage::Rituals),
             },
         ],
         EntryKind::Feat => vec![
@@ -482,17 +486,22 @@ mod tests {
 
     #[test]
     fn lenses_point_at_pages_and_facets_the_index_has() {
-        // Spells: a menu for the school, and a plain link to the spell lists.
+        // Spells: a menu for the school, and links to the spell lists and rituals.
         let spell = lenses(EntryKind::Spell);
-        assert_eq!(spell.len(), 2);
-        assert_eq!(spell[0], Lens::Menu(SCHOOL_MENU));
-        assert!(matches!(
-            &spell[1],
-            Lens::Link {
-                label: "Spell lists",
-                route: Route::Spells,
-            }
-        ));
+        assert_eq!(
+            spell,
+            [
+                Lens::Menu(SCHOOL_MENU),
+                Lens::Link {
+                    label: "Spell lists",
+                    route: Route::Spells,
+                },
+                Lens::Link {
+                    label: "Rituals",
+                    route: Route::rule_list(RuleListPage::Rituals),
+                },
+            ]
+        );
         // Feats: a menu for the type (the field the index holds), and a plain link to chains.
         let feat = lenses(EntryKind::Feat);
         assert_eq!(feat.len(), 2);
