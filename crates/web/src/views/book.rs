@@ -272,11 +272,10 @@ pub fn BookUnavailable() -> impl IntoView {
 #[component]
 pub fn BookView(source: String) -> impl IntoView {
     let library = use_library();
-    if library.source(&source).is_none() {
+    let Some(info) = library.source(&source) else {
         return view! { <BookUnavailable /> }.into_any();
-    }
-    let info = library.source(&source).cloned();
-    set_title(info.as_ref().map_or("Book", |s| s.title.as_str()));
+    };
+    set_title(&info.title);
     let lookup = {
         let library = library.clone();
         local_resource(async move { library.books().await })
@@ -310,32 +309,26 @@ pub fn BookView(source: String) -> impl IntoView {
         });
     }
 
-    let title = info
-        .as_ref()
-        .map_or_else(|| source.clone(), |s| s.title.clone());
-    // The same line and the same count as the book's row on Books. The catalog count is known
-    // at once, so the line does not wait for `books.json`.
-    let meta = info.as_ref().map(|s| {
-        let entries = library
-            .source_entry_counts()
-            .get(&s.id)
-            .copied()
-            .unwrap_or(0);
-        // A book of one kind says which one.
-        let count = match kinds_by_size(&library.kinds_of_source(&s.id)).as_slice() {
-            [(kind, n)] => book_list::kind_count(*kind, *n),
-            _ => fmt::pluralize(entries, "entry", "entries"),
-        };
-        fmt::book_line(s.publication_date.as_deref(), &count)
-    });
-    let printing = info.as_ref().and_then(|s| s.printing);
+    let title = info.title.clone();
+    // The catalog count is known at once, so the line does not wait for `books.json`.
+    let count = match kinds_by_size(&library.kinds_of_source(&source)).as_slice() {
+        [(kind, n)] => book_list::kind_count(*kind, *n),
+        _ => {
+            let entries = library
+                .source_entry_counts()
+                .get(&source)
+                .copied()
+                .unwrap_or(0);
+            fmt::pluralize(entries, "entry", "entries")
+        }
+    };
+    let meta = fmt::book_line(info.publication_date.as_deref(), &count);
+    let printing = info.printing;
     // The notices are printed once, at the bottom, each distinct notice once.
-    // The publication's Archives of Nethys page, when the harvest stored one. Near the
-    // copyright lines, where the reader looks for the book's own references.
-    let aon = info.as_ref().and_then(|s| s.aon.clone());
+    let aon = aon_line(info.aon.as_deref());
     let notices = info
-        .as_ref()
-        .and_then(|s| s.copyright.as_deref())
+        .copyright
+        .as_deref()
         .map(fmt::notice_lines)
         .unwrap_or_default()
         .into_iter()
@@ -375,7 +368,7 @@ pub fn BookView(source: String) -> impl IntoView {
     view! {
         <div class="wide book" data-points-loaded=move || points_loaded.get().then_some("")>
             <h1>{title}</h1>
-            {meta.map(|line| view! { <p class="muted book-meta-line" data-testid="source-count">{line}</p> })}
+            <p class="muted book-meta-line" data-testid="source-count">{meta}</p>
             {printing.map(|n| view! { <p class="muted book-meta-line" data-testid="book-printing">{fmt::printing_line(n)}</p> })}
             {continue_link}
             {move || book_off().then(off_line)}
@@ -396,7 +389,7 @@ pub fn BookView(source: String) -> impl IntoView {
             }}
             <footer class="colophon">
                 {notices}
-                {aon_line(aon.as_deref())}
+                {aon}
                 <p class="muted"><a class="touch-link" href=Route::Legal.href()>"Legal and attribution"</a></p>
             </footer>
         </div>
