@@ -157,12 +157,13 @@ pub async fn install(
 
     say(Phase::Downloading);
     let first_failure: RefCell<Option<Failure>> = RefCell::new(None);
+    let pending = RefCell::new(plan.borrow().download_order().into_iter());
     let worker = || async {
         loop {
             if first_failure.borrow().is_some() {
                 return;
             }
-            let Some(index) = plan.borrow_mut().claim_next() else {
+            let Some(index) = pending.borrow_mut().next() else {
                 return;
             };
             let file = plan.borrow().file(index).clone();
