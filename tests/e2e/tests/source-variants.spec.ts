@@ -1,15 +1,8 @@
 import type { Locator, Page } from "@playwright/test";
 import { installedTest as test, expect, loadCorpus, goOffline } from "./fixtures";
-import { homeStars, installLibrary, latestPrintingGroups, listLetters, memberBooks, offNotice, openManagedGroup, waitControlled, waitResults } from "./helpers";
+import { homeStars, installLibrary, listLetters, memberBooks, offNotice, openManagedGroup, waitControlled, waitResults } from "./helpers";
 
 const corpus = loadCorpus();
-/**
- * A title the library publishes more than once under distinct books, other than the
- * books-only Rule kind. The library repeats titles that differ by corpus version, so the
- * group comes from the compiled catalog rather than a literal name.
- */
-const BROWSABLE = new Set(["spell", "feat", "trait", "item", "creature", "class", "race",
-  "prestige_class", "affliction", "archetype", "skill", "trap", "haunt", "deity", "template", "racial_trait"]);
 const escape = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 type Stub = (typeof corpus.catalog.entries)[number];
 const stubTitle = (id: string) => corpus.catalog.entries.find((stub: Stub) => stub.id === id)?.title as string;
@@ -29,19 +22,15 @@ const parentIds = (stub: Stub): string[] => {
   return stub.kind === "affliction" && stub.parent ? [stub.parent] : [];
 };
 const parentTitle = (stub: Stub) => parentIds(stub).map(stubTitle).sort().join(", ");
-const groups = new Map<string, typeof corpus.catalog.entries>();
+// Creature names still fold by title. The book menu never substitutes a stat block.
+const groups = new Map<string, Stub[]>();
 for (const stub of corpus.catalog.entries) {
-  if (!BROWSABLE.has(stub.kind)) continue;
-  const key = `${stub.kind}\u0000${stub.title}\u0000${parentIds(stub).join(",")}`;
-  groups.set(key, [...(groups.get(key) ?? []), stub]);
+  if (stub.kind !== "creature") continue;
+  groups.set(stub.title, [...(groups.get(stub.title) ?? []), stub]);
 }
-const variants = [...groups.values()].find((stubs) => {
-  if (stubs.length < 2) return false;
-  const bookSources = new Set(corpus.catalog.sources.map((source) => source.id));
-  // Each variant belongs to exactly one book, and the books differ: turning one off hides only it.
-  return stubs.every((stub) => memberBooks(stub).length === 1 && bookSources.has(stub.source))
-    && new Set(stubs.map((stub) => stub.source)).size > 1;
-})!;
+const variants = [...groups.values()].find((stubs) =>
+  stubs.length > 1 && stubs.every((stub) => memberBooks(stub).length === 1)
+  && new Set(stubs.map((stub) => stub.source)).size === stubs.length)!;
 const title = variants[0].title;
 const kind = variants[0].kind;
 
@@ -107,15 +96,12 @@ test("Racial traits that share a title are separate rows, each naming its own ra
   expect(new Set(lines).size, lines.join(" | ")).toBe(lines.length);
 });
 
-test("An alternate racial trait starts its line with Alternate and its fold names the race", async ({ page }) => {
+test("An alternate racial trait names its race and newest book", async ({ page }) => {
   await installLibrary(page);
   await page.goto("#/browse/kind/racial_trait?l=A");
-  // The trait printed in two books under one race is one fold, and the race says whose it is.
-  const printings = stubsOf("racial_trait", "Ancient Enmity").filter((stub: Stub) => parentTitle(stub) === "Dwarf");
-  expect(printings.length).toBeGreaterThan(1);
-  const fold = page.locator(".entry-list .source-variants").filter({ has: page.locator(`a[href="#/entry/${printings[0].id}"]`) });
-  await expect(fold).toHaveCount(1);
-  await expect(fold.locator("summary .row-source")).toHaveText("Alternate · Dwarf");
+  const versions = rowsTitled(page, "Ancient Enmity");
+  await expect(versions).toHaveCount(1);
+  await expect(versions.locator(".row-source")).toHaveText("Alternate · Dwarf · Advanced Race Guide");
   // A single alternate trait: the marker, the race, the book.
   const sectionOf = listLetters((corpus.catalog.entries as Stub[]).filter((stub) => stub.kind === "racial_trait"));
   const single = (corpus.catalog.entries as Stub[]).find(
@@ -163,9 +149,9 @@ test("An archetype row names its class", async ({ page }) => {
 test("Every open fold lists its printings under links that never read the same", async ({ page }) => {
   await installLibrary(page);
   const lists: [string, boolean][] = [
-    ["#/browse/kind/racial_trait?l=A", true],
+    ["#/browse/kind/racial_trait?l=A", false],
     ["#/browse/kind/affliction?l=P", false],
-    ["#/browse/kind/affliction?l=D", true],
+    ["#/browse/kind/affliction?l=D", false],
     ["#/browse/kind/archetype?l=A", false],
     ["#/browse/kind/creature?l=A", true],
   ];
@@ -195,28 +181,14 @@ test("Creatures with one title still fold, since they have no parent", async ({ 
   await expect(fold.locator("summary .row-source")).toHaveText(/^Humanoid · Medium · CR /);
 });
 
-// ---- A fold lists the latest printing first, as search does (#637) ----
-
-test("An item fold lists the newest printing first and names itself by it", async ({ page }) => {
-  const thirdParty = new Set<string>(
-    corpus.catalog.sources.filter((source: any) => source.third_party).map((source: any) => source.id as string),
-  );
-  // Several printings of one product line with distinct dates, where neither the id order nor
-  // the book-title order would put the newest first, so only the new order passes.
-  const group = latestPrintingGroups(corpus, thirdParty, { kind: "item", sameText: false }).find(
-    (candidate) => candidate.newest.id !== candidate.byBook.id,
-  );
-  expect(group, "the library must keep an item in several books of one product line, with distinct dates").toBeTruthy();
-  const { stubs, newest } = group!;
-  const bookOf = (stub: Stub) => corpus.catalog.sources.find((source) => source.id === stub.source)!.title as string;
+test("An item list opens its newest book even when a different title sorts first", async ({ page }) => {
+  const versions = stubsOf("item", "Tent");
+  expect(versions.length).toBeGreaterThan(1);
+  const newest = versions.find((stub) => stub.source === "ultimate-equipment")!;
   await installLibrary(page);
-  await page.goto(`#/browse/kind/item?l=${encodeURIComponent(listLetters(corpus.catalog.entries.filter((stub: Stub) => stub.kind === "item")).get(newest.id)!)}`);
-  const fold = page.locator(".entry-list .source-variants").filter({ has: page.locator(`a[href="#/entry/${newest.id}"]`) });
-  await expect(fold).toHaveCount(1);
-  await expect(fold.locator("summary")).toContainText(new RegExp(`^${escape(newest.title)} `));
-  await fold.locator("summary").press("Enter");
-  // Each link names its book, newest printing first; a repeated name only gains a number.
-  const links = await fold.locator("ul a").evaluateAll((anchors) => anchors.map((a) => a.getAttribute("href")));
-  expect(links).toEqual(stubs.map((stub: Stub) => `#/entry/${stub.id}`));
-  await expect(fold.locator("ul a").first()).toHaveText(new RegExp(`^${escape(bookOf(newest))}( \\(\\d+\\))?$`));
+  await page.goto("#/browse/kind/item?l=T");
+  const row = rowsTitled(page, "Tent");
+  await expect(row).toHaveCount(1);
+  await expect(row.locator("a")).toHaveAttribute("href", "#/entry/" + newest.id);
+  await expect(row.locator(".row-source")).toHaveText("Ultimate Equipment");
 });

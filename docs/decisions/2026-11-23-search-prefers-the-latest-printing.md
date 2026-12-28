@@ -1,8 +1,8 @@
 ---
 title: "Search prefers the latest printing of a rule kept in several books"
 date: 2026-11-23
-status: current
-superseded_by: []
+status: partly-superseded
+superseded_by: ["2026-12-28-book-versions"]
 issues: [619]
 prs: []
 area: search

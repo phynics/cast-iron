@@ -1364,6 +1364,23 @@ fn noted(note: Option<&str>, line: Option<String>) -> Option<String> {
     }
 }
 
+/// The row note distinguishes exact prices inside a band. A newer version
+/// at a different price must not displace the older price from the list.
+fn keep_preferred_printings<'a>(
+    order: &mut Vec<usize>,
+    version: impl Fn(usize) -> Option<crate::printings::Version>,
+    note: impl Fn(usize) -> Option<&'a str>,
+) {
+    let mut preferred = HashMap::new();
+    for &i in order.iter() {
+        if let Some(v) = version(i) {
+            let rank = preferred.entry((v.family, note(i))).or_insert(v.rank);
+            *rank = (*rank).min(v.rank);
+        }
+    }
+    order.retain(|&i| version(i).is_none_or(|v| preferred[&(v.family, note(i))] == v.rank));
+}
+
 /// An A to Z list. A long kind groups its rows by first letter and renders only the selected
 /// group, so a 3,000-entry category no longer puts every link in the document. Short kinds
 /// render as one flat list.
@@ -1404,6 +1421,10 @@ pub(crate) fn AzList(
 ) -> impl IntoView {
     let groups = Shared::new(groups);
     let stubs = Shared::new(stubs);
+    let selected_book = match &base {
+        Route::BrowseKind { source, .. } => source.clone(),
+        _ => None,
+    };
     let companions = match &base {
         Route::BrowseKind { facets, .. } => animal_companion::is_list(kind, facets),
         _ => false,
@@ -1503,9 +1524,21 @@ pub(crate) fn AzList(
                     order: library.printing_order(stub),
                 }
             };
+            // Only compare rows remaining after book and list filters. A namesake
+            // outside a family must stay a separate, directly reachable row.
+            let version =
+                |i: usize| library.printing_version(stubs[i].id.as_str(), selected_book.as_slice());
+            keep_preferred_printings(&mut order, version, note_of);
             let presentation_groups: Vec<_> = order
                 .chunk_by(|&a, &b| note_of(a) == note_of(b))
-                .flat_map(|run| group_variants(run.iter().map(variant).collect()))
+                .flat_map(|run| {
+                    group_variants(
+                        run.iter()
+                            .filter(|&&i| version(i).is_none())
+                            .map(variant)
+                            .collect(),
+                    )
+                })
                 .collect();
             let variant_group_by_id = presentation_groups
                 .iter()
@@ -1930,6 +1963,22 @@ mod tests {
                 of("No CR", &[1])
             ]
         );
+    }
+
+    #[test]
+    fn versions_fold_only_at_the_same_price() {
+        let mut order = vec![0, 1, 2];
+        let version = |i| {
+            Some(crate::printings::Version {
+                family: 0,
+                text: i,
+                rank: (std::cmp::Reverse(Some(i as u32)), i),
+            })
+        };
+        keep_preferred_printings(&mut order, version, |i| Some(["2 gp", "2 gp", "8 gp"][i]));
+        assert_eq!(order, [1, 2]);
+        keep_preferred_printings(&mut order, version, |_| None);
+        assert_eq!(order, [2]);
     }
 
     #[test]

@@ -18,6 +18,16 @@ use crate::views::source_variants::{
 };
 use cast_iron_schema::{EntryId, EntryKind, EntryStub, OptionGroupIndex};
 
+/// The compiler has compared the full bodies. Only these ordinals travel to the client.
+/// A lower rank means a newer publication within the same family.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Version {
+    pub family: usize,
+    pub text: usize,
+    /// Active, filtered publication date (newest first), then catalog id order.
+    pub rank: (std::cmp::Reverse<Option<u32>>, usize),
+}
+
 /// One link of the line.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Printing {
@@ -31,7 +41,7 @@ pub struct Printing {
 /// What the catalog says about a printing besides its stub.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Described {
-    /// The display title of the primary book.
+    /// The display title of the book the row names.
     pub book: String,
     pub order: PrintingOrder,
     pub active: bool,

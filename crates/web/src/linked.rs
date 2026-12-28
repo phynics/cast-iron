@@ -177,6 +177,7 @@ pub fn by_kind(
     links: Vec<(HitSummary, Option<String>)>,
     revisions: Option<&RevisionView>,
     is_eligible: impl Fn(&str) -> bool,
+    version: impl Fn(&str) -> Option<crate::printings::Version>,
 ) -> Vec<KindNames> {
     // The position of a link stands in `ord`, so its anchor is found again after the rewrite.
     let mut anchors = Vec::with_capacity(links.len());
@@ -191,7 +192,7 @@ pub fn by_kind(
     }
     let mut kinds = EntryKind::ALL.map(|kind| (kind, BTreeMap::<String, Name>::new()));
     for hit in hits {
-        let (kind, title) = fold_key(&hit.kind, &hit.title);
+        let (kind, title) = fold_key(&hit.kind, &hit.title, version(&hit.id));
         let Some((_, names)) = kinds.iter_mut().find(|(known, _)| known.slug() == kind) else {
             continue;
         };
@@ -265,9 +266,12 @@ pub async fn lines(library: &Library, links: &[Link]) -> Vec<KindNames> {
     } else {
         None
     };
-    by_kind(rows, state.as_ref().map(|state| state.view()), |id| {
-        EntryId::parse(id).is_ok_and(|id| library.is_entry_active(&id))
-    })
+    by_kind(
+        rows,
+        state.as_ref().map(|state| state.view()),
+        |id| EntryId::parse(id).is_ok_and(|id| library.is_entry_active(&id)),
+        |id| library.printing_version(id, &[]),
+    )
 }
 
 /// The entries that `linked` limits a search to, whether or not their books are active.
@@ -422,7 +426,7 @@ mod tests {
             hit("ref/feat/a", "Aim", EntryKind::Feat),
             Some("aiming".into()),
         ));
-        let lines = by_kind(links, None, |_| true);
+        let lines = by_kind(links, None, |_| true, |_| None);
         let shape: Vec<_> = lines
             .iter()
             .map(|line| (line.kind, line.count, line.names.len()))
@@ -469,8 +473,11 @@ mod tests {
         });
         for active in [true, false] {
             let view = RevisionView::build(&relations, |_| active, |_| None);
-            let rows = grouped_hits(revisions::effective_hits(hits.clone(), &view, |_| true));
-            let lines = by_kind(plain(hits.clone()), Some(&view), |_| true);
+            let rows = grouped_hits(
+                revisions::effective_hits(hits.clone(), &view, |_| true),
+                |_| None,
+            );
+            let lines = by_kind(plain(hits.clone()), Some(&view), |_| true, |_| None);
             assert_eq!(
                 lines.iter().map(|line| line.count).sum::<usize>(),
                 rows.len()

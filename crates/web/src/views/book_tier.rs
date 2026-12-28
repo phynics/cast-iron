@@ -88,6 +88,10 @@ impl PrintingOrders {
         }
     }
 
+    pub(crate) fn date_rank(&self, book: &str) -> u32 {
+        self.book_date.get(book).copied().unwrap_or(0)
+    }
+
     /// The order of an entry. Its rank is that of its primary book (`stub.source`), as search
     /// ranks the document. Its recency is that of the newest-dated book among its member books,
     /// so a rule kept in several books ranks by its latest printing. A book that revises the
@@ -101,8 +105,7 @@ impl PrintingOrders {
         let newest = stub
             .member_books()
             .iter()
-            .filter_map(|book| self.book_date.get(book.as_str()))
-            .copied()
+            .map(|book| self.date_rank(book))
             .max()
             .unwrap_or(0);
         PrintingOrder { rank, newest }

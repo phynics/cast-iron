@@ -114,7 +114,9 @@ pub(crate) fn find<S: Shelf>(
     // The hint needs only the number of distinct rows. Rank and materialize the
     // inactive printings only when the reader asks to see them.
     let mut total = hits.len();
-    let mut rows = grouped_hits(hits);
+    let mut rows = grouped_hits(hits, |id| {
+        ready.shelf.printing_version(id, &query.filters.sources)
+    });
     let active_rows = rows.len();
     let inactive_count = if !ready.shelf.has_inactive_books() {
         0
@@ -122,7 +124,7 @@ pub(crate) fn find<S: Shelf>(
         let mut extra = ready.inactive_summaries(query);
         extra.retain(|hit| shown(&hit.id));
         let n = extra.len();
-        let hidden = grouped_hits(extra);
+        let hidden = grouped_hits(extra, |_| None);
         let count = hidden.len();
         if include {
             total += n;
@@ -134,7 +136,7 @@ pub(crate) fn find<S: Shelf>(
             .index
             .matching_documents(query, &ready.masks.inactive)
             .filter(|doc| shown(doc.id))
-            .map(|doc| fold_key(doc.kind, doc.title));
+            .map(|doc| fold_key(doc.kind, doc.title, None));
         cast_iron_sort::set_of(hidden).len()
     };
     let correction = ready
@@ -234,11 +236,13 @@ fn kind_rows<S: Shelf>(
         if let Some(revisions) = revisions {
             hits = revisions::effective_hits(hits, revisions.view(), |id| ready.is_eligible(id));
         }
-        let mut all = grouped_hits(hits);
+        let mut all = grouped_hits(hits, |id| {
+            ready.shelf.printing_version(id, &query.filters.sources)
+        });
         if include && ready.shelf.has_inactive_books() {
             let mut extra = ready.inactive_summaries(&wide);
             extra.retain(|hit| shown(&hit.id));
-            all.extend(grouped_hits(extra));
+            all.extend(grouped_hits(extra, |_| None));
         }
         count_kinds(all.iter())
     };
@@ -315,13 +319,18 @@ impl From<HitSummary> for SearchHit {
     }
 }
 
-/// What folds results into one row: the kind and the title. The reference panels of an entry count
-/// with the same key, so that their number is the number of rows here.
-pub(crate) fn fold_key(kind: &str, title: &str) -> (String, String) {
-    (
-        kind.to_string(),
-        crate::views::source_variants::normalized_title(title),
-    )
+/// The reference panels count the same rows. Two namesakes can have distinct
+/// families, while older libraries only supply a kind and title.
+pub(crate) fn fold_key(
+    kind: &str,
+    title: &str,
+    version: Option<crate::printings::Version>,
+) -> (String, String) {
+    let key = match version {
+        Some(v) => format!("\0{}", v.family),
+        None => crate::views::source_variants::normalized_title(title),
+    };
+    (kind.to_string(), key)
 }
 
 /// How close two scores must be to count as a near tie: within this share of the best of the run.
@@ -378,15 +387,24 @@ fn names_first(hits: &mut [HitSummary], typed: &str) {
     }
 }
 
-/// Keep the best ranked record as the group position, retaining every publication choice.
-pub(crate) fn grouped_hits(hits: Vec<HitSummary>) -> Vec<SearchHit> {
-    let mut positions = BTreeMap::<(String, String), usize>::new();
+/// Keep the first match's rank, but use the newest matching active record for a confirmed
+/// family. An older printing that alone matches the query still opens its own text.
+pub(crate) fn grouped_hits(
+    hits: Vec<HitSummary>,
+    version: impl Fn(&str) -> Option<crate::printings::Version>,
+) -> Vec<SearchHit> {
+    let mut positions = BTreeMap::new();
     let mut groups: Vec<SearchHit> = Vec::new();
     for summary in hits {
-        let key = fold_key(&summary.kind, &summary.title);
+        let printing = version(&summary.id);
+        let key = fold_key(&summary.kind, &summary.title, printing);
         let position = *positions.entry(key).or_insert(groups.len());
         if position == groups.len() {
             groups.push(summary.into());
+        } else if let Some(v) = printing {
+            if version(&groups[position].hit.id).is_some_and(|old| v.rank < old.rank) {
+                groups[position] = summary.into();
+            }
         } else {
             groups[position].variants.push(summary.into_hit());
         }

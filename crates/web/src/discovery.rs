@@ -172,6 +172,13 @@ impl DiscoveryCache {
 /// What a search run asks of the library besides the index: whether a book is off, and the place
 /// that keeps a narrowed mask for the next key. A test gives its own.
 pub(crate) trait Shelf {
+    fn printing_version(
+        &self,
+        _id: &str,
+        _sources: &[String],
+    ) -> Option<crate::printings::Version> {
+        None
+    }
     fn has_inactive_books(&self) -> bool;
     fn counted_mask(
         &self,
@@ -182,6 +189,9 @@ pub(crate) trait Shelf {
 }
 
 impl Shelf for Library {
+    fn printing_version(&self, id: &str, sources: &[String]) -> Option<crate::printings::Version> {
+        Library::printing_version(self, id, sources)
+    }
     fn has_inactive_books(&self) -> bool {
         Library::has_inactive_books(self)
     }
@@ -758,9 +768,10 @@ mod tests {
                 for limit in [ids(&[REVISION]), ids(&[BASE]), ids(&[BASE, REVISION])] {
                     let masks = whole.within(&index, &limit);
                     let hits = index.search_summaries_masked(&query, &masks.entries);
-                    let rows = grouped_hits(effective_hits(hits, state.view(), |id| {
-                        eligible.contains(id)
-                    }));
+                    let rows = grouped_hits(
+                        effective_hits(hits, state.view(), |id| eligible.contains(id)),
+                        |_| None,
+                    );
                     let mask = index.narrow_mask(&masks.entries, |doc| {
                         counts_row(&state, &eligible, Some(&limit), doc.id)
                     });

@@ -556,8 +556,8 @@ const pageKinds: PageKind[] = [
   { kind: "short kind list", address: "#/browse/kind/class", row: (page) => page.locator("main .entry-list a").nth(40) },
   {
     kind: "kind list with an open fold",
-    address: "#/browse/kind/racial_trait?l=A",
-    open: ["main .source-variants >> nth=1 >> summary"],
+    address: "#/browse/kind/creature?l=S",
+    open: ["main .source-variants >> nth=-1 >> summary"],
     row: (page) => page.locator("main .source-variants[open] a").last(),
   },
   {

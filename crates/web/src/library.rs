@@ -132,6 +132,7 @@ struct Inner {
     active: ActiveLibrary,
     manifest: ContentManifest,
     catalog: Catalog,
+    versions: std::collections::HashMap<String, [usize; 3]>,
     cache: Cache,
     shards: RefCell<Lru<String, Rc<Vec<RuleEntry>>>>,
     /// What results pages keep of the rule files that they read (#1133).
@@ -320,6 +321,21 @@ impl Library {
                 })?;
             catalog
         };
+        // Optional on older installed libraries, which retain the original title folds.
+        let mut versions = std::collections::HashMap::new();
+        if manifest_has_file(&manifest, "printings.json") {
+            let rows: Vec<[usize; 3]> = read_json(&cache, &manifest, "printings.json").await?;
+            for row @ [index, _, _] in rows {
+                let stub = catalog
+                    .entries
+                    .get(index)
+                    .ok_or_else(|| LibraryError::Corrupt {
+                        path: "printings.json".into(),
+                        message: "Missing catalog entry".into(),
+                    })?;
+                versions.insert(stub.id.to_string(), row);
+            }
+        }
         diagnostics::mark_catalog(diagnostics::now() - catalog_started);
         let boot_meta = if SINGLE_FILE && storage_off() {
             store::BootMeta::new_profile()
@@ -371,6 +387,7 @@ impl Library {
             active: active.clone(),
             manifest,
             catalog,
+            versions,
             cache,
             shards: RefCell::new(Lru::new(SHARD_CACHE)),
             rule_texts: RefCell::new(RuleTexts::new(rule_texts::LIMIT_BYTES)),
@@ -838,7 +855,30 @@ impl Library {
         self.printing_orders().of(stub)
     }
 
-    /// The catalog stub for an id. Needs no file read.
+    /// Rank only by the books that can supply this match. An inactive or
+    /// filtered-out credit must neither promote nor hide a multi-book entry.
+    pub(crate) fn printing_version(
+        &self,
+        id: &str,
+        sources: &[String],
+    ) -> Option<crate::printings::Version> {
+        let &[index, family, text] = self.0.versions.get(id)?;
+        let stub = &self.0.catalog.entries[index];
+        let date = membership::members(stub)
+            .iter()
+            .filter(|book| {
+                self.book_active(book)
+                    && (sources.is_empty() || sources.iter().any(|s| s.eq_ignore_ascii_case(book)))
+            })
+            .map(|book| self.printing_orders().date_rank(book))
+            .max();
+        Some(crate::printings::Version {
+            family,
+            text,
+            rank: (std::cmp::Reverse(date), index),
+        })
+    }
+
     pub fn stub(&self, id: &EntryId) -> Option<&EntryStub> {
         catalog_stub(self.catalog(), id)
     }

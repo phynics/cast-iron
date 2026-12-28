@@ -1,8 +1,8 @@
 ---
 title: "List folds order their printings like search"
 date: 2026-11-23
-status: current
-superseded_by: []
+status: partly-superseded
+superseded_by: ["2026-12-28-book-versions"]
 issues: [637]
 prs: []
 area: ui

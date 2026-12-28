@@ -194,4 +194,6 @@ largest_file_bytes = 30860000
 # Heading stars, backups and fallback links for missing headings (#1326) add
 # 29,288 bytes over 5,555,136, including active revisions and chosen racial traits.
 # Measured 5,584,424 bytes. Keep about 4 KB of room.
-wasm_bytes = 5588500
+# Choosing active book versions in Search, lists and the entry menu (#1329)
+# brings the reader to 5,602,846 bytes. Keep about 4 KB of room.
+wasm_bytes = 5606900
