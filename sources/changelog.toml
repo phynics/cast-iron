@@ -21,6 +21,7 @@
 version = "1.8.0"
 corpus = "v1.0.0"
 app = [
+  "In Mentioned in and Refers to, shared titles now show only the entries counted.",
   "Open Rituals from Spells and Monster rules from Creatures.",
 ]
 library = []

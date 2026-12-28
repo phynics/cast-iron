@@ -149,11 +149,17 @@ pub fn refers_to(entry: &RuleEntry, relations: Option<&Relations>) -> Vec<Link> 
 /// One name of a line.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Name {
-    pub id: String,
     pub title: String,
+    pub entries: Vec<Destination>,
+}
+
+/// An entry under a name, after applying active feat revisions.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Destination {
+    pub id: EntryId,
     pub anchor: Option<String>,
-    /// How many entries of the kind have this title. The results page folds them into one row.
-    pub entries: usize,
+    /// Only an effective revision overrides the book the catalog would name.
+    pub revised_by: String,
 }
 
 /// The references of one kind.
@@ -183,17 +189,27 @@ pub fn by_kind(
     if let Some(view) = revisions {
         hits = revisions::effective_hits(hits, view, is_eligible);
     }
-    let mut kinds =
-        EntryKind::ALL.map(|kind| (kind, BTreeMap::<String, (HitSummary, usize)>::new()));
+    let mut kinds = EntryKind::ALL.map(|kind| (kind, BTreeMap::<String, Name>::new()));
     for hit in hits {
         let (kind, title) = fold_key(&hit.kind, &hit.title);
-        if let Some((_, names)) = kinds.iter_mut().find(|(known, _)| known.slug() == kind) {
-            match names.get_mut(&title) {
-                Some((_, entries)) => *entries += 1,
-                None => {
-                    names.insert(title, (hit, 1));
-                }
-            }
+        let Some((_, names)) = kinds.iter_mut().find(|(known, _)| known.slug() == kind) else {
+            continue;
+        };
+        let Ok(id) = EntryId::parse(hit.id) else {
+            continue;
+        };
+        // Once a kind needs a search link, only its distinct title count matters.
+        let listed = names.len() <= LISTED;
+        let name = names.entry(title).or_insert_with(|| Name {
+            title: hit.title,
+            entries: Vec::new(),
+        });
+        if listed {
+            name.entries.push(Destination {
+                id,
+                anchor: anchors[hit.ord as usize].take(),
+                revised_by: hit.source,
+            });
         }
     }
     let mut out: Vec<KindNames> = kinds
@@ -205,15 +221,7 @@ pub fn by_kind(
             names: if names.len() > LISTED {
                 Vec::new()
             } else {
-                names
-                    .into_values()
-                    .map(|(hit, entries)| Name {
-                        anchor: anchors[hit.ord as usize].take(),
-                        id: hit.id,
-                        title: hit.title,
-                        entries,
-                    })
-                    .collect()
+                names.into_values().collect()
             },
         })
         .collect();
@@ -429,7 +437,10 @@ mod tests {
             ]
         );
         assert_eq!(lines[0].names[0].title, "Aim");
-        assert_eq!(lines[0].names[0].anchor.as_deref(), Some("aiming"));
+        assert_eq!(
+            lines[0].names[0].entries[0].anchor.as_deref(),
+            Some("aiming")
+        );
         assert_eq!(lines[0].names[1].title, "zeal");
     }
 
@@ -470,9 +481,14 @@ mod tests {
                 .find(|line| line.kind == EntryKind::Feat)
                 .unwrap()
                 .names[0];
+            assert_eq!(alertness.title, "Alertness");
             assert_eq!(
-                (alertness.title.as_str(), alertness.entries),
-                ("Alertness", 2)
+                alertness
+                    .entries
+                    .iter()
+                    .map(|entry| entry.id.as_str())
+                    .collect::<Vec<_>>(),
+                ["ref/feat/a", "ref/feat/a-2"]
             );
         }
     }

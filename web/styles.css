@@ -4191,6 +4191,29 @@ mark {
   font-weight: 700;
 }
 
+/* A shared name opens in the line, with one full-width link per entry. */
+.ref-choices > summary {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  cursor: pointer;
+  list-style: none;
+  color: var(--accent);
+}
+
+.ref-choices > summary::-webkit-details-marker {
+  display: none;
+}
+
+.ref-choices > a {
+  display: flex;
+  align-items: center;
+  min-height: var(--touch);
+  margin-inline-start: 1.25rem;
+  padding-block: var(--space-2);
+  line-height: 1.4;
+}
+
 /* A kind with too many names for a line. */
 .ref-more {
   text-decoration: none;
