@@ -92,13 +92,24 @@ installedTest("A chapter of list entries keeps its row with the count, and Conti
   await page.setViewportSize({ width: 390, height: 844 });
   await installLibrary(page);
   await page.goto("#/browse/book/core-rulebook/equipment");
-  const items = page.locator(".chapter-text, .chapter-read").getByRole("link", { name: /^Items \d+$/ });
-  await expect(items).toHaveAttribute("href", "#/browse/kind/item?source=core-rulebook");
-  // The items themselves are not in the text.
+  const items = page.locator(".book-kinds details[data-keep=item]");
+  const summary = items.locator("summary");
+  await summary.click();
+  const links = items.getByRole("link");
+  await expect(links.first()).toBeVisible();
+  const destinations = await links.evaluateAll(rows => rows.map(row => row.getAttribute("href")!));
+  await expect(summary).toHaveText(`Items ${count(destinations.length)}`);
+  for (const href of destinations) expect(href).toMatch(/^#\/entry\/.+\?book=core-rulebook$/);
+  await summary.click();
+  // Items can have carried ids with no "/item/" segment. Compare the actual entries.
   await allRead(page);
-  await expect(page.locator('.chapter-head a[href*="/item/"]')).toHaveCount(0);
+  const headings = await page.locator(".chapter-head a").evaluateAll(rows =>
+    rows.map(row => row.getAttribute("href")!.split("?")[0]));
+  const itemPaths = new Set(destinations.map(href => href.split("?")[0]));
+  expect(headings.filter(path => itemPaths.has(path))).toEqual([]);
 
   await page.goto(COMBAT);
+  await expect(page.getByTestId("chapter-title")).toHaveText("Combat");
   await allRead(page);
   const section = heads(page).nth(12);
   const name = (await section.innerText()).trim();

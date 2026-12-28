@@ -6233,6 +6233,8 @@ a.chain-row .chain-name {
     justify-content: space-between;
     gap: var(--space-3);
     padding: 0;
+    /* The 1rem chevron extends 0.21rem past its box halfway through its turn. */
+    padding-inline-end: var(--space-1);
     border: 0;
     border-bottom: 1px solid var(--line);
     border-radius: 0;
