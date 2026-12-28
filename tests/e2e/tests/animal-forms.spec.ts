@@ -1,5 +1,5 @@
 import { installedTest, expect, type Page } from "./fixtures";
-import { corpusEntry, installLibrary, waitControlled } from "./helpers";
+import { afterRouteFrame, corpusEntry, installLibrary, waitControlled } from "./helpers";
 
 const wolf = corpusEntry("creature", "Wolf");
 const tiger = corpusEntry("creature", "Tiger");
@@ -14,7 +14,7 @@ async function choose(page: Page, spell: string) {
   await expect(result(page, wolf.title)).toBeVisible();
 }
 
-async function filter(page: Page, field: string, label: string) {
+async function filter(page: Page, field: string, label: string, selected = true) {
   const button = page.locator(".list-controls").getByRole("button", { name: new RegExp(`^${field}[: ]`) });
   await button.press("Enter");
   const option = page.getByRole("checkbox", { name: new RegExp(`^${field} ${label},`, "i") });
@@ -22,6 +22,10 @@ async function filter(page: Page, field: string, label: string) {
   await expect(option).toBeFocused();
   if (await page.getByRole("dialog").isVisible()) {
     await page.getByRole("button", { name: /^Show [\d,]+ forms?$/ }).press("Enter");
+    // The sheet returns focus before its history entry is popped and the filtered list replaces the old one.
+    const facet = `${field.toLowerCase()}:${label.toLowerCase()}`;
+    await expect(page).toHaveURL(url => new URLSearchParams(url.hash.split("?")[1]).getAll("facet").includes(facet) === selected);
+    await afterRouteFrame(page);
   } else {
     await page.keyboard.press("Escape");
   }
@@ -49,7 +53,7 @@ installedTest("Wolf grants scent under both spells and trip with bite only under
   await expect(page.getByText("trip with bite", { exact: true })).toBeVisible();
   await page.goBack();
   await expect(name).toHaveValue("wolf");
-  await filter(page, "Ability", "scent");
+  await filter(page, "Ability", "scent", false);
   await filter(page, "Ability", "trip");
   await expect(result(page, wolf.title)).toHaveCount(0);
   await page.getByRole("link", { name: "See matches under Beast Shape II" }).click();
