@@ -19,15 +19,17 @@
 
 [[release]]
 version = "1.6.1"
+date = "2026-12-28"
 corpus = "v1.0.0"
 app = [
-  "On a phone, switch between spells known and spells per day without losing your row.",
-  "Opening a search result on a phone keeps the entry title in view as the text loads.",
-  "On phones, cancelling spell filters keeps your previous row layout.",
-  "On a phone, see your filters for animal forms, monster rules and occult rituals and switch class option groups without scrolling sideways.",
-  "On a phone, Back closes Sections, your cart or the iPhone install guide and keeps your place.",
-  "Spellcasting counts spells known at each level and lets you mark extra spells.",
-  "On phones, the page index stays where you scroll and opens the section you tap.",
+  "On phones, search results open at the title and Back returns to the same result.",
+  "Switch between Known and Per day on your phone without losing your row.",
+  "Spellcasting shows how many spells you can know at each level and lets you mark extras.",
+  "On phones, the page index keeps your place and opens the section you tap.",
+  "Back closes Sections, your cart or the iPhone install guide without losing your place.",
+  "Cancelling spell filters on your phone keeps your previous row layout.",
+  "On phones, see filters for animal forms, monster rules and occult rituals without scrolling sideways.",
+  "Switch between class option groups on your phone without scrolling sideways.",
 ]
 library = []
 
