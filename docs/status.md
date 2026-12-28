@@ -8,18 +8,18 @@ Only the pull request that records a release edits this page ([releasing.md](rel
 
 | | |
 |---|---|
-| Version | [`v1.6.1`](https://github.com/phynics/cast-iron/releases/tag/v1.6.1), published 2026-12-28 |
-| Commit | `0cf1d567926c214a6a185e11e85dcc601e974b36`, the tip of `release` |
+| Version | [`v1.7.0`](https://github.com/phynics/cast-iron/releases/tag/v1.7.0), published 2026-12-28 |
+| Commit | `57f3e3dc25becba80eadcad8eb2cb62ca97f253b`, the tip of `release` |
 | Corpus | `phynics/cast-iron-data` tag `v1.0.0`, corpus format 4 |
 | Content version | `v9db08269c0e7b37f` |
 | Library | 32,247 entries, 445 publications, 445 books |
 | Formats | `SCHEMA_VERSION` 11, `INDEX_FORMAT_VERSION` 3 |
-| Checks | [Release entry](status/2026-12-28-release-1-6-1.md) covers CI, Pages, upgrade and live checks |
+| Checks | [Release entry](status/2026-12-28-release-1-7-0.md) covers CI, Pages, upgrade and live checks |
 
 In Settings, open About Cast Iron, choose **Check now**, then **Reload app**.
-The 1.6.0 library stays installed. In iPhone Safari, the
-[app bars can disappear](https://github.com/phynics/cast-iron/issues/1292)
-after opening a search result. Back restores them.
+The 1.6.1 library stays installed. In iPhone Safari with XXXL text, opening a
+result far down the search list can
+[land near the footer](https://github.com/phynics/cast-iron/issues/1320).
 
 ## `main`
 

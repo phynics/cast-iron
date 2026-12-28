@@ -68,6 +68,98 @@ async function results(page: Page) {
 const limit = (page: Page) => page.locator(".search-limit");
 const current = (page: Page) => searchStrip(page).locator('[aria-current="true"] > span:first-child');
 
+installedTest("Mentioned in opens only the counted printings offline and keeps the open choices on Back", async ({ page, context }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await installLibrary(page);
+  await waitControlled(page);
+  await context.setOffline(true);
+  for (const [id, title, others] of [
+    ["ref/eq-weapon/javelin", "Weapons", ["Gladiator Weapons", "Weapon Groups"]],
+    ["ref/eq-armor/hide", "Armor", ["Random Masterwork Armor and Weapons"]],
+  ] as const) {
+    const rules = backlinks.get(id)!.map(({ source }) => corpus.entries.get(source)!).filter(entry => entry.kind === "rule");
+    const matches = rules.filter(entry => entry.title === title);
+    expect(matches).toHaveLength(2);
+    expect(rules.map(entry => entry.title)).toEqual(expect.arrayContaining([...others]));
+
+    const address = `#/entry/${id}`;
+    await page.goto(address);
+    const panel = page.locator("#entry-backlinks");
+    await panel.locator("> summary").click();
+    const list = panel.getByRole("list", { name: "Rules", exact: true });
+    for (const other of others) await expect(list.getByRole("link", { name: other, exact: true })).toBeVisible();
+    const choices = list.locator("details").filter({ hasText: `${title} (2)` });
+    await choices.locator("summary").click();
+    await expect(choices.getByRole("link")).toHaveCount(matches.length);
+    for (const entry of matches) {
+      const href = `#/entry/${entry.id}`;
+      const book = corpus.catalog.sources.find(source => source.id === entry.source_ids[0])!.title;
+      const link = choices.locator(`a[href="${href}"]`);
+      await expect(link).toHaveText(book);
+      await link.evaluate(el => el.scrollIntoView({ block: "center" }));
+      const offset = () => page.evaluate(() => Math.round(scrollY));
+      const left = await offset();
+      await link.click();
+      await expect(page.getByTestId("entry-title")).toHaveText(title);
+      expect(new URL(page.url()).hash).toBe(href);
+      await page.goBack();
+      await expect.poll(() => new URL(page.url()).hash).toBe(address);
+      await expect(link).toBeInViewport();
+      await expect.poll(offset).toBe(left);
+    }
+
+    // A typed query among these references still matches other titles and body text.
+    await page.goto(`#/search?q=${title}&kind=rule&mentions=${id}`);
+    await expect.poll(() => results(page)).toBe(1 + others.length);
+  }
+
+  await writeMeta(page, "disabled_books", ["ultimate-equipment"]);
+  await page.reload();
+  await waitReady(page);
+  const javelin = "ref/eq-weapon/javelin";
+  const only = backlinks.get(javelin)!.map(({ source }) => corpus.entries.get(source)!)
+    .find(entry => entry.title === "Weapons" && entry.source_ids.includes("core-rulebook"))!;
+  await page.goto(`#/entry/${javelin}`);
+  const panel = page.locator("#entry-backlinks");
+  await panel.locator("> summary").click();
+  await expect(panel.getByRole("link", { name: "Weapons", exact: true })).toHaveAttribute("href", `#/entry/${only.id}`);
+  await expect(panel.locator("details")).toHaveCount(0);
+});
+
+installedTest("Refers to distinguishes entries from the same book and keeps a single heading link", async ({ page, context }) => {
+  const id = "ref/arc-fighter/polearm-master";
+  const targets = new Set(bodyLinks(corpus.entries.get(id)!.body).map(link => link.target));
+  const trip = [...targets].map(target => corpus.entries.get(target)!).filter(entry => entry.title === "Trip");
+  expect(trip).toHaveLength(2);
+  expect(trip[0].source_ids).toEqual(trip[1].source_ids);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await installLibrary(page);
+  await waitControlled(page);
+  await context.setOffline(true);
+  await page.goto(`#/entry/${id}`);
+  const panel = page.locator("#entry-references");
+  await panel.locator("> summary").click();
+  const choices = panel.locator("details").filter({ hasText: "Trip (2)" });
+  await choices.locator("summary").press("Enter");
+  const links = choices.getByRole("link");
+  await expect(links).toHaveCount(2);
+  expect(new Set(await links.allTextContents()).size).toBe(2);
+  for (const entry of trip) await expect(choices.locator(`a[href="#/entry/${entry.id}"]`)).toBeVisible();
+  await links.first().press("Enter");
+  await expect(page.getByTestId("entry-title")).toHaveText("Trip");
+  await page.goBack();
+  await expect(links.first()).toBeVisible();
+
+  const bow = "ref/eq-weapon/longbow";
+  const target = "ref/ability/weapon-groups";
+  const anchor = backlinks.get(target)!.find(row => row.source === bow)!.anchor;
+  expect(anchor).toBeTruthy();
+  await page.goto(`#/entry/${bow}`);
+  await panel.locator("> summary").click();
+  await expect(panel.getByRole("link", { name: "Weapon Groups", exact: true }))
+    .toHaveAttribute("href", `#/entry/${target}?a=${anchor}`);
+});
+
 installedTest("Mentioned in names a short kind in a line and opens a long kind as a search of those entries", async ({ page }) => {
   await installLibrary(page);
   await page.goto(`#/entry/${CRAFT}`);

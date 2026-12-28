@@ -8,10 +8,11 @@
 
 use crate::fmt;
 use crate::library::Library;
-use crate::linked::{self, KindNames, Link, Name, Way};
+use crate::linked::{self, Destination, Link, Name, Way};
 use crate::route::Route;
 use crate::views::icons;
 use crate::views::rich::plain_text;
+use crate::views::source_variants::number_repeated;
 use crate::views::util::local_resource;
 use cast_iron_schema::{Block, EntryId};
 use leptos::prelude::*;
@@ -71,6 +72,7 @@ pub fn LinkPanel(
         Way::Mentions => ("Mentioned in", "entry-backlinks"),
     };
     let target = id.clone();
+    let catalog = library.clone();
     let data = local_resource(async move {
         let links = match links {
             Some(links) => links,
@@ -106,7 +108,8 @@ pub fn LinkPanel(
                     let names = line
                         .names
                         .iter()
-                        .map(|name| name_link(&id, way, line, name));
+                        .enumerate()
+                        .map(|(at, name)| name_link(&catalog, way, name, at + 1 < line.names.len()));
                     run_in(
                         format!("{dom_id}-{}", line.kind.slug()),
                         line.kind.label(),
@@ -115,9 +118,9 @@ pub fn LinkPanel(
                 })
                 .collect_view();
             let sections = (!sections.is_empty()).then(|| {
-                let links = sections.iter().map(|(anchor, text)| {
+                let links = sections.iter().enumerate().map(|(at, (anchor, text))| {
                     let href = at_anchor(&id, Some(anchor.clone()));
-                    (href, text.clone(), 1)
+                    single(href, text.clone(), at + 1 < sections.len())
                 });
                 run_in(
                     format!("{dom_id}-sections"),
@@ -154,22 +157,54 @@ pub fn LinkPanel(
     }
 }
 
-/// The address, the text and the number of entries of one name. A title that several entries of the
-/// kind have opens the results page with the title as the text. That is a text search inside the
-/// limit: it finds those entries, and also others that hold the same words.
-fn name_link(id: &EntryId, way: Way, line: &KindNames, name: &Name) -> (String, String, usize) {
-    let href = match EntryId::parse(name.id.clone()) {
-        Ok(entry) if name.entries == 1 => {
-            // The heading of a reference is in the entry that it points to.
-            let anchor = match way {
-                Way::MentionedIn => name.anchor.clone(),
-                Way::Mentions => None,
-            };
-            at_anchor(&entry, anchor)
-        }
-        _ => Route::linked(id, way, line.kind, name.title.clone()).href(),
+/// A heading lives in the target, never in the entry that mentions it.
+fn destination(way: Way, entry: &Destination) -> String {
+    let anchor = match way {
+        Way::MentionedIn => entry.anchor.clone(),
+        Way::Mentions => None,
     };
-    (href, name.title.clone(), name.entries)
+    at_anchor(&entry.id, anchor)
+}
+
+fn single(href: String, title: String, comma: bool) -> AnyView {
+    view! { <li><a href=href>{title}</a>{comma.then_some(",")}</li> }.into_any()
+}
+
+/// Offer exactly the entries that contributed to the count. A text search for the title
+/// would also match other names and passages in the body.
+fn name_link(library: &Library, way: Way, name: &Name, comma: bool) -> AnyView {
+    if let [entry] = name.entries.as_slice() {
+        return single(destination(way, entry), name.title.clone(), comma);
+    }
+    let books = name.entries.iter().map(|entry| {
+        let book = if entry.revised_by.is_empty() {
+            library.entry_row_book(&entry.id)
+        } else {
+            Some(entry.revised_by.as_str())
+        };
+        book.and_then(|id| library.source(id))
+            .map_or_else(|| "Other".to_string(), |source| source.title.clone())
+    });
+    let choices = number_repeated(books.collect())
+        .into_iter()
+        .zip(&name.entries)
+        .map(|(book, entry)| {
+            let label = format!("{book}, {}", name.title);
+            view! { <a href=destination(way, entry) aria-label=label>{book}</a> }
+        })
+        .collect_view();
+    let title = format!("{} ({})", name.title, fmt::count(name.entries.len()));
+    view! {
+        <li>
+            <details class="ref-choices" data-keep=name.entries[0].id.to_string()>
+                <summary>
+                    {icons::chevron_right("disclosure-chevron")}
+                    <span>{title}{comma.then(|| view! { <span aria-hidden="true">","</span> })}</span>
+                </summary>
+                {choices}
+            </details>
+        </li>
+    }.into_any()
 }
 
 /// The accessible name of a long kind. It starts with the visible words, and says what the link opens
@@ -195,16 +230,7 @@ fn at_anchor(id: &EntryId, anchor: Option<String>) -> String {
 }
 
 /// A bold label and its names in one running line: `Feats Craft Poppet, Master Craftsman`.
-fn run_in(id: String, label: &'static str, names: Vec<(String, String, usize)>) -> AnyView {
-    let last = names.len() - 1;
-    let names = names
-        .into_iter()
-        .enumerate()
-        .map(|(at, (href, title, entries))| {
-            let several = (entries > 1).then(|| format!(" ({})", fmt::count(entries)));
-            view! { <li><a href=href>{title}</a>{several}{(at < last).then_some(",")}</li> }
-        })
-        .collect_view();
+fn run_in(id: String, label: &'static str, names: Vec<AnyView>) -> AnyView {
     view! {
         <div class="ref-line">
             <span class="ref-kind" id=id.clone()>{label}</span>
@@ -261,30 +287,19 @@ mod tests {
     }
 
     #[test]
-    fn a_name_opens_its_entry_and_a_shared_title_opens_the_results() {
-        let here = id("ref/feat/dodge");
-        let line = KindNames {
-            kind: cast_iron_schema::EntryKind::Rule,
-            count: 1,
-            names: Vec::new(),
-        };
-        let mut name = Name {
-            id: "ref/rule/overview".into(),
-            title: "Overview".into(),
+    fn only_outgoing_links_take_their_destination_to_a_heading() {
+        let entry = Destination {
+            id: id("ref/rule/overview"),
             anchor: Some("casting".into()),
-            entries: 1,
+            revised_by: String::new(),
         };
-        let href = |way, name: &Name| name_link(&here, way, &line, name).0;
         assert_eq!(
-            href(Way::MentionedIn, &name),
+            destination(Way::MentionedIn, &entry),
             "#/entry/ref/rule/overview?a=casting"
         );
-        // The heading belongs to this entry, not to the one that names it.
-        assert_eq!(href(Way::Mentions, &name), "#/entry/ref/rule/overview");
-        name.entries = 2;
         assert_eq!(
-            href(Way::Mentions, &name),
-            "#/search?q=Overview&kind=rule&mentions=ref/feat/dodge"
+            destination(Way::Mentions, &entry),
+            "#/entry/ref/rule/overview"
         );
     }
 

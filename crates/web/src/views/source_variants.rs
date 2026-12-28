@@ -145,7 +145,7 @@ pub fn group_variants(entries: Vec<SourceVariant>) -> Vec<SourceGroup> {
 /// tell two links apart; a last `(n)` keeps any two that read the same apart. `with_kind` keeps
 /// `, {Kind}` for a panel that is not a list of one kind.
 pub fn variant_labels(variants: &[SourceVariant], with_kind: bool) -> Vec<String> {
-    let mut labels: Vec<String> = variants
+    let labels = variants
         .iter()
         .map(|v| {
             if with_kind {
@@ -155,6 +155,11 @@ pub fn variant_labels(variants: &[SourceVariant], with_kind: bool) -> Vec<String
             }
         })
         .collect();
+    number_repeated(labels)
+}
+
+/// Distinguish entries with the same book label, including in the reference panels.
+pub(super) fn number_repeated(mut labels: Vec<String>) -> Vec<String> {
     let repeated: Vec<bool> = labels
         .iter()
         .map(|label| labels.iter().filter(|other| *other == label).count() > 1)
