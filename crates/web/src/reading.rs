@@ -113,6 +113,11 @@ impl BookReading {
         self.places.get(id).and_then(|&at| self.stops.get(at))
     }
 
+    /// Whether the reader has chapter pages in addition to the lists.
+    pub fn has_chapters(&self) -> bool {
+        !self.chapters.is_empty()
+    }
+
     /// True when this book's Contents lists `id`.
     pub fn contains(&self, id: &EntryId) -> bool {
         self.places.contains_key(id)

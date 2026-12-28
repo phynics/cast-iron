@@ -16,6 +16,7 @@ use crate::graph::BookLookup;
 use crate::library::Library;
 use crate::list_filter::{Names, needle};
 use crate::lru::Lru;
+use crate::reading::ReadingNeighbor;
 use crate::route::{
     ListSort, Route, late_part, push, replace, returns_to_place, scroll_to_anchor, use_route,
 };
@@ -28,7 +29,7 @@ use crate::views::live_list::sort_select;
 use crate::views::name_filter::name_field;
 use crate::views::tool::{Sheets, on};
 use crate::views::util::{Shared, drawn_in_frames, kind_name, reveal_current};
-use cast_iron_schema::{EntryId, EntryKind, EntryStub};
+use cast_iron_schema::{BookTree, EntryId, EntryKind, EntryStub};
 use leptos::prelude::*;
 use std::cell::{OnceCell, RefCell};
 use std::collections::HashMap;
@@ -433,16 +434,71 @@ fn kind_part(book: &Book, kind: EntryKind, state: State) -> AnyView {
     .into_any()
 }
 
+fn short_groups(tree: &BookTree, stubs: &[&EntryStub]) -> Vec<(EntryKind, Vec<usize>)> {
+    let place = places(tree);
+    let positions: Vec<_> = stubs
+        .iter()
+        .map(|s| place.get(&s.id).copied().unwrap_or(usize::MAX))
+        .collect();
+    let mut rows: Vec<usize> = (0..stubs.len()).collect();
+    sort_by_page(&mut rows, &positions, None);
+    under_kinds(&rows, |row| stubs[row].kind)
+}
+
+/// Entry addresses carry the book, but no sort or filter. Follow the default
+/// list: the whole short book under its headings, or the current kind A to Z.
+pub(super) fn list_neighbors(
+    library: &Library,
+    tree: &BookTree,
+    id: &EntryId,
+    short: bool,
+) -> (Option<ReadingNeighbor>, Option<ReadingNeighbor>) {
+    let Some(here) = library.stub(id) else {
+        return (None, None);
+    };
+    let stubs: Vec<_> = library
+        .catalog()
+        .entries
+        .iter()
+        .filter(|s| (short || s.kind == here.kind) && library.stub_is_in_source(s, &tree.source))
+        .collect();
+    let mut order = Vec::with_capacity(stubs.len());
+    if short {
+        for (_, mut group) in short_groups(tree, &stubs) {
+            order.append(&mut group);
+        }
+    } else {
+        let rows: Vec<_> = stubs
+            .iter()
+            .map(|s| (s.title.as_str(), s.id.as_str()))
+            .collect();
+        for row in super::list_order::list_order(&rows) {
+            order.push(row.index);
+        }
+    }
+    let Some(at) = order.iter().position(|&i| &stubs[i].id == id) else {
+        return (None, None);
+    };
+    let step = |&i: &usize| ReadingNeighbor {
+        entry: stubs[i].id.clone(),
+        title: stubs[i].title.clone(),
+        chapter: String::new(),
+        crossing: false,
+    };
+    (order[..at].last().map(step), order.get(at + 1).map(step))
+}
+
 /// A short book: every entry in one list in page order, under its kind when there are several.
 fn one_list(book: Book) -> AnyView {
-    let stubs: Vec<EntryStub> = book.stubs().cloned().collect();
+    let Some(tree) = book.lookup.book_at(book.index) else {
+        return ().into_any();
+    };
+    let stubs: Vec<_> = book.stubs().collect();
     if stubs.is_empty() {
         return view! { <p class="muted">"This book has no entries to show."</p> }.into_any();
     }
-    let place = book.places(&stubs);
-    let mut rows: Vec<usize> = (0..stubs.len()).collect();
-    sort_by_page(&mut rows, &place, None);
-    let groups = under_kinds(&rows, |row| stubs[row].kind);
+    let groups = short_groups(tree, &stubs);
+    let stubs: Vec<EntryStub> = stubs.into_iter().cloned().collect();
     let headed = groups.len() > 1;
     let stubs = Shared::new(stubs);
     let facts = read_facts(&book, &stubs);

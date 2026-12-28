@@ -7,7 +7,8 @@
 //!
 //! A book matches when the text is part of its full title, of its short display title
 //! (`#1 Burnt Offerings`) or of its series (`Rise of the Runelords`), without regard to case or
-//! accents. Two words or more also match the group that the book stands in (`adventure paths`,
+//! accents. Separate prefixes can match title words in order. Two words or more also match
+//! the group that the book stands in (`adventure paths`,
 //! `player companions`). The find never re-sorts: matches
 //! keep book order inside each group. The matcher and the lines are pure and native-tested; the
 //! groups are drawn by `browse::groups_view`.
@@ -36,11 +37,23 @@ pub fn needle(text: &str) -> String {
     normalize(text)
 }
 
+/// Keep substring matches and allow a reader to abbreviate title words
+/// ("ult comb"). A single word cannot satisfy two prefixes.
+fn title_matches(title: &str, needle: &str) -> bool {
+    let title = normalize(title);
+    let mut words = title.split(' ');
+    title.contains(needle)
+        || (needle.contains(' ')
+            && needle
+                .split(' ')
+                .all(|part| words.any(|word| word.starts_with(part))))
+}
+
 /// Whether `book` matches the needle: its title, its display title or its series holds it, or it
 /// stands in the group that the needle names.
 pub fn matches(book: &BookListEntry, needle: &str) -> bool {
-    normalize(&book.title).contains(needle)
-        || normalize(&display_title(book)).contains(needle)
+    title_matches(&book.title, needle)
+        || title_matches(&display_title(book), needle)
         || book
             .series
             .as_deref()
@@ -317,6 +330,19 @@ mod tests {
         // A word in the middle, and two words, match as part of the title.
         assert_eq!(ids(&books, "rpg best"), ["bestiary-1"]);
         assert!(ids(&books, "bestiary 2").is_empty());
+    }
+
+    #[test]
+    fn abbreviations_match_distinct_title_words_in_order() {
+        let books = [
+            book("uc", "Ultimate Combat", None, None),
+            book("ic", "Inner Sea Combat", None, None),
+        ];
+        assert_eq!(ids(&books, "ÚLT comb"), ["uc"]);
+        assert_eq!(ids(&books, "inn comb"), ["ic"]);
+        assert_eq!(ids(&books, "omb"), ["ic", "uc"]);
+        assert!(ids(&books, "ult ult").is_empty());
+        assert!(ids(&books, "comb ult").is_empty());
     }
 
     #[test]

@@ -2,7 +2,7 @@
 title: "One flattened reading order per book"
 date: 2026-11-10
 status: partly-superseded
-superseded_by: ["2026-11-17-book-membership-is-derived-from-source-ids"]
+superseded_by: ["2026-11-17-book-membership-is-derived-from-source-ids", "2026-12-28-book-entry-page-turns"]
 issues: [347]
 prs: []
 area: ui
