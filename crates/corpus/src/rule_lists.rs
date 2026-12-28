@@ -16,8 +16,8 @@ use cast_iron_schema::{
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
-/// The schools that a ritual may print, without subschool and descriptors.
-const RITUAL_SCHOOLS: [&str; 9] = [
+/// The schools a spell or ritual may print, without subschool and descriptors.
+pub(crate) const SCHOOLS: [&str; 9] = [
     "abjuration",
     "conjuration",
     "divination",
@@ -80,8 +80,7 @@ pub fn ritual_group(body: &[Block]) -> Option<(u8, String)> {
         .to_lowercase();
     let digits: String = rest.chars().take_while(char::is_ascii_digit).collect();
     let level: u8 = digits.parse().ok()?;
-    (RITUAL_SCHOOLS.contains(&school.as_str()) && (1..=9).contains(&level))
-        .then_some((level, school))
+    (SCHOOLS.contains(&school.as_str()) && (1..=9).contains(&level)).then_some((level, school))
 }
 
 fn starts_with_school(content: &[Inline]) -> bool {

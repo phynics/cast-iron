@@ -215,7 +215,7 @@ fn strip_footnotes(text: &str) -> String {
     out
 }
 
-fn split_on_break(inlines: &[Inline]) -> Vec<&[Inline]> {
+pub(crate) fn split_on_break(inlines: &[Inline]) -> Vec<&[Inline]> {
     let mut parts = Vec::new();
     let mut start = 0;
     for (index, inline) in inlines.iter().enumerate() {
@@ -507,19 +507,6 @@ fn describe_levels(levels: &BTreeSet<(String, u8)>) -> String {
         .join("; ")
 }
 
-const SPELL_OTHER_ROWS: &[&str] = &[
-    "School",
-    "Subschool",
-    "Descriptors",
-    "Level",
-    "Casting time",
-    "Components",
-    "Range",
-    "Duration",
-    "Saving throw",
-    "Spell resistance",
-];
-
 fn spell_pairs(entry: &RuleEntry, text: &str, rows: &[&StatRow]) -> Vec<Pair> {
     let TypedFields::Spell(fields) = &entry.fields else {
         return vec![];
@@ -592,11 +579,7 @@ fn spell_pairs(entry: &RuleEntry, text: &str, rows: &[&StatRow]) -> Vec<Pair> {
     if !fields.effects.is_empty() {
         let stated: BTreeSet<(String, String)> = rows
             .iter()
-            .filter(|row| {
-                !SPELL_OTHER_ROWS
-                    .iter()
-                    .any(|other| row.label.eq_ignore_ascii_case(other))
-            })
+            .filter(|row| crate::spell_rows::is_effect_or_unknown(&row.label))
             .map(|row| (normalize(&row.label), normalize(&plain_text(&row.value))))
             .collect();
         if !stated.is_empty() {
@@ -613,11 +596,7 @@ fn spell_pairs(entry: &RuleEntry, text: &str, rows: &[&StatRow]) -> Vec<Pair> {
             };
             let first = rows
                 .iter()
-                .find(|row| {
-                    !SPELL_OTHER_ROWS
-                        .iter()
-                        .any(|other| row.label.eq_ignore_ascii_case(other))
-                })
+                .find(|row| crate::spell_rows::is_effect_or_unknown(&row.label))
                 .map(|row| row.label.to_lowercase())
                 .unwrap_or_default();
             pairs.push(Pair {
