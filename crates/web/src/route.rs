@@ -1888,6 +1888,12 @@ pub fn provide_route() {
     load_places(read);
     follow_disclosures();
     follow_reader();
+    // iPhone Safari can expose the old Search offset at scrollend and
+    // report only the clamped position on the next scroll (#1320).
+    let end = window_event_listener_untyped("scrollend", |_| {
+        correct_search_replay(browser_entry(), scrolled_to(), js::now_ms());
+    });
+    on_cleanup(move || end.remove());
     provide_context(RouteContext { read });
     // `replace` runs from async tasks that have no reactive owner, where `use_context` fails.
     ROUTE_WRITE.with(|cell| cell.set(Some(write)));
@@ -2270,12 +2276,19 @@ pub fn has_arrived() -> bool {
     browser_entry().is_some_and(|entry| restore(|restore| restore.has_arrived(entry)))
 }
 
+fn correct_search_replay(entry: Option<u32>, y: f64, now: f64) -> bool {
+    let replayed = restore(|restore| restore.replayed_search(entry, y, now));
+    if replayed {
+        scroll_to_top();
+    }
+    replayed
+}
+
 /// Records the offset of the entry on screen. Call it from a window `scroll` listener.
 pub fn remember_scroll() {
     let (entry, y) = (browser_entry(), scrolled_to());
     let now = js::now_ms();
-    if restore(|restore| restore.replayed_search(entry, y, now)) {
-        scroll_to_top();
+    if correct_search_replay(entry, y, now) {
         return;
     }
     if restore(|restore| restore.scrolled(entry, y, now)) {

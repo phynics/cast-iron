@@ -315,6 +315,14 @@ test("Touch of Combustion returns to its row when the results arrive late (#1272
 });
 
 test("An iPhone replay of the Search offset leaves the entry at its title (#1320)", async ({ page }) => {
+  await checkSearchReplay(page, "scroll");
+});
+
+test("Safari can expose the Search offset only at scrollend before clamping it (#1320)", async ({ page }) => {
+  await checkSearchReplay(page, "scrollend");
+});
+
+async function checkSearchReplay(page: Page, event: "scroll" | "scrollend") {
   await page.goto("#/books/manage");
   await page.getByRole("button", { name: "Paizo Rulebooks", exact: true }).click();
   await expect(page.getByRole("status").filter({ hasText: "Applied Paizo Rulebooks." })).toBeVisible();
@@ -337,19 +345,19 @@ test("An iPhone replay of the Search offset leaves the entry at its title (#1320
 
   // iOS reported the old Search offset on the first unsolicited scroll,
   // even beyond the bottom of this entry. Desktop engines clamp immediately.
-  const bottom = await page.evaluate(oldY => {
+  const bottom = await page.evaluate(({ oldY, event }) => {
     scrollTo(0, oldY);
     const clamped = scrollY;
     const original = Object.getOwnPropertyDescriptor(window, "scrollY");
     Object.defineProperty(window, "scrollY", { configurable: true, value: oldY });
     try {
-      dispatchEvent(new Event("scroll"));
+      document.dispatchEvent(new Event(event, { bubbles: true }));
     } finally {
       if (original) Object.defineProperty(window, "scrollY", original);
       else Reflect.deleteProperty(window, "scrollY");
     }
     return clamped;
-  }, y);
+  }, { oldY: y, event });
   expect(bottom).toBeGreaterThan(0);
   await afterRouteFrame(page);
   expect(await offset(page)).toBe(0);
@@ -365,4 +373,4 @@ test("An iPhone replay of the Search offset leaves the entry at its title (#1320
   await page.goForward();
   await expect(title).toHaveText("Touch of Combustion");
   await expect.poll(() => offset(page)).toBe(120);
-});
+}
