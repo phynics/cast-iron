@@ -1800,6 +1800,24 @@ pub fn provide_route() {
             return;
         }
         crate::focus_guard::begin_navigation();
+        // Safari can carry the old offset through the one-screen loading view, even after
+        // reporting zero there (#1272). Leave the long list at the top while it can still
+        // scroll. The click saved its row and offset, and the new history entry has no id
+        // yet, so this scroll cannot overwrite them. The arrival frame still owns the landing.
+        if matches!(
+            route,
+            Route::Entry {
+                anchor: None,
+                section: None,
+                ..
+            }
+        ) && read.with_untracked(|shown| matches!(shown, Route::Search { .. }))
+            && browser_entry().is_none()
+            && CONTINUE_AT.with_borrow(Option::is_none)
+            && scrolled_to() > 1.0
+        {
+            scroll_to_top();
+        }
         write.set(route);
     });
     on_cleanup(move || handle.remove());
@@ -2151,7 +2169,7 @@ thread_local! {
     static RESTORE: RefCell<Restore> = RefCell::default();
     /// The page that Continue reading is about to open, and the place in it. It is no part of the
     /// address, so a copied link does not carry it. The next arrival takes it.
-    static CONTINUE_AT: Cell<Option<(Route, Place)>> = const { Cell::new(None) };
+    static CONTINUE_AT: RefCell<Option<(Route, Place)>> = const { RefCell::new(None) };
     /// Whether [`settle`] runs in the next frame.
     static SETTLES: Cell<bool> = const { Cell::new(false) };
     /// The disclosures that a restore has opened or closed and that have yet to report it. Their
@@ -2209,12 +2227,16 @@ pub fn arrive_at_entry(route: &Route) -> Option<f64> {
     let entry = mark_current_entry(SCROLL_ID_FIELD);
     let names_place = route.anchor().is_some() || route.section().is_some();
     let asked = CONTINUE_AT.take().filter(|(to, _)| to == route);
+    let opens_entry = matches!(route, Route::Entry { .. }) && !names_place && asked.is_none();
     let offset =
         restore(|restore| restore.arrive(entry, names_place, asked.map(|(_, place)| place)));
     ARRIVALS.set(ARRIVALS.get().wrapping_add(1));
     // The ones of the page before can be gone without a report.
     drop(TOGGLING.take());
-    hold_page(restores_offset());
+    // While a new entry loads, the footer can replace a long results list in the viewport.
+    // Don't let it become the browser's anchor when the text arrives above it (#1272).
+    // The reader still owns the scroll immediately after the arrival frame.
+    hold_page(restores_offset() || (opens_entry && offset.is_none()));
     offset
 }
 
@@ -2226,6 +2248,9 @@ pub fn activate_arrival_scroll() {
     if holds_offset() {
         hold_page(true);
         settle_later();
+    } else if HELD_AT.get().is_some() {
+        // Measure after open_at_start: its own scroll event must not release anchoring.
+        HELD_AT.set(Some(y));
     }
     save_places(None);
 }
@@ -2374,6 +2399,16 @@ fn left_by() -> Option<Control> {
 /// `Continue reading` on a book page after the first entry. The offset comes first, because a
 /// control in a bar that sticks is at its place at every offset.
 fn return_to(y: f64, control: Option<&Control>) {
+    // Safari can clamp a scroll into the loading placeholder back to zero even
+    // after the result has focus (#1272). Search's LatePart calls us again with
+    // the rows in place, unless the reader has already taken over.
+    if y > 0.0
+        && document()
+            .get_element_by_id(crate::views::list_controls::LIST_ID)
+            .is_some_and(|list| list.has_attribute("data-search-loading"))
+    {
+        return;
+    }
     let scroll = |y: f64| {
         if (scrolled_to() - y).abs() > 1.0 {
             scroll_to_offset(y);

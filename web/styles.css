@@ -135,7 +135,7 @@ html {
   text-size-adjust: 100%;
 }
 
-/* Back and Forward are restoring the offset that was left (`hold_page` in `route.rs`). */
+/* Keep the landing in place until the reader scrolls (`hold_page` in `route.rs`). */
 html[data-restoring] {
   overflow-anchor: none;
 }
@@ -3833,8 +3833,22 @@ mark {
   }
 }
 
-/* The strip names the table and its columns, so the table keeps them for a screen reader only. */
 @media screen {
+  /* When Per day reappears before Known, keep both panels at the same origin. Otherwise
+     a browser following a row in Known can scroll down by a whole table (#1267).
+     Leave the hidden-until-found panel at its own height so it can't cover the buttons. */
+  .spell-control.is-two:not(.is-beside) .spell-panels {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    align-items: start;
+    overflow-anchor: none;
+  }
+
+  .spell-control.is-two:not(.is-beside) .spell-panel {
+    grid-area: 1 / 1;
+  }
+
+  /* The strip names the table and its columns, so the table keeps them for a screen reader only. */
   .spell-control:not(.is-beside) :is(.spell-panel h3, .spell-panel .head-again) {
     display: none;
   }

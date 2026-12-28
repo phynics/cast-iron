@@ -588,6 +588,60 @@ mod tests {
         assert_eq!(y(&restore, A), Some(5000.0));
     }
 
+    // Back from Touch of Combustion (#1272). Neither the arrival nor the next
+    // frame scrolls the empty Search placeholder. The saved offset stays put.
+    fn back_to_pending_hits() -> Restore {
+        let mut restore = Restore::default();
+        read(&mut restore, A, 2416.0);
+        restore.reader_acts(Some(control("hit")));
+        read(&mut restore, B, 0.0);
+        restore.part_added();
+        assert_eq!(restore.arrive(A, false, None), Some(2416.0));
+        restore.framed(0.0, 72.0);
+        assert_eq!(
+            goes_to(&mut restore, 0.0, 102.0),
+            Some(Target::Offset(2416.0))
+        );
+        assert!(!restore.settled(0.0));
+        restore
+    }
+
+    #[test]
+    fn the_first_scroll_can_wait_for_the_hit_even_when_results_take_over_a_second() {
+        for drawn in [258.0, 738.0, 1296.0] {
+            let mut restore = back_to_pending_hits();
+            restore.part_done();
+            assert_eq!(
+                restore.target(0.0, drawn),
+                Some((Target::Offset(2416.0), Some(control("hit"))))
+            );
+            assert!(restore.settled(2416.0));
+            // After the handoff even a scroll with no preceding input is the reader's.
+            assert!(restore.scrolled(Some(A), 0.0, drawn + 50.0));
+            assert_eq!(y(&restore, A), Some(0.0));
+        }
+    }
+
+    #[test]
+    fn a_reader_can_take_over_before_the_results_or_between_two_parts() {
+        let mut restore = back_to_pending_hits();
+        restore.reader_acts(None);
+        restore.part_done();
+        assert_eq!(restore.target(0.0, 738.0), None);
+
+        let mut restore = back_to_pending_hits();
+        restore.part_added();
+        restore.part_done();
+        // The first part made the offset reachable. A second movement, as
+        // from a scrollbar, must stand when the remaining rows arrive.
+        assert!(!restore.scrolled(Some(A), 2416.0, 118.0));
+        assert!(!restore.settled(2416.0));
+        assert!(restore.scrolled(Some(A), 0.0, 140.0));
+        restore.part_done();
+        assert_eq!(restore.target(0.0, 738.0), None);
+        assert_eq!(y(&restore, A), Some(0.0));
+    }
+
     #[test]
     fn a_reader_who_acts_during_a_restore_is_not_moved_again() {
         let mut restore = back_to_a_short_page(1);

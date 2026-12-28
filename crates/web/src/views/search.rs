@@ -2337,6 +2337,7 @@ pub fn Search() -> impl IntoView {
                     class="results-region"
                     id=LIST_ID
                     aria-label="Results"
+                    data-search-loading=move || phase.with(|p| matches!(p, Phase::LoadingIndex).then_some(""))
                     data-search-ms=move || search_ms.get().map(|ms| format!("{ms:.2}"))
                     data-index-ms=move || index_ms.get().map(|ms| format!("{ms:.1}"))
                     data-query=move || state.with(|s| s.q.clone())
