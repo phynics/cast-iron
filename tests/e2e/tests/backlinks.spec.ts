@@ -1,4 +1,6 @@
-import { test, installedTest, expect, loadCorpus, loadBacklinks, type Page } from "./fixtures";
+import fs from "node:fs";
+import path from "node:path";
+import { test, installedTest, expect, GENERATED, loadCorpus, loadBacklinks, type Page } from "./fixtures";
 import { aliasOf, bodyLinks, buildLibraryWithoutBacklinks, count, installLibrary, openSearchFilter, searchKind, searchStrip, storedMeta, waitControlled, waitReady, writeMeta } from "./helpers";
 
 const corpus = loadCorpus();
@@ -34,24 +36,33 @@ function choosePair() {
 const CRAFT = "ref/feat/craft-wondrous-item";
 const LISTED = 12;
 
-/**
- * The titles of each kind that refer to `target`, without the entries whose books are all off. One
- * title of a kind is one row, as in search.
- */
+// The optional printing index distinguishes unrelated entries even if their titles match.
+// Entries outside the index still fold by title within each kind.
+const printings = path.join(GENERATED, corpus.version, "printings.json");
+const families = new Map<string, number>();
+if (fs.existsSync(printings)) {
+  for (const [entry, family] of JSON.parse(fs.readFileSync(printings, "utf8"))) {
+    families.set(corpus.catalog.entries[entry].id, family);
+  }
+}
+const resultKey = (entry: { id: string; title: string }) =>
+  families.get(entry.id) ?? entry.title.trim().replace(/\s+/g, " ").toLowerCase();
+
+/** The distinct search results of each kind that refer to the target, in active books. */
 async function mentionsOf(page: Page, target: string) {
   const off = new Set<string>((await storedMeta(page, "disabled_books")) ?? []);
-  const kinds = new Map<string, Set<string>>();
+  const kinds = new Map<string, Set<string | number>>();
   for (const { source } of backlinks.get(target) ?? []) {
     const entry = corpus.entries.get(source)!;
     if (entry.source_ids.every((book) => off.has(book))) continue;
-    const titles = kinds.get(entry.kind) ?? new Set<string>();
-    titles.add(entry.title.trim().replace(/\s+/g, " ").toLowerCase());
+    const titles = kinds.get(entry.kind) ?? new Set<string | number>();
+    titles.add(resultKey(entry));
     kinds.set(entry.kind, titles);
   }
   return kinds;
 }
 
-const sum = (kinds: Map<string, Set<string>>) => [...kinds.values()].reduce((n, titles) => n + titles.size, 0);
+const sum = (kinds: Map<string, Set<string | number>>) => [...kinds.values()].reduce((n, titles) => n + titles.size, 0);
 
 const number = (text: string | null) => Number(/[\d,]+/.exec(text ?? "")?.[0].replace(/,/g, "") ?? "0");
 
@@ -74,7 +85,7 @@ installedTest("Mentioned in opens only the counted printings offline and keeps t
   await waitControlled(page);
   await context.setOffline(true);
   for (const [id, title, others] of [
-    ["ref/eq-weapon/javelin", "Weapons", ["Gladiator Weapons", "Weapon Groups"]],
+    ["ref/eq-weapon/bill", "Weapons", ["Weapon Groups"]],
     ["ref/eq-armor/hide", "Armor", ["Random Masterwork Armor and Weapons"]],
   ] as const) {
     const rules = backlinks.get(id)!.map(({ source }) => corpus.entries.get(source)!).filter(entry => entry.kind === "rule");
@@ -116,10 +127,10 @@ installedTest("Mentioned in opens only the counted printings offline and keeps t
   await writeMeta(page, "disabled_books", ["ultimate-equipment"]);
   await page.reload();
   await waitReady(page);
-  const javelin = "ref/eq-weapon/javelin";
-  const only = backlinks.get(javelin)!.map(({ source }) => corpus.entries.get(source)!)
-    .find(entry => entry.title === "Weapons" && entry.source_ids.includes("core-rulebook"))!;
-  await page.goto(`#/entry/${javelin}`);
+  const bill = "ref/eq-weapon/bill";
+  const only = backlinks.get(bill)!.map(({ source }) => corpus.entries.get(source)!)
+    .find(entry => entry.title === "Weapons" && entry.source_ids.includes("advanced-players-guide"))!;
+  await page.goto(`#/entry/${bill}`);
   const panel = page.locator("#entry-backlinks");
   await panel.locator("> summary").click();
   await expect(panel.getByRole("link", { name: "Weapons", exact: true })).toHaveAttribute("href", `#/entry/${only.id}`);
@@ -345,7 +356,7 @@ installedTest("The price, save and trap filters count and narrow only the entrie
       chosen: (entry: any) => entry.trap?.trap_type === "magic",
     },
   ];
-  const titles = (entries: any[]) => new Set(entries.map((entry) => entry.title.trim().replace(/\s+/g, " ").toLowerCase())).size;
+  const titles = (entries: any[]) => new Set(entries.map(resultKey)).size;
   for (const { target, kind, filter, facet, choice, has, chosen } of cases) {
     const all = limited(target, kind);
     expect(all.filter(chosen).length, target).toBeGreaterThan(0);

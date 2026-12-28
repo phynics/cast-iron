@@ -28,6 +28,7 @@ app = [
   "After updating the library, open the newest matching version and switch books below the text.",
   "Turn between entries in a book and resume reading where you left off.",
   "Find books with short searches like “ult comb” for Ultimate Combat.",
+  "Expand a shared title in Refers to or Mentioned in to choose which entry to open.",
   "Open Rituals from Spells and Monster rules from Creatures.",
   "On iPhone, opening a search result is less likely to skip past the title.",
 ]
