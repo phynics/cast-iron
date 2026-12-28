@@ -2,8 +2,8 @@
 //! and the search limit that a long kind of either panel opens (#1012).
 //!
 //! The panel and the results page count the same rows, because both take the entries of the
-//! active books, show a revision and its base once, and fold the entries of one kind and one
-//! title into one row ([`crate::revisions::effective_hits`], [`crate::search_run::fold_key`]).
+//! active books, show a revision and its base once, and fold matching printings into one
+//! row ([`crate::revisions::effective_hits`], [`crate::search_run::fold_key`]).
 
 use crate::graph::Relations;
 use crate::library::{Library, Resolution};
@@ -11,13 +11,13 @@ use crate::revisions::{self, RevisionView};
 use crate::search_run::fold_key;
 use crate::views::entry::unique_targets;
 use crate::views::related::needs;
-use crate::views::util::sort_key;
+use crate::views::source_variants::{normalized_title, same_normalized_title};
 use cast_iron_schema::{BacklinkSource, EntryId, EntryKind, RelationKind, RuleEntry};
 use cast_iron_search::HitSummary;
 use std::collections::{BTreeMap, BTreeSet};
 use std::rc::Rc;
 
-/// The most names of one kind that stand in a line. A longer kind is one row that opens a search.
+/// The most search results of one kind shown inline. A longer kind is one row that opens a search.
 pub const LISTED: usize = 12;
 
 /// Which end of a reference the entries of a search are on.
@@ -166,8 +166,9 @@ pub struct Destination {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct KindNames {
     pub kind: EntryKind,
+    /// Search rows, including distinct results that share a display name.
     pub count: usize,
-    /// A to Z. Empty when the kind has more than [`LISTED`] names.
+    /// A to Z. Empty when the kind has more than [`LISTED`] results.
     pub names: Vec<Name>,
 }
 
@@ -199,7 +200,7 @@ pub fn by_kind(
         let Ok(id) = EntryId::parse(hit.id) else {
             continue;
         };
-        // Once a kind needs a search link, only its distinct title count matters.
+        // Once a kind needs a search link, only its result count matters.
         let listed = names.len() <= LISTED;
         let name = names.entry(title).or_insert_with(|| Name {
             title: hit.title,
@@ -227,7 +228,15 @@ pub fn by_kind(
         })
         .collect();
     for line in &mut out {
-        cast_iron_sort::sort_by_cached_key(&mut line.names, |name| sort_key(&name.title));
+        cast_iron_sort::sort_by_cached_key(&mut line.names, |name| normalized_title(&name.title));
+        // Distinct results can have the same label. Offer one chooser with all their links.
+        line.names.dedup_by(|later, first| {
+            if !same_normalized_title(&first.title, &later.title) {
+                return false;
+            }
+            first.entries.append(&mut later.entries);
+            true
+        });
     }
     cast_iron_sort::sort_by_key(&mut out, |line| {
         if line.names.is_empty() {
@@ -446,6 +455,35 @@ mod tests {
             Some("aiming")
         );
         assert_eq!(lines[0].names[1].title, "zeal");
+    }
+
+    #[test]
+    fn distinct_results_with_one_label_share_a_chooser_but_keep_their_count() {
+        let hits = plain(vec![
+            hit("ref/rule/a", "Trip", EntryKind::Rule),
+            hit("ref/rule/b", "Trip", EntryKind::Rule),
+            hit("ref/rule/c", "Trip", EntryKind::Rule),
+        ]);
+        let lines = by_kind(
+            hits,
+            None,
+            |_| true,
+            |id| {
+                let family = if id == "ref/rule/c" { 2 } else { 1 };
+                Some(crate::printings::Version {
+                    family,
+                    text: family,
+                    rank: (std::cmp::Reverse(None), family),
+                })
+            },
+        );
+        assert_eq!(lines[0].count, 2);
+        assert_eq!(lines[0].names.len(), 1);
+        let links = &lines[0].names[0].entries;
+        assert_eq!(links.len(), 3);
+        for (link, expected) in links.iter().zip(["ref/rule/a", "ref/rule/b", "ref/rule/c"]) {
+            assert_eq!(link.id.as_str(), expected);
+        }
     }
 
     #[test]
