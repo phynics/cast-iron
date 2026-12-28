@@ -181,6 +181,58 @@ test("A browser that can verify a rule but cannot install it can return to the h
   await uninstalled(page);
 });
 
+test("A visitor opening setup during another tab’s download waits and opens the installed heading", async ({ page, context, server }) => {
+  await page.goto(bond);
+  const heading = page.locator("#h-arcane-bond");
+  await expect(heading).toBeFocused();
+  const other = await context.newPage();
+  await other.goto("./");
+  const download = other.getByRole("button", { name: "Download", exact: true });
+  await expect(download).toBeVisible();
+  // Hold the installing tab's file requests after it takes the real install lock and writes the
+  // marker. Release them as soon as the visitor sees the waiting screen.
+  await other.evaluate(() => {
+    const fetch = window.fetch.bind(window);
+    const gate = new Promise<void>(resolve => { (window as any).releaseDownload = resolve; });
+    window.fetch = async (input, init) => {
+      await gate;
+      return fetch(input, init);
+    };
+  });
+  await server.clearLog();
+  await download.click();
+  await expect.poll(() => storedMeta(page, "pending_install")).not.toBeNull();
+  await page.bringToFront();
+  await page.getByRole("button", { name: "Download for offline use" }).click();
+  await expect(page.getByTestId("install-other-tab")).toBeVisible();
+  await expect(page.getByRole("main").getByRole("button")).toHaveCount(0);
+  expect(await activeLibrary(page)).toBeNull();
+  await other.evaluate(() => (window as any).releaseDownload());
+  await waitReady(other);
+  await waitReady(page);
+  await expect(heading).toBeInViewport();
+  expect(new URL(page.url()).hash).toBe(bond);
+  expect(await activeLibrary(page)).toEqual(await activeLibrary(other));
+  expect((await server.requests()).filter(path => path === shard(wizard))).toHaveLength(1);
+});
+
+test("A visitor opening setup after an interruption gets one recovery screen", async ({ page, server }) => {
+  await page.goto(bond);
+  await expect(page.locator("#h-arcane-bond")).toBeFocused();
+  await writeMeta(page, "pending_install", { content_version: "paused", started_at: 1, files_total: 3 });
+  await server.clearLog();
+  await page.getByRole("button", { name: "Download for offline use" }).click();
+  await expect(page.getByText(/earlier download did not finish/)).toBeVisible();
+  await expect(page.getByRole("button", { name: "Download", exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Back to rule" })).toHaveCount(0);
+  await page.goto(spell);
+  await expect(page.getByText(/earlier download did not finish/)).toBeVisible();
+  // One check in the visitor and one in recovery. Recovery must not remount itself.
+  expect((await server.requests()).filter(path => path.startsWith("content/"))).toEqual([
+    "content/manifest.json", "content/manifest.json",
+  ]);
+});
+
 test("An idle installer follows a new entry link but a paused download keeps its recovery screen", async ({ page, server }) => {
   await page.goto("./");
   const setup = page.getByRole("heading", { name: "Install the rules library" });
