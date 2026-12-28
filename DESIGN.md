@@ -763,8 +763,8 @@ that starts with its strip. The strip (`.strip-class`) has Hit Die, Attack (`+1`
 (`Fort, Will`) and Skill ranks (`2 + Int`), in one row, and in two rows when the card is under 17rem wide.
 A screen reader hears the attack bonus as `+3/4 per level`. The lines follow: Class skills, Alignment,
 Starting wealth, Spellcasting. Class skills are one run of text: each ability in the muted ink, then its
-skills. A value appears only when it is reliable. The card replaces the printed bold-label paragraphs it
-shows; it does not repeat them.
+skills. Adjacent Knowledge skills share one label and keep their subjects in printed order.
+A value appears only when it is reliable. The card replaces the printed bold-label paragraphs it shows.
 
 On a class or prestige-class page the reference panels are closed rows at the page end, on every
 width (see Reference panels).

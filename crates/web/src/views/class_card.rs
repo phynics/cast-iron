@@ -65,6 +65,29 @@ fn short_ranks(ranks: &str) -> String {
     ranks.trim_end_matches("modifier").trim_end().to_string()
 }
 
+/// Share the label only between adjacent Knowledge skills in the same ability group.
+fn skill_line(skills: &[String]) -> String {
+    let mut line = String::new();
+    let mut in_knowledge = false;
+    for skill in skills {
+        let subject = skill
+            .strip_prefix("Knowledge (")
+            .filter(|s| s.ends_with(')'));
+        let label = if in_knowledge && let Some(subject) = subject {
+            line.pop(); // Reopen the preceding Knowledge (...).
+            subject
+        } else {
+            skill.as_str()
+        };
+        if !line.is_empty() {
+            line.push_str(", ");
+        }
+        line.push_str(label);
+        in_knowledge = subject.is_some();
+    }
+    line
+}
+
 /// `None` when the card would have no value.
 pub fn class_card(summary: &ClassSummary) -> Option<AnyView> {
     if summary.is_empty() {
@@ -110,7 +133,7 @@ pub fn class_card(summary: &ClassSummary) -> Option<AnyView> {
                 let ability = (!group.ability.is_empty())
                     .then(|| view! { <span class="muted">{group.ability.clone()}" "</span> });
                 let end = if at < last { "; " } else { "" };
-                view! { {ability}{group.skills.join(", ")}{end} }
+                view! { {ability}{skill_line(&group.skills)}{end} }
             })
             .collect_view();
         row("Class skills", groups)
@@ -210,6 +233,23 @@ pub fn spell_box(list: &SpellListClass, borrowed: bool) -> AnyView {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_adjacent_knowledge_skills_share_a_label() {
+        let skills = [
+            "Craft (any)",
+            "Knowledge (arcana)",
+            "Knowledge (history)",
+            "Knowledge (planes)",
+            "Spellcraft",
+            "Knowledge (local)",
+        ]
+        .map(str::to_owned);
+        assert_eq!(
+            skill_line(&skills),
+            "Craft (any), Knowledge (arcana, history, planes), Spellcraft, Knowledge (local)"
+        );
+    }
 
     #[test]
     fn the_strip_shortens_what_the_books_print() {
