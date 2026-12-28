@@ -1544,3 +1544,97 @@ installedTest("Rules by topic is the last group: closed, counted, and gone while
   await expect(page.getByRole("heading", { level: 1, name: rulesets.title, exact: true })).toBeVisible();
   await expect(page.locator(".entry-meta a[href*='/book/']")).toHaveCount(0);
 });
+
+installedTest("Continue keeps the chosen Vehicles heading when leaving through Books at both widths", async ({ page }) => {
+  const name = "Jumping On or Off a Vehicle";
+  const id = "ref/rule/vic-jumping-on-or-off-vehicle";
+  expect(corpus.entries.get(id)?.title).toBe(name);
+  for (const width of [1280, 390]) {
+    await page.setViewportSize({ width, height: 844 });
+    await page.goto("#/browse/book/ultimate-combat/vehicles");
+    const index = page.locator(".page-index");
+    if (width === 390) await index.getByRole("button").first().click();
+    await index.getByRole("link", { name, exact: true }).click();
+    const heading = page.locator(".chapter-head").filter({ hasText: name });
+    await expect(heading).toBeInViewport();
+    await expect(page.locator(".chapter-wait")).toHaveCount(0);
+    await page.getByRole("link", { name: "Books", exact: true }).click();
+    await page.locator('a[href="#/browse/book/ultimate-combat"]').click();
+    const resume = page.getByTestId("continue-reading").getByRole("link");
+    await expect(resume).toHaveText("Continue reading: " + name);
+    await resume.click();
+    await expect(heading).toBeInViewport();
+    await expect(index.locator("a[aria-current]")).toHaveText(name);
+  }
+});
+
+installedTest("Short books turn between named entries offline in the order shown, including across kinds", async ({ page }) => {
+  await page.goto("#/books");
+  await waitControlled(page);
+  await page.context().setOffline(true);
+  for (const [source, name] of [["bonus-bestiary", "Faerie Dragon"], ["we-be-goblins", "Dog-Sniff-Hate"]]) {
+    await page.goto("#/browse/book/" + source);
+    const rows = page.locator(".book-one-list a");
+    await expect(rows.first()).toBeVisible();
+    const names = await rows.allTextContents();
+    const at = names.indexOf(name);
+    expect(at).toBeGreaterThanOrEqual(0);
+    expect(at + 1).toBeLessThan(names.length);
+    const target = await rows.nth(at + 1).getAttribute("href");
+    await rows.nth(at).click();
+    const bar = page.getByTestId("book-bar");
+    const next = bar.locator('a[rel="next"]');
+    await expect(next).toContainText(names[at + 1]);
+    await expect(next).toHaveAttribute("href", target!);
+    if (at === 0) await expect(bar.locator('a[rel="prev"]')).toHaveCount(0);
+    await next.click();
+    await expect(page.getByTestId("entry-title")).toHaveText(names[at + 1]);
+    const previous = bar.locator('a[rel="prev"]');
+    await expect(previous).toContainText(name);
+    await previous.click();
+    await expect(page.getByTestId("entry-title")).toHaveText(name);
+    await expect(page).toHaveURL(new RegExp("book=" + source + "$"));
+  }
+  await page.context().setOffline(false);
+});
+
+installedTest("Find a book accepts shortened title words in Books and Manage books", async ({ page }) => {
+  for (const path of ["#/books", "#/books/manage"]) {
+    await page.goto(path);
+    await findField(page).fill("ult comb");
+    await expect(findStatus(page)).toContainText("1 book matches");
+    await expect(page.locator('.book-directory-item[data-book-id="ultimate-combat"]')).toBeVisible();
+  }
+});
+
+installedTest("Water Vehicles fits a phone and keeps the name in view at larger text sizes", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("#/browse/book/ultimate-combat/vehicles?a=row-ref-rule-water-vehicles");
+  const wrap = page.locator(".table-wrap").filter({ hasText: "Galley" }).filter({ hasText: "Hardness" });
+  await expect(wrap).toBeVisible();
+  await page.evaluate(() => document.fonts.ready);
+  expect(await wrap.evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+  await page.evaluate(() => { document.documentElement.style.fontSize = "150%"; });
+  const first = wrap.locator("tbody tr").first().locator("td, th").first();
+  const left = (await first.boundingBox())!.x;
+  expect(await wrap.evaluate(el => {
+    el.scrollLeft = el.scrollWidth;
+    return el.scrollLeft;
+  })).toBeGreaterThan(0);
+  expect(Math.abs((await first.boundingBox())!.x - left)).toBeLessThan(2);
+});
+
+installedTest("Page turns in a long book follow the default order of its own feat list", async ({ page }) => {
+  await page.goto(`#/browse/book/${core.id}?kind=feat`);
+  const links = bookRows(page).locator("a[href^='#/entry/']");
+  await expect(links.nth(1)).toBeVisible();
+  const first = await links.first().getAttribute("href");
+  const second = await links.nth(1).getAttribute("href");
+  await links.first().click();
+  const bar = page.getByTestId("book-bar");
+  await expect(bar.locator('a[rel="prev"]')).toHaveCount(0);
+  const next = bar.locator('a[rel="next"]');
+  await expect(next).toHaveAttribute("href", second!);
+  await next.click();
+  await expect(bar.locator('a[rel="prev"]')).toHaveAttribute("href", first!);
+});

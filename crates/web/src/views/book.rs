@@ -949,38 +949,35 @@ pub fn BookPosition(library: Library, id: EntryId, book: Option<String>) -> impl
             let Some(Ok(Some(books))) = state else {
                 return ().into_any();
             };
-            // When that book does not place this entry, the page shows no reading footer.
-            let chosen = books
-                .books()
-                .iter()
-                .position(|tree| tree.source == source)
-                .filter(|&index| {
-                    library
-                        .reading(index)
-                        .is_some_and(|reading| reading.contains(&id))
-                });
-            let Some(index) = chosen else {
+            let Some(index) = books.books().iter().position(|tree| tree.source == source) else {
                 return ().into_any();
             };
-            let Some(book) = books.book_at(index) else {
-                return ().into_any();
-            };
+            let book = &books.books()[index];
             let Some(reading) = library.reading(index) else {
                 return ().into_any();
             };
-            let source = book.source.clone();
-            let (before, after) = reading.neighbors(&id);
+            let short = !reading.has_chapters()
+                && library
+                    .source_entry_counts()
+                    .get(&source)
+                    .is_some_and(|&n| n <= crate::book_list::ONE_LIST_MAX);
+            // Keep the two directions in the same order. A rule omitted from
+            // chapter navigation must not lead into it through an unrelated list.
+            let (before, after) = if !short
+                && library
+                    .stub(&id)
+                    .is_some_and(|s| !hidden_from_contents(s.kind))
+            {
+                reading.neighbors(&id)
+            } else {
+                book_list::list_neighbors(&library, book, &id, short)
+            };
+            if before.is_none() && after.is_none() {
+                return ().into_any();
+            }
             let step = |neighbor: Option<&crate::reading::ReadingNeighbor>, next: bool| {
                 neighbor.map(|neighbor| {
-                    let href = Route::Entry {
-                        id: neighbor.entry.clone(),
-                        anchor: None,
-                        book: Some(source.clone()),
-                        chain: None,
-                        section: None,
-                        arch: Default::default(),
-                    }
-                    .href();
+                    let href = Route::entry_in_book(neighbor.entry.clone(), &source).href();
                     let chapter = crate::views::util::section_label(&neighbor.chapter);
                     let dir = match (next, neighbor.crossing) {
                         (false, false) => "Previous".to_string(),

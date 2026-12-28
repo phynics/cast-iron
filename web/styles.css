@@ -1118,6 +1118,14 @@ html {
   min-height: var(--header-h);
 }
 
+/* Scroll padding clears the sticky masthead for links in the text. Links in the
+   masthead are already clear. Scrolling one into view must not move the chapter
+   underneath it just before we save the reading position (#1340). */
+:root:not([data-short]) .app-header :is(a, button) {
+  scroll-margin-top: -4.5rem;
+  scroll-margin-bottom: 4.5rem;
+}
+
 /* The hidden box that measures the view for `short_view.rs`: as high as the smallest view, five
    rem wide. It sets `data-short` on the root element (see "Short views" below). */
 .view-probe {
@@ -3606,6 +3614,18 @@ mark {
 
 .rules-table.pin-first tbody tr:nth-child(even) > td:first-child:not([colspan]) {
   background: color-mix(in srgb, var(--surface-2) 45%, var(--surface));
+}
+
+/* Keep all five columns of Water Vehicles in a phone column. On wider tables
+   the edge of the pinned names separates them from the cells sliding past. */
+@container table-wrap (max-width: 26rem) {
+  .rules-table.pin-first :is(th, td) {
+    padding-inline: var(--space-1);
+  }
+
+  .rules-table.pin-first :is(tbody tr, thead tr:first-child) > :first-child:not([colspan]) {
+    box-shadow: 0.25rem 0 0.35rem -0.25rem var(--shadow-edge);
+  }
 }
 
 /* Large text on a phone. */

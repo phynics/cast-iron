@@ -21,6 +21,9 @@
 version = "1.8.0"
 corpus = "v1.0.0"
 app = [
+  "Turn to the previous or next entry from a book, including short books such as Bonus Bestiary.",
+  "Find a book with short words such as “ult comb” for Ultimate Combat.",
+  "Leaving a chapter through the top bar keeps your reading position, and more table columns fit on a phone.",
   "Search and lists open the newest matching book version, and you can switch books below the text when versions differ.",
   "Share a heading from the page you see, including standard racial traits.",
   "Extra details in a shared link no longer trigger a missing filter warning.",
