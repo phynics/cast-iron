@@ -14080,6 +14080,11 @@ button.cast-cell:enabled {
     flex-basis: 12rem;
   }
 
+  /* Leave room for the price order beside Slot before wrapping the row. */
+  .list-controls:has(.list-sort [value="price"]) > .list-filter {
+    flex-basis: 10rem;
+  }
+
   .kind-list[data-kind="feat"] .entry-list > .kind-row {
     grid-template-columns: minmax(0, 13rem) minmax(0, 1fr) 6rem 11rem;
   }
