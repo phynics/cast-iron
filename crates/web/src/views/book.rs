@@ -191,7 +191,7 @@ fn kinds_under(
         .collect();
     kinds_in_book(&counts)
         .into_iter()
-        .map(|(kind, _)| (kind, groups.remove(&kind).unwrap()))
+        .filter_map(|(kind, _)| groups.remove(&kind).map(|ids| (kind, ids)))
         .collect()
 }
 
