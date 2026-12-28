@@ -111,6 +111,20 @@ installedTest("More than six starred entries stay independently openable and rem
   await expect(page.locator(".bookmark-toggle")).toHaveAttribute("aria-pressed", "true");
 });
 
+async function focusUndoWhenShown(page: import("./fixtures").Page) {
+  // Take focus as soon as Undo appears, before the delayed move to the next star.
+  await page.evaluate(() => {
+    const undo = document.querySelector<HTMLButtonElement>(".home-undo button")!;
+    const observer = new MutationObserver(() => {
+      if (!undo.hidden) {
+        observer.disconnect();
+        undo.focus();
+      }
+    });
+    observer.observe(undo, { attributes: true, attributeFilter: ["hidden"] });
+  });
+}
+
 test("Heading stars distinguish repeated names, survive offline restart and keep keyboard focus", async ({ openProfile }) => {
   const entry = corpusEntry("rule", "Example Races");
   const hash = "#/entry/" + entry.id;
@@ -171,17 +185,7 @@ test("Heading stars distinguish repeated names, survive offline restart and keep
   }
   await showAllStars(page);
   const first = entry.title + " › " + names[0];
-  // Take focus as soon as Undo appears, before the delayed move to the next star.
-  await page.evaluate(() => {
-    const undo = document.querySelector<HTMLButtonElement>(".home-undo button")!;
-    const observer = new MutationObserver(() => {
-      if (!undo.hidden) {
-        observer.disconnect();
-        undo.focus();
-      }
-    });
-    observer.observe(undo, { attributes: true, attributeFilter: ["hidden"] });
-  });
+  await focusUndoWhenShown(page);
   await section.getByRole("button", { name: "Star " + first, exact: true }).press("Enter");
   await expect(link(first)).toHaveCount(0);
   await expect(link(entry.title)).toBeVisible();
@@ -220,10 +224,16 @@ test("Heading stars follow the rendered race traits, folded class and active rev
 
     for (const [id, key, title] of [
       ["ref/race/elf", "trait-keen-senses", /Elf › .*Keen Senses/i],
+      ["ref/race/elf", "pick-darkvision", /Elf › .*Darkvision/i],
       [dodge, "revised-only", /Dodge › Revised only/],
     ] as const) {
       const href = "#/entry/" + id;
       await page.goto(href);
+      if (key === "pick-darkvision") {
+        const alternate = page.locator(".alt-list li").filter({ has: page.locator(".alt-name > b", { hasText: /^Darkvision$/ }) });
+        await alternate.locator(".alt-btn").click();
+        await expect(page.locator("#h-pick-darkvision")).toBeVisible();
+      }
       await trigger.click();
       await picker.selectOption(key);
       const star = page.locator(".heading-star .star-btn");
@@ -236,6 +246,13 @@ test("Heading stars follow the rendered race traits, folded class and active rev
       await link.press("Enter");
       await expect(page.locator("#h-" + key)).toBeFocused();
       await expect(page.locator("#h-" + key)).toBeInViewport();
+      if (key === "pick-darkvision") {
+        await page.locator(".feature-head").filter({ has: page.locator("#h-pick-darkvision") }).getByRole("button", { name: "Remove Darkvision" }).click();
+        await expect(page.locator("#h-pick-darkvision")).toHaveCount(0);
+        await page.goto("#/");
+        await expect(link).toHaveAttribute("href", href);
+        await expect(link).toContainText("Open Elf.");
+      }
     }
     await page.goto("#/");
     await waitHomeIdle(page);
@@ -247,6 +264,27 @@ test("Heading stars follow the rendered race traits, folded class and active rev
   } finally {
     revision.cleanup();
   }
+});
+
+installedTest("Heading stars leave focus on Undo when the last star goes away", async ({ page }) => {
+  await installLibrary(page);
+  await waitControlled(page);
+  await page.goto("#/entry/ref/class/wizard");
+  await page.getByRole("button", { name: "Star a heading", exact: true }).click();
+  await page.getByRole("combobox", { name: "Heading to star" }).selectOption("arcane-bond");
+  const star = page.locator(".heading-star .star-btn");
+  await expect(star).not.toHaveAttribute("aria-disabled", "true");
+  await star.click();
+  await expect(star).toHaveAttribute("aria-pressed", "true");
+  await page.goto("#/");
+  await showAllStars(page);
+  await focusUndoWhenShown(page);
+  await homeStars(page).getByRole("button", { name: /Star Wizard › Arcane Bond/ }).press("Enter");
+  await expect(homeStars(page)).toHaveCount(0);
+  await afterRouteFrame(page);
+  await expect(page.getByRole("button", { name: "Undo", exact: true })).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(homeStars(page).getByRole("link", { name: /Wizard › Arcane Bond/ })).toBeVisible();
 });
 
 test("Heading stars keep a missing heading and offer the parent after a library update", async ({ page, server }) => {

@@ -17,7 +17,7 @@ use leptos::prelude::*;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Heading {
-    level: u8,
+    pub(super) level: u8,
     pub(crate) title: String,
     pub(crate) anchor: String,
 }

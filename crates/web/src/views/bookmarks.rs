@@ -127,6 +127,7 @@ impl EntryStars {
         self,
         entry: &RuleEntry,
         headings: Vec<entry_contents::Heading>,
+        race_page: Option<super::race_cart::RacePage>,
     ) -> Option<impl IntoView + use<>> {
         if headings.is_empty() {
             return None;
@@ -140,6 +141,10 @@ impl EntryStars {
                 aria-expanded=move || open.get().to_string()
                 on:click=move |_| open.update(|value| *value = !*value)>"Star a heading"</button>
             {move || open.get().then(|| {
+                let mut headings = headings.clone();
+                if let Some(page) = race_page {
+                    page.append_shown(&mut headings);
+                }
                 let selected = current.with(|route| {
                     let anchor = route.anchor()?;
                     headings.iter().position(|h| h.anchor == anchor || h.title == anchor)
@@ -150,7 +155,6 @@ impl EntryStars {
                 }).collect_view();
                 let choice = RwSignal::new(headings[selected].anchor.clone());
                 let title = title.clone();
-                let headings = headings.clone();
                 view! {
                     <div class="heading-star" on:keydown=move |event| {
                         if event.key() == "Escape" {

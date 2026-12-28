@@ -94,9 +94,10 @@ fn starred_name(library: &Library, row: &Starred, note: Option<&'static str>) ->
         let link = Route::entry_at(row.key.id.clone(), Some(anchor.clone())).href();
         let id = row.key.id.clone();
         let library = library.clone();
+        let race_session = use_context::<super::race_cart::Session>();
         let missing = local_resource(async move {
             matches!(
-                super::entry::has_heading(&library, &id, &anchor).await,
+                super::entry::has_heading(&library, &id, &anchor, race_session).await,
                 Ok(false)
             )
         });
@@ -487,7 +488,8 @@ pub fn Home() -> impl IntoView {
                                                 // The section goes with the last star; keep focus on the page.
                                                 let emptied = matches!(&list, Ok(items) if items.is_empty());
                                                 bookmarks.set(Some(list));
-                                                if emptied && let Some(title) = title_ref.try_get_untracked().flatten() {
+                                                if emptied && ticket.verdict() == crate::focus_guard::Verdict::Proceed
+                                                    && let Some(title) = title_ref.try_get_untracked().flatten() {
                                                     let _ = title.focus();
                                                 } else if !emptied {
                                                     // The row is gone; the next star, or the last, takes the focus.

@@ -1532,7 +1532,7 @@ fn EntryView(
                 {addon_base}
             </div>
             {facts}
-            {stars.heading_picker(&entry, destinations)}
+            {stars.heading_picker(&entry, destinations, race_page)}
             {combines}
             {use_weapon}
             {super::spells::versions(&library, &entry.id)}
@@ -1612,6 +1612,7 @@ pub(super) async fn has_heading(
     library: &Library,
     id: &EntryId,
     anchor: &str,
+    session: Option<race_cart::Session>,
 ) -> Result<bool, crate::library::LibraryError> {
     let mut entry = library.entry(id).await?;
     let revisions = if needs(entry.kind).relations {
@@ -1632,14 +1633,16 @@ pub(super) async fn has_heading(
         EntryKind::Race => {
             let listed = race_traits::read_listed(library, &entry).await;
             let layout = race_sections::lay_out(&entry.body, listed.as_ref());
-            if let Some(facts) = library.race_facts().await?
+            if let Some(session) = session
+                && let Some(facts) = library.race_facts().await?
                 && let Some(record) = facts.of(id)
-                && let Some(race) = crate::race_build::Race::read(record, &layout.traits)
+                && let Some(headings) =
+                    race_cart::saved_headings(library, &entry, record, &layout, session, anchor)
+                        .await
             {
-                race_cart::trait_body(&layout, &race).0
-            } else {
-                layout.body
+                return Ok(headings.iter().any(|h| h.anchor == anchor));
             }
+            layout.body
         }
         EntryKind::Class | EntryKind::PrestigeClass | EntryKind::Rule => {
             // Linking capstone names and dropping the favored paragraph change
