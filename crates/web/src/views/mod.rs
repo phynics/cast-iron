@@ -62,6 +62,7 @@ pub mod release_notes;
 pub mod rich;
 pub mod rule_lists;
 pub mod saved_record;
+mod saved_searches;
 pub mod scope;
 pub mod search;
 pub mod search_field;

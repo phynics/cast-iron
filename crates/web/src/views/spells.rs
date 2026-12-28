@@ -590,8 +590,15 @@ fn ListPage(lists: Shared<SpellLists>, class: String, library: Library) -> impl 
         .map(|id| Route::entry(id.clone()).href());
     let spells: Vec<(u8, u32, ListedSpell<'_>)> = listed_spells(&lists, list).collect();
     let total = spells.len();
+    // A level in the path jumps to a heading. A level in the filters restricts rows to that
+    // level for this class, even when the same spell has a different level on another list.
     let listed: Vec<ListedSpell<'_>> = spells.iter().map(|(_, _, spell)| *spell).collect();
-    let facets = spell_facets(&library, &listed);
+    let mut facets = spell_facets(&library, &listed);
+    let mut levels = Vec::new();
+    for (row, (level, _, _)) in spells.iter().enumerate() {
+        FacetValue::put(&mut levels, &level.to_string(), row);
+    }
+    facets.add(categories::SPELL_LEVEL_MENU.field, levels);
     // The rows of the list: the level and the place in the file.
     let places: Shared<Vec<(u8, u32)>> =
         Shared::new(spells.iter().map(|(level, at, _)| (*level, *at)).collect());
@@ -773,6 +780,7 @@ fn ListPage(lists: Shared<SpellLists>, class: String, library: Library) -> impl 
         edit,
         menus: vec![
             categories::SCHOOL_MENU,
+            categories::SPELL_LEVEL_MENU,
             categories::SPELL_SAVE_MENU,
             categories::SPELL_CAST_MENU,
             categories::BOOK_MENU,
@@ -947,6 +955,7 @@ fn ListPage(lists: Shared<SpellLists>, class: String, library: Library) -> impl 
                 <div class="list-side">{strip}</div>
                 <div class="list-main">
                     {row}
+                    {super::saved_searches::list(edit, loaded)}
                     <p class="muted list-count" class:sr-only=move || !narrowed.get() && wide.get()
                         role="status" aria-live="polite">{count_view}</p>
                     <p class="sr-only" role="status">{move || said.get()}</p>

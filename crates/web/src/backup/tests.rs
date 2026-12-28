@@ -480,6 +480,7 @@ const OUT: &[&str] = &[
     store::KEY_RECENT,
     store::KEY_CONTINUE_POINTS,
     store::KEY_RECENT_SEARCHES,
+    store::KEY_SAVED_SEARCHES,
     // Measurements of this device, and the last update check.
     store::KEY_DIAGNOSTICS,
     store::KEY_UPDATE_CHECK,
@@ -550,6 +551,7 @@ fn every_stored_key_is_in_a_backup_or_left_out_on_purpose() {
         include_str!("../../../../docs/decisions/2026-12-25-one-backup-file-for-a-readers-data.md"),
         include_str!("../../../../docs/decisions/2026-12-26-alternate-racial-traits-in-a-cart.md"),
         include_str!("../../../../docs/decisions/2026-12-26-library-cache-cleanup.md"),
+        include_str!("../../../../docs/decisions/2026-12-28-local-saved-searches.md"),
     ]
     .concat();
     for (name, key) in &keys {

@@ -958,6 +958,7 @@ pub fn Search() -> impl IntoView {
         }
     };
 
+    let dropped_filter = RwSignal::new(None::<Route>);
     // The search itself. Stale answers are dropped by sequence number.
     {
         let library = library.clone();
@@ -1096,6 +1097,7 @@ pub fn Search() -> impl IntoView {
                 // search without it.
                 let mut without = current.clone();
                 if drop_unindexed(&mut without.facets, &current.kinds, &ready.index) {
+                    dropped_filter.set(Some(without.route()));
                     replace(&without.route());
                     return;
                 }
@@ -2274,6 +2276,24 @@ pub fn Search() -> impl IntoView {
     });
     on_cleanup(move || escape.remove());
 
+    let missing_filter = Signal::derive(move || {
+        if dropped_filter.with(|lost| {
+            lost.as_ref()
+                .is_some_and(|target| route.with(|r| r == target))
+        }) {
+            return true;
+        }
+        search_ms.get().is_some()
+            && state.with(|s| {
+                s.facets.iter().any(|(field, value)| {
+                    eligible_facets.with(|all| {
+                        !all.iter().any(|(key, values)| {
+                            key == field && values.iter().any(|v| v.eq_ignore_ascii_case(value))
+                        })
+                    })
+                })
+            })
+    });
     let idle = move || phase.with(|phase| matches!(phase, Phase::Idle));
     let has_strip = Memo::new(move |_| {
         idle()
@@ -2310,6 +2330,11 @@ pub fn Search() -> impl IntoView {
                             {menu_row}
                             {book_panel}
                         </div>
+                        {super::saved_searches::actions(
+                            Callback::new(move |()| flush_now()),
+                            Signal::derive(move || state.with(|s| text.with(|typed| *typed != s.q))),
+                            missing_filter,
+                        )}
                         <p class="result-count" tabindex="-1" hidden=idle>
                             <span class:sr-only=move || !count_shows()>{move || count_text.get()}</span>
                             {inactive_action}

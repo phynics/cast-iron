@@ -21,6 +21,9 @@
 version = "1.8.0"
 corpus = "v1.0.0"
 app = [
+  "Filter a class’s spells by level to see just the levels you choose.",
+  "Name a search or filtered list and reopen it offline from Search.",
+  "Share a filtered list with a link that opens using the other reader’s books.",
   "On iPhone, opening a Search result is less likely to skip past the title.",
   "On wide screens, Sort fits beside the item filters more often.",
   "In Mentioned in and Refers to, shared titles now show only the entries counted.",

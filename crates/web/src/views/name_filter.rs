@@ -30,7 +30,7 @@ type WithName = Box<dyn Fn(Route, String) -> Option<Route>>;
 /// pushing history, even if the reader opens a sheet before the next frame.
 #[derive(Clone, Copy)]
 pub(super) struct NameEdit {
-    typed: StoredValue<Option<String>>,
+    typed: RwSignal<Option<String>>,
     write: Callback<String>,
 }
 
@@ -39,7 +39,7 @@ impl NameEdit {
         let route = use_route();
         let with_name: Shared<WithName> = Shared::new(Box::new(with_name));
         Self {
-            typed: StoredValue::new(None),
+            typed: RwSignal::new(None),
             write: Callback::new(move |text| {
                 if let Some(next) = with_name(route.get_untracked(), text) {
                     replace(&next);
@@ -48,16 +48,20 @@ impl NameEdit {
         }
     }
 
+    pub(super) fn pending(self) -> bool {
+        self.typed.with(Option::is_some)
+    }
+
     pub(super) fn flush(self) {
-        if let Some(text) = self.typed.try_update_value(Option::take).flatten() {
+        if let Some(text) = self.typed.try_update(Option::take).flatten() {
             self.write.run(text);
         }
     }
 
     pub(super) fn field(self, label: String, text: Signal<String>) -> AnyView {
         let on_name = move |text| {
-            let waiting = self.typed.with_value(Option::is_some);
-            self.typed.set_value(Some(text));
+            let waiting = self.typed.with_untracked(Option::is_some);
+            self.typed.set(Some(text));
             if !waiting {
                 request_animation_frame(move || self.flush());
             }
