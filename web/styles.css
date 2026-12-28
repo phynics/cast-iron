@@ -13156,6 +13156,11 @@ button.cast-cell:enabled {
   outline-offset: -3px;
 }
 
+.search-parts .tool-sheet-head > h2:focus-visible {
+  outline: 3px solid var(--focus);
+  outline-offset: 2px;
+}
+
 .part-choice > button {
   width: 100%;
 }

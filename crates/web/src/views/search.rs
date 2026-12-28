@@ -2291,7 +2291,8 @@ pub fn Search() -> impl IntoView {
     view! {
         <div class="search-page">
             <h1 class="sr-only">"Search"</h1>
-            <div class="search-parts" class:search-alone=move || !has_strip.get()>
+            <div class="search-parts" class:search-alone=move || !has_strip.get()
+                on:keydown=tab_in_kinds>
                 <Show when=move || has_strip.get()>{strip}</Show>
                 {kinds.dialog(|| false)}
                 <section
@@ -2334,6 +2335,35 @@ pub fn Search() -> impl IntoView {
                 </section>
             </div>
         </div>
+    }
+}
+
+/// A native dialog can send Tab to the browser toolbar, where Escape no longer closes
+/// the sheet (#1284). Leave the order between the links to the browser.
+fn tab_in_kinds(event: web_sys::KeyboardEvent) {
+    if event.key() != "Tab"
+        || event.default_prevented()
+        || event.alt_key()
+        || event.ctrl_key()
+        || event.meta_key()
+    {
+        return;
+    }
+    let target = event_target::<web_sys::Element>(&event);
+    let (from, to) = if event.shift_key() {
+        // The heading takes focus on opening but is outside the Tab order.
+        (
+            ".tool-sheet-head h2, .single-choices > li:first-child a",
+            ".search-parts dialog[open] .tool-sheet-foot button",
+        )
+    } else {
+        (
+            ".tool-sheet-foot button",
+            ".search-parts dialog[open] .single-choices a",
+        )
+    };
+    if target.matches(from).unwrap_or(false) && super::tool::focus_field(to) {
+        event.prevent_default();
     }
 }
 
