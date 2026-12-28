@@ -276,8 +276,11 @@ installedTest("The count on the entry is the count of the results while some boo
     const total = number(await panel.locator("> summary .rel-count").textContent());
     const rows = await panel.locator("a.ref-more").evaluateAll((links) =>
       links.map((link) => ({ href: link.getAttribute("href")!, count: link.querySelector(".rel-count")!.textContent })));
-    const { length } = await panel.locator(".ref-line:not(:has([id$=-sections])) li").all();
-    expect(total, id).toBe(rows.reduce((n, row) => n + number(row.count), length));
+    // A single chooser may contain several results, or several printings of just one.
+    const lines = await panel.locator(".ref-line:not(:has([id$=-sections]))").evaluateAll(lines =>
+      lines.map(line => [...line.querySelectorAll("a")].map(link => link.hash.slice("#/entry/".length).split("?")[0])));
+    const inline = lines.reduce((n, ids) => n + new Set(ids.map(id => resultKey(corpus.entries.get(id)!))).size, 0);
+    expect(total, id).toBe(rows.reduce((n, row) => n + number(row.count), inline));
     expect(total, id).toBe(sum(await mentionsOf(page, id)));
     await page.goto(`#/search?mentions=${id}`);
     await expect.poll(() => results(page), id).toBe(total);
