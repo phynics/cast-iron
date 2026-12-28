@@ -133,18 +133,17 @@ for (const scheme of ["light", "dark"] as const) {
       .evaluateAll((links) => links.map((link) => /[?&]a=([^&]+)$/.exec(link.getAttribute("href") ?? "")?.[1]));
     expect(backTargets).toEqual(markerIds);
 
-    // Visibly secondary: smaller type and a different colour than the rules text.
-    const rule = await style(page.locator(".rich > p").first());
+    // The introduction is muted too. Compare the note with the actual benefit.
+    const rule = await style(page.locator(".rich > p.feat-rules"));
     const note = await style(items.first().locator("p"));
     expect(note.size).toBeLessThan(rule.size);
     expect(note.color).not.toBe(rule.color);
 
-    // The rules text is unchanged and none of it moved into the group: the whole text of the
-    // body's paragraphs matches the fixture, line breaks read as spaces.
-    await expect(page.locator(".rich > p")).toHaveText(
-      rulesParagraphs(SUMMON_FEAT).map((text) => text.replace(/\s+/g, " ")),
-      { useInnerText: true },
-    );
+    // The printed paragraph now spans the introduction, prerequisites and benefit.
+    // The Benefit label becomes a heading and loses its colon. Keep every other word in order.
+    const printed = rulesParagraphs(SUMMON_FEAT).join(" ").replace("Benefit:", "Benefit");
+    const body = await page.locator(".rich > :is(p, h2.feat-benefit)").allInnerTexts();
+    expect(body.join(" ").replace(/\s+/g, " ")).toBe(printed.replace(/\s+/g, " "));
     await expect(page.locator(".rich > p", { hasText: SUMMON_NOTE })).toHaveCount(0);
   });
 }
