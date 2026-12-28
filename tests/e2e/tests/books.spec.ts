@@ -17,6 +17,7 @@ import {
   searchFor,
   storedMeta,
   visibleWithout,
+  waitControlled,
 } from "./helpers";
 
 const corpus = loadCorpus();
@@ -996,14 +997,66 @@ installedTest("A chapter page links the list-page kinds it holds, counted from i
     const expected = homeOrder.filter((kind) => counts.has(kind));
     await expect(links).toHaveCount(expected.length);
     for (const [index, kind] of expected.entries()) {
-      const link = links.nth(index);
-      await expect(link).toHaveText(`${labels[kind]} ${counts.get(kind)}`);
-      await expect(link).toHaveAttribute("href", `#/browse/kind/${kind}?source=${core.id}`);
+      const summary = links.nth(index);
+      await expect(summary).toHaveText(`${labels[kind]} ${counts.get(kind)}`);
+      await summary.click();
+      const list = summary.locator("..").getByRole("list");
+      const ids = [...under(node)].filter((entry) => kindOf.get(entry) === kind);
+      await expect(list.getByRole("link")).toHaveCount(ids.length);
+      expect(await rowIdsOf(page, list)).toEqual(ids);
+      await summary.click();
     }
   }
   expect(withLinks, "the Core Rulebook has chapters of list-page kinds").toBeGreaterThan(0);
   expect(withoutLinks, "the Core Rulebook has a rules-only chapter").toBeGreaterThan(0);
 });
+
+installedTest("Core Races distinguishes the Attributes links by race", async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 844 });
+  await page.goto("#/browse/book/advanced-race-guide/core-races");
+  await page.evaluate(() => { document.documentElement.style.fontSize = "200%"; });
+  const group = page.locator(".book-kinds details[data-keep=racial_trait]");
+  await group.locator("summary").click();
+  const names = ["Dwarves", "Elves", "Gnomes", "Half-Elves", "Half-Orcs", "Halflings", "Humans"];
+  await expect(group.getByRole("link", { name: /^Attributes / })).toHaveText(names.map(name => `Attributes (${name})`));
+  await expect(group.getByRole("link", { name: "Attributes (Elves)" }))
+    .toHaveAttribute("href", "#/entry/ref/racial-trait/elf/attributes?book=advanced-race-guide");
+  expect(await page.locator(".book-kinds").evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0);
+});
+
+installedTest("Distinct afflictions with identical section paths keep separate links", async ({ page }) => {
+  await page.goto("#/browse/book/game-mastery-guide/advanced-topics");
+  const group = page.locator(".book-kinds details[data-keep=affliction]");
+  await group.locator("summary").click();
+  const links = group.getByRole("link", { name: /^Ear Seekers/ });
+  await expect(links).toHaveText(["Ear Seekers (Hazards)", "Ear Seekers (Hazards) 2"]);
+  expect(await links.nth(0).getAttribute("href")).not.toBe(await links.nth(1).getAttribute("href"));
+});
+
+for (const width of [390, 1280]) {
+  installedTest(`Variant Rules opens just its two feats and Back keeps them open offline at ${width}px`, async ({ page, context }) => {
+    await page.setViewportSize({ width, height: 844 });
+    await waitControlled(page);
+    await context.setOffline(true);
+    const chapter = "#/browse/book/ultimate-combat/variant-rules";
+    await page.goto(chapter);
+    const group = page.getByRole("region", { name: "In this chapter" });
+    await group.getByText("Feats 2", { exact: true }).click();
+    const links = group.getByRole("link");
+    const names = ["Improved Called Shot", "Greater Called Shot"];
+    await expect(links).toHaveText(names);
+    for (const name of names) {
+      const slug = name.toLowerCase().replaceAll(" ", "-");
+      const link = group.getByRole("link", { name, exact: true });
+      await expect(link).toHaveAttribute("href", `#/entry/ref/feat/${slug}?book=ultimate-combat`);
+      await link.click();
+      await expect(page.getByTestId("entry-title")).toHaveText(name);
+      await page.goBack();
+      await expect(page).toHaveURL(new RegExp(`${chapter}$`));
+      await expect(links).toHaveText(names);
+    }
+  });
+}
 
 installedTest("The copyright is printed once, in the colophon at the bottom, each distinct notice once", async ({ page }) => {
   // The Council of Thieves Player's Guide carries the same notice twice, once as `© 2009` and

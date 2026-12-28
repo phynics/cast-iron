@@ -36,10 +36,10 @@ use cast_iron_schema::books::{
 use cast_iron_schema::{BookNode, BookTree, EntryId, EntryKind, LegacyBook, LegacySections};
 use leptos::prelude::*;
 use leptos::task::spawn_local;
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 /// The kinds a book holds, with their counts, in the order of Home's category directory. Empty
-/// kinds and Rules are left out: Rules have no list page, and the kind links only go to one.
+/// kinds and Rules are left out. The rules appear in the chapter text.
 pub fn kinds_in_book(counts: &[(EntryKind, usize)]) -> Vec<(EntryKind, usize)> {
     let (primary, more) = crate::views::categories::arrange(counts);
     primary.into_iter().chain(more).collect()
@@ -108,59 +108,136 @@ fn off_line() -> impl IntoView {
     }
 }
 
-/// `In this chapter`: a `.jump-list` of `{Kind} {count}` links to the book-filtered kind lists.
-fn kind_section(counts: &[(EntryKind, usize)], source: &str) -> AnyView {
-    let rows = counts
-        .iter()
-        .map(|&(kind, n)| {
-            let href = Route::browse_kind(kind)
-                .with_source(Some(source.to_owned()))
-                .href();
+/// Draw a chapter's entries only when the reader opens that kind. The book address
+/// on each entry keeps the book context, and Back reopens the same disclosure.
+fn kind_section(library: &Library, source: &str, node: &BookNode) -> Option<AnyView> {
+    let groups = kinds_under(node, |id| library.stub(id).map(|stub| stub.kind));
+    if groups.is_empty() {
+        return None;
+    }
+    let rows = groups
+        .into_iter()
+        .map(|(kind, entries)| {
+            let count = fmt::count(entries.len());
+            let library = library.clone();
+            let source = source.to_owned();
+            let opened = RwSignal::new(false);
+            let on_toggle = move |event: leptos::ev::Event| {
+                if !opened.get_untracked()
+                    && event_target::<web_sys::HtmlDetailsElement>(&event).open()
+                {
+                    opened.set(true);
+                }
+            };
             view! {
                 <li>
-                    <a class="jump" href=href>
-                        <span class="book-kind-label">{kind.label()}</span>" "
-                        <span class="book-kind-count">{fmt::count(n)}</span>
-                    </a>
+                    <details data-keep=kind.slug() on:toggle=on_toggle>
+                        <summary class="jump">
+                            <span class="book-kind-label">{kind.label()}</span>" "
+                            <span class="book-kind-count">{count}</span>
+                            {icons::chevron_right("disclosure-chevron")}
+                        </summary>
+                        {move || opened.get().then(|| {
+                            let links = chapter_links(&entries, &library, &source);
+                            view! { <ul class="rel-list">{links}</ul> }
+                        })}
+                    </details>
                 </li>
             }
         })
         .collect_view();
-    view! {
-        <section class="book-in-this-book" aria-labelledby="chapter-in-this-chapter-head">
-            <h2 id="chapter-in-this-chapter-head">"In this chapter"</h2>
-            <ul class="jump-list book-kinds">{rows}</ul>
-        </section>
-    }
-    .into_any()
+    Some(
+        view! {
+            <section class="book-in-this-book" aria-labelledby="chapter-in-this-chapter-head">
+                <h2 id="chapter-in-this-chapter-head">"In this chapter"</h2>
+                <ul class="jump-list book-kinds">{rows}</ul>
+            </section>
+        }
+        .into_any(),
+    )
 }
 
-/// The list-page kinds that a chapter node holds, with their counts, in Home category order.
-/// Every entry at or below the node counts once, whatever its placements.
+struct ChapterEntry {
+    id: EntryId,
+    section: String,
+}
+
+/// The catalog may give several entries the same title, even in one chapter.
+/// Use the section shown in the book, then the occurrence for identical paths.
+fn chapter_links(
+    entries: &[ChapterEntry],
+    library: &Library,
+    source: &str,
+) -> impl IntoView + use<> {
+    let mut counts = HashMap::new();
+    for entry in entries {
+        if let Some(stub) = library.stub(&entry.id) {
+            *counts.entry(stub.title.as_str()).or_insert(0) += 1;
+        }
+    }
+    let mut occurrences = HashMap::new();
+    entries
+        .iter()
+        .filter_map(|entry| {
+            let title = &library.stub(&entry.id)?.title;
+            let mut label = title.clone();
+            if counts[title.as_str()] > 1 {
+                if !entry.section.is_empty() {
+                    label = format!("{title} ({})", entry.section);
+                }
+                let n = occurrences.entry(label.clone()).or_insert(0);
+                *n += 1;
+                if *n > 1 {
+                    label = format!("{label} {n}");
+                }
+            }
+            let href = Route::entry_in_book(entry.id.clone(), source).href();
+            Some(view! { <li><a href=href>{label}</a></li> })
+        })
+        .collect_view()
+}
+
+/// Each listed entry belongs to its first placement in this chapter. The count
+/// and the links come from the same list, even for repeated or nested entries.
 fn kinds_under(
     node: &BookNode,
     kind_of: impl Fn(&EntryId) -> Option<EntryKind>,
-) -> Vec<(EntryKind, usize)> {
-    fn walk<'a>(node: &'a BookNode, seen: &mut HashSet<&'a EntryId>) {
+) -> Vec<(EntryKind, Vec<ChapterEntry>)> {
+    fn walk<'a>(
+        node: &'a BookNode,
+        path: &mut Vec<&'a str>,
+        visit: &mut impl FnMut(&'a EntryId, &[&str]),
+    ) {
         if let Some(entry) = &node.entry {
-            seen.insert(entry);
+            visit(entry, path);
         }
+        path.push(&node.title);
         for child in &node.children {
-            walk(child, seen);
+            walk(child, path, visit);
         }
+        path.pop();
     }
     let mut seen = HashSet::new();
-    walk(node, &mut seen);
-    let mut counts: Vec<(EntryKind, usize)> =
-        EntryKind::ALL.into_iter().map(|kind| (kind, 0)).collect();
-    for id in seen {
-        if let Some(kind) = kind_of(id)
-            && let Some(slot) = counts.iter_mut().find(|(k, _)| *k == kind)
+    let mut groups: HashMap<_, Vec<_>> = HashMap::new();
+    walk(node, &mut Vec::new(), &mut |id, path| {
+        if seen.insert(id)
+            && let Some(kind) = kind_of(id)
+            && kind != EntryKind::Rule
         {
-            slot.1 += 1;
+            groups.entry(kind).or_default().push(ChapterEntry {
+                id: id.clone(),
+                section: path.get(1..).unwrap_or_default().join(" › "),
+            });
         }
-    }
+    });
+    let counts: Vec<_> = groups
+        .iter()
+        .map(|(&kind, ids)| (kind, ids.len()))
+        .collect();
     kinds_in_book(&counts)
+        .into_iter()
+        .filter_map(|(kind, _)| groups.remove(&kind).map(|ids| (kind, ids)))
+        .collect()
 }
 
 /// What a book address says when the library holds no such book, in the words of a player. It
@@ -484,8 +561,7 @@ pub fn ChapterView(
                             source: source.clone(),
                             chapter: None,
                         };
-                        let kinds = kinds_under(node, |id| library.stub(id).map(|stub| stub.kind));
-                        let kinds = (!kinds.is_empty()).then(|| kind_section(&kinds, &source));
+                        let kinds = kind_section(&library, &source, node);
                         let text = chapter_body(&library, &source, &row.id, node, &row.path, &hide, kinds);
                         let steps = chapter_steps(tree, &rows, row, &hide);
                         let book_off = book_off.clone();
@@ -1180,9 +1256,22 @@ mod tests {
                 node("Unknown", Some("ref/other/x"), vec![]),
             ],
         );
+        let groups = kinds_under(&tree, kind_of);
+        assert_eq!(groups.len(), 2);
+        assert_eq!(groups[0].0, EntryKind::Spell);
+        assert_eq!(groups[0].1[0].id.as_str(), "ref/spell/s");
+        assert_eq!(groups[1].0, EntryKind::Skill);
         assert_eq!(
-            kinds_under(&tree, kind_of),
-            vec![(EntryKind::Spell, 1), (EntryKind::Skill, 3)]
+            groups[1]
+                .1
+                .iter()
+                .map(|e| (e.id.as_str(), e.section.as_str()))
+                .collect::<Vec<_>>(),
+            [
+                ("ref/skill/a", ""),
+                ("ref/skill/b", ""),
+                ("ref/skill/c", "One")
+            ]
         );
         let rules = node(
             "Combat",
