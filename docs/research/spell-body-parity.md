@@ -1,7 +1,7 @@
 # Reading spells from the body
 
-[Issue #134](https://github.com/phynics/cast-iron/issues/134) starts with the
-[proof required before removing duplicate fields](../decisions/2026-12-22-body-owns-printed-values.md).
+[Issue #134](https://github.com/phynics/cast-iron/issues/134) asked whether the compiler
+could recover the existing spell fields from the printed rows.
 The format 4 compiler still uses `[fields]`. The separate audit reads the same pinned
 corpus and builds its candidate in `target/spell-parity/`. It never edits a source file.
 
@@ -65,12 +65,12 @@ The six files in the two report directories also matched.
 - Torrent of Elemental Rage has no range row. Fey Gate and Spherescry have no effect
   rows. The reader leaves those fields absent.
 
-## What remains
+## How to use the audit
 
-There are no spell field discrepancies to send to the data repository for this pin.
-The next spell step is to exercise the format 5 reader and writer on a copy without
-the duplicate keys, keeping the summary. Require the same library bytes again before
-changing the corpus. Repeat this audit if the pin changes first.
+The [format 4 decision](../decisions/2026-12-28-keep-format-4-consistency-checks.md)
+keeps both copies and the existing drift checks. Use `cargo xtask spell-parity`
+to check all printed spell fields on a later pin. Record the tag and commit for
+each new result. The figures above apply only to v1.0.0.
 
 This comparison establishes equivalence to the pinned transcription. It cannot tell
 whether both copies inherited the same mistake from an import.
