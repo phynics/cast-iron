@@ -19,7 +19,7 @@
 
 [[release]]
 version = "1.8.0"
-date = "2026-12-28"
+date = "2026-12-29"
 corpus = "v1.2.0"
 app = [
   "Star a heading to return to it from Home, even offline.",
