@@ -1,4 +1,4 @@
-import type { Page } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 import { installedTest as test, expect, loadCorpus } from "./fixtures";
 import { allSpellRows, count, expectOnStrip, installLibrary, levelHead, listStrip, openSearch, stripLink, waitResults, visibleWithout, spellChoices } from "./helpers";
 
@@ -267,6 +267,53 @@ test("Opening Kind before the typing delay keeps the new query after dismissal",
   await expect(page).toHaveURL(/#\/search\?q=f$/);
   await expect(page.locator("#search-input")).toHaveValue("f");
   await waitResults(page, "f");
+});
+
+test("Tab and Shift+Tab stay in the Kind sheet and Escape returns to Kind", async ({ page }) => {
+  await page.setViewportSize(PHONE);
+  await installLibrary(page);
+  await openSearch(page, { keyboard: true });
+  await page.keyboard.type("fire");
+  await waitResults(page, "fire");
+  const kind = main(page).locator(".part-choice button");
+  const title = sheet(page).getByRole("heading", { name: "Kinds" });
+  const links = sheet(page).getByRole("link");
+  const all = sheet(page).getByRole("link", { name: /^All / });
+  const close = sheet(page).getByRole("button", { name: "Close" });
+  const focused = async (control: Locator) => {
+    await expect(control).toBeFocused();
+    await expect(control).toBeInViewport({ ratio: 0.99 });
+    await expect(control).toHaveCSS("outline-style", "solid");
+  };
+  for (const size of ["100%", "200%"]) {
+    await page.evaluate(size => { document.documentElement.style.fontSize = size; }, size);
+    await kind.press("Enter");
+    await focused(title);
+    await page.keyboard.press("Tab");
+    await focused(all);
+    await page.keyboard.press("Shift+Tab");
+    await focused(close);
+    await page.keyboard.press("Escape");
+    await focused(kind);
+
+    await page.keyboard.press("Enter");
+    await focused(title);
+    await page.keyboard.press("Shift+Tab");
+    await focused(close);
+    // Move the list to its far end before wrapping, so All has to scroll back into view.
+    await page.keyboard.press("Shift+Tab");
+    await focused(links.last());
+    await page.keyboard.press("Tab");
+    await focused(close);
+    await page.keyboard.press("Tab");
+    await focused(all);
+    await page.keyboard.press("Tab");
+    await focused(links.nth(1));
+    await page.keyboard.press("Shift+Tab");
+    await focused(all);
+    await page.keyboard.press("Escape");
+    await focused(kind);
+  }
 });
 
 test("Wrapped fields clear keyboard focus and leave room to read at 200% text", async ({ page }) => {
