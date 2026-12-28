@@ -1,7 +1,7 @@
 import { test, installedTest, expect, loadCorpus } from "./fixtures";
 import {
-  buildLibraryWithEntryPatch, buildUpdatedLibrary, corpusEntry, headingKeys, homeStars,
-  installLibrary, showAllStars, waitControlled, waitReady,
+  afterRouteFrame, buildLibraryWithEntryPatch, buildUpdatedLibrary, corpusEntry, headingKeys, homeStars,
+  installLibrary, showAllStars, waitControlled, waitHomeIdle, waitReady, writeMeta,
 } from "./helpers";
 
 const corpus = loadCorpus();
@@ -171,13 +171,82 @@ test("Heading stars distinguish repeated names, survive offline restart and keep
   }
   await showAllStars(page);
   const first = entry.title + " › " + names[0];
+  // Take focus as soon as Undo appears, before the delayed move to the next star.
+  await page.evaluate(() => {
+    const undo = document.querySelector<HTMLButtonElement>(".home-undo button")!;
+    const observer = new MutationObserver(() => {
+      if (!undo.hidden) {
+        observer.disconnect();
+        undo.focus();
+      }
+    });
+    observer.observe(undo, { attributes: true, attributeFilter: ["hidden"] });
+  });
   await section.getByRole("button", { name: "Star " + first, exact: true }).press("Enter");
   await expect(link(first)).toHaveCount(0);
   await expect(link(entry.title)).toBeVisible();
   await expect(link(entry.title + " › " + names[1])).toBeVisible();
-  await page.getByRole("button", { name: "Undo", exact: true }).press("Enter");
+  await afterRouteFrame(page);
+  await expect(page.getByRole("button", { name: "Undo", exact: true })).toBeFocused();
+  await page.keyboard.press("Enter");
   await expect(link(first)).toHaveAttribute("href", hash + "?a=" + keys[0]);
   await expect(section.getByRole("button", { name: "Star " + first, exact: true })).toBeFocused();
+});
+
+test("Heading stars follow the rendered race traits, folded class and active revision", async ({ page, server }) => {
+  test.setTimeout(180_000);
+  const dodge = "ref/feat/dodge";
+  const revision = buildLibraryWithEntryPatch("revised-heading", [dodge + "/teitr"], entry => {
+    entry.body.push({ t: "heading", level: 3, anchor: "revised-only", content: [{ t: "text", v: "Revised only" }] });
+  });
+  try {
+    await server.overlay(revision.dir);
+    await installLibrary(page);
+    await waitControlled(page);
+    await page.goto("#/");
+    await waitHomeIdle(page);
+    await writeMeta(page, "disabled_books", []);
+    await page.reload();
+    await waitHomeIdle(page);
+
+    const trigger = page.getByRole("button", { name: "Star a heading", exact: true });
+    const picker = page.getByRole("combobox", { name: "Heading to star" });
+    const wizard = corpusEntry("class", "Wizard");
+    expect(headingKeys(wizard).some(h => h.text.toLowerCase() === "archetypes by feature")).toBe(true);
+    await page.goto("#/entry/" + wizard.id);
+    await trigger.click();
+    await expect(picker).toBeVisible();
+    await expect(picker.locator("option").filter({ hasText: /archetypes by feature/i })).toHaveCount(0);
+
+    for (const [id, key, title] of [
+      ["ref/race/elf", "trait-keen-senses", /Elf › .*Keen Senses/i],
+      [dodge, "revised-only", /Dodge › Revised only/],
+    ] as const) {
+      const href = "#/entry/" + id;
+      await page.goto(href);
+      await trigger.click();
+      await picker.selectOption(key);
+      const star = page.locator(".heading-star .star-btn");
+      await expect(star).not.toHaveAttribute("aria-disabled", "true");
+      await star.click();
+      await expect(star).toHaveAttribute("aria-pressed", "true");
+      await page.goto("#/");
+      const link = homeStars(page).getByRole("link", { name: title });
+      await expect(link).toHaveAttribute("href", href + "?a=" + key);
+      await link.press("Enter");
+      await expect(page.locator("#h-" + key)).toBeFocused();
+      await expect(page.locator("#h-" + key)).toBeInViewport();
+    }
+    await page.goto("#/");
+    await waitHomeIdle(page);
+    await writeMeta(page, "disabled_books", ["the-elephant-in-the-room-feat-taxes-in-pathfinder"]);
+    await page.reload();
+    const gone = homeStars(page).getByRole("link", { name: /Dodge › Revised only/ });
+    await expect(gone).toHaveAttribute("href", "#/entry/" + dodge);
+    await expect(gone).toContainText("Open Dodge.");
+  } finally {
+    revision.cleanup();
+  }
 });
 
 test("Heading stars keep a missing heading and offer the parent after a library update", async ({ page, server }) => {

@@ -302,6 +302,20 @@ fn printed_book(text: &[Block]) -> Option<String> {
     Some(book.to_string())
 }
 
+pub(super) fn trait_body(layout: &Layout, race: &Race) -> (Vec<Block>, Option<String>) {
+    // The section that prints the traits of a race without entries becomes the list.
+    let titles: Vec<&str> = race
+        .alternates
+        .iter()
+        .filter(|item| item.entry.is_none())
+        .map(|item| item.title.as_str())
+        .collect();
+    match race_sections::take_alternates(&layout.body, &titles) {
+        Some((body, key)) => (body, Some(key)),
+        None => (layout.body.clone(), None),
+    }
+}
+
 impl RacePage {
     /// The page of a race whose facts are in the library, or `None`: the page then stays as printed.
     pub(crate) fn new(
@@ -310,7 +324,7 @@ impl RacePage {
         record: &RaceRecord,
         layout: &Layout,
         book: Option<&String>,
-    ) -> Option<Self> {
+    ) -> Option<(Self, Vec<super::entry_contents::Heading>)> {
         let session = use_context::<Session>()?;
         let race = Race::read(record, &layout.traits)?;
         let discovery = library.discovery();
@@ -335,17 +349,9 @@ impl RacePage {
                 }
             })
             .collect();
-        // The section that prints the traits of a race without entries becomes the list.
-        let titles: Vec<&str> = race
-            .alternates
-            .iter()
-            .filter(|item| item.entry.is_none())
-            .map(|item| item.title.as_str())
-            .collect();
-        let (body, old_key) = match race_sections::take_alternates(&layout.body, &titles) {
-            Some((body, key)) => (body, Some(key)),
-            None => (layout.body.clone(), None),
-        };
+        let (body, old_key) = trait_body(layout, &race);
+        // The individual traits still have headings after they become interactive rows.
+        let headings = super::entry_contents::destinations(&body);
         let total = listing.iter().filter(|item| item.is_on).count();
         let rows = race_sections::index_rows(
             &entry.title,
@@ -396,7 +402,7 @@ impl RacePage {
             library,
         };
         page.follow_link();
-        Some(page)
+        Some((page, headings))
     }
 
     fn data(self) -> Arc<Data> {

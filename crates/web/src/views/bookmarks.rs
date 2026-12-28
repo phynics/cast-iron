@@ -123,8 +123,11 @@ impl EntryStars {
         }
     }
 
-    pub(super) fn heading_picker(self, entry: &RuleEntry) -> Option<impl IntoView + use<>> {
-        let headings = entry_contents::headings(&entry.body);
+    pub(super) fn heading_picker(
+        self,
+        entry: &RuleEntry,
+        headings: Vec<entry_contents::Heading>,
+    ) -> Option<impl IntoView + use<>> {
         if headings.is_empty() {
             return None;
         }

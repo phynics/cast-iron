@@ -99,17 +99,24 @@ fn emptied(body: &[Block]) -> Vec<String> {
         .collect()
 }
 
+/// Link targets keep even the deepest headings. A stat block may absorb a
+/// heading completely, leaving no element for a link to land on.
+pub(super) fn destinations(body: &[Block]) -> Vec<Heading> {
+    let mut items = headings(body);
+    let gone = emptied(body);
+    items.retain(|h| !gone.contains(&h.anchor));
+    items
+}
+
 /// The outline stops: body headings minus publication names and headings without text, and on a
 /// very long page minus its deepest levels. The filtered list keeps the renderer's keys, so every
 /// remaining link still reaches its heading, and a heading that the list leaves out keeps its
 /// address.
 fn contents(body: &[Block], publication_titles: &[String]) -> Vec<Heading> {
-    let emptied = emptied(body);
     limit_depth(
-        headings(body)
+        destinations(body)
             .into_iter()
             .filter(|heading| !is_publication_heading(heading, publication_titles))
-            .filter(|heading| !emptied.contains(&heading.anchor))
             .collect(),
     )
 }

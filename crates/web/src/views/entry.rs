@@ -1065,7 +1065,6 @@ fn EntryView(
         && !hide_body
     {
         true => {
-            let read = class_summary::read(&entry.fields, &entry.body);
             let list = indexes
                 .spell_lists
                 .as_deref()
@@ -1079,12 +1078,6 @@ fn EntryView(
                         .or_else(|| Some((borrowed()?, true)))
                 })
                 .filter(|(list, _)| !list.levels.is_empty());
-            let body = class_summary::without(&entry.body, &read.consumed);
-            let mut body = also_available::link_names(
-                body,
-                &indexes.capstone_names,
-                &also_available::capstones_id(),
-            );
             // The races with an option for the class (#942). The list takes the place of the
             // printed line that only says where to look.
             let race_list = indexes
@@ -1097,16 +1090,12 @@ fn EntryView(
                         discovery.is_eligible(race.as_str())
                     })
                 });
-            if race_list.is_some() {
-                body.retain(|block| !is_favored_placeholder(block));
-            }
-            let bonus_at = class_summary::spells_per_day_table(&body).map(|table| table + 1);
-            // The spell columns and the table of spells known get a part of their own (#1159).
-            let (body, spell_part) =
-                match spell_table::take(&body, kind == EntryKind::PrestigeClass) {
-                    Some((body, part)) => (body, Some(part)),
-                    None => (body, None),
-                };
+            let ClassText {
+                summary,
+                body,
+                bonus_at,
+                spell_part,
+            } = class_text(&entry, &indexes.capstone_names, race_list.is_some());
             // The sections and the index come from the body that is rendered, so the heading keys
             // they name are the ones on the page.
             // A class lists its archetypes as rows in the Archetypes section, in place of the
@@ -1119,7 +1108,7 @@ fn EntryView(
             // The list opens at the Archetypes heading, so the body must have one: a page whose
             // heading the section reader does not find keeps its blurbs, its matrix and its panel.
             let has_list = list.is_some();
-            let (body, folded_key) = match fold_archetypes(&rows, &body) {
+            let (body, folded_key) = match fold_archetypes(!rows.is_empty(), &body) {
                 Some((folded, key)) => (folded, Some(key)),
                 None => (body, None),
             };
@@ -1202,7 +1191,7 @@ fn EntryView(
             }
             // Table 1–3 is where a reader looks up the bonus spells of a high ability (#1160).
             if let Some(at) = bonus_at {
-                let ability = class_summary::bonus_spells_ability(&body, &read.summary.casting);
+                let ability = class_summary::bonus_spells_ability(&body, &summary.casting);
                 let line = class_summary::bonus_spells_line(ability);
                 inserts.push((at, bonus_spells_link(line)));
             }
@@ -1223,7 +1212,7 @@ fn EntryView(
             let has_index = index.is_some();
             let head = view! {
                 {class_page.map(ClassPage::mode)}
-                {class_card(&read.summary)}
+                {class_card(&summary)}
                 {list.map(|(list, borrowed)| spell_box(list, borrowed))}
                 {index}
             };
@@ -1237,7 +1226,7 @@ fn EntryView(
                 true => archetype_rows(&library, &entry.id, &indexes),
                 false => Vec::new(),
             };
-            match fold_archetypes(&rows, &rendered_body) {
+            match fold_archetypes(!rows.is_empty(), &rendered_body) {
                 Some((body, key)) => {
                     indexes.archetypes_in_page = true;
                     archetype_count = rows.len();
@@ -1252,15 +1241,18 @@ fn EntryView(
     // A race page opens with its card, and each standard trait has a heading of its own (#1084).
     let mut race_inserts = Vec::new();
     let mut race_page = None;
+    let mut trait_headings = None;
     let (page_head, rendered_body, race_features) = match kind == EntryKind::Race && !hide_body {
         true => {
             let layout = race_sections::lay_out(&rendered_body, indexes.listed.as_ref());
             // With the facts of the race the reader can pick alternate traits (#1104).
-            race_page = indexes
+            let interactive = indexes
                 .race
                 .as_ref()
                 .and_then(|race| RacePage::new(&library, &entry, race, &layout, book.as_ref()));
-            if let Some(page) = race_page {
+            if let Some((page, headings)) = interactive {
+                race_page = Some(page);
+                trait_headings = Some(headings);
                 let (body, inserts) = page.body();
                 race_inserts = inserts;
                 (Some((page.head(), true)), body, Some(Vec::new()))
@@ -1301,6 +1293,8 @@ fn EntryView(
             (head, rendered_body, None)
         }
     };
+    let destinations =
+        trait_headings.unwrap_or_else(|| entry_contents::destinations(&rendered_body));
     // Classes and races build their own index. Every other kind uses the visible headings.
     let has_own_head = is_class || kind == EntryKind::Race;
     let page_head = match page_head {
@@ -1538,7 +1532,7 @@ fn EntryView(
                 {addon_base}
             </div>
             {facts}
-            {stars.heading_picker(&entry)}
+            {stars.heading_picker(&entry, destinations)}
             {combines}
             {use_weapon}
             {super::spells::versions(&library, &entry.id)}
@@ -1580,6 +1574,93 @@ fn EntryView(
     }
 }
 
+/// The class summary and the text left after its card and spell tables are extracted.
+struct ClassText {
+    summary: class_summary::ClassSummary,
+    body: Vec<Block>,
+    bonus_at: Option<usize>,
+    spell_part: Option<spell_table::Part>,
+}
+
+fn class_text(entry: &RuleEntry, capstone_names: &[String], has_race_list: bool) -> ClassText {
+    let read = class_summary::read(&entry.fields, &entry.body);
+    let body = class_summary::without(&entry.body, &read.consumed);
+    let mut body =
+        also_available::link_names(body, capstone_names, &also_available::capstones_id());
+    if has_race_list {
+        body.retain(|block| !is_favored_placeholder(block));
+    }
+    let bonus_at = class_summary::spells_per_day_table(&body).map(|table| table + 1);
+    // The spell columns and the table of spells known get a part of their own (#1159).
+    let (body, spell_part) = match spell_table::take(&body, entry.kind == EntryKind::PrestigeClass)
+    {
+        Some((body, part)) => (body, Some(part)),
+        None => (body, None),
+    };
+    ClassText {
+        summary: read.summary,
+        body,
+        bonus_at,
+        spell_part,
+    }
+}
+
+/// Home needs only the parts of an entry that determine its heading keys.
+/// Match the reader's effective revision, class tables, archetypes and race traits
+/// without loading unrelated panels or creating a page and its interactive state.
+pub(super) async fn has_heading(
+    library: &Library,
+    id: &EntryId,
+    anchor: &str,
+) -> Result<bool, crate::library::LibraryError> {
+    let mut entry = library.entry(id).await?;
+    let revisions = if needs(entry.kind).relations {
+        library.revisions().await?
+    } else {
+        None
+    };
+    if let Some(view) = revisions.as_ref().map(|r| r.view())
+        && view.for_revision(id).is_none()
+        && let Some(active) = view.in_force(id)
+    {
+        if !active.is_revised() {
+            return Ok(false);
+        }
+        entry = revisions::effective_entry(&entry, &library.entry(&active.revision).await?);
+    }
+    let body = match entry.kind {
+        EntryKind::Race => {
+            let listed = race_traits::read_listed(library, &entry).await;
+            let layout = race_sections::lay_out(&entry.body, listed.as_ref());
+            if let Some(facts) = library.race_facts().await?
+                && let Some(record) = facts.of(id)
+                && let Some(race) = crate::race_build::Race::read(record, &layout.traits)
+            {
+                race_cart::trait_body(&layout, &race).0
+            } else {
+                layout.body
+            }
+        }
+        EntryKind::Class | EntryKind::PrestigeClass | EntryKind::Rule => {
+            // Linking capstone names and dropping the favored paragraph change
+            // no heading, so neither needs a second shard read on Home.
+            let body = if entry.kind == EntryKind::Rule {
+                entry.body
+            } else {
+                class_text(&entry, &[], false).body
+            };
+            let has_rows = entry.kind != EntryKind::PrestigeClass
+                && revisions
+                    .is_some_and(|r| !r.graph().sources_of(id, RelationKind::Archetype).is_empty());
+            fold_archetypes(has_rows, &body).map_or(body, |(folded, _)| folded)
+        }
+        _ => entry.body,
+    };
+    Ok(entry_contents::destinations(&body)
+        .iter()
+        .any(|h| h.anchor == anchor))
+}
+
 /// The rows of the archetype list of the page `id`: none when nothing is an archetype of it.
 fn archetype_rows(library: &Library, id: &EntryId, indexes: &Indexes) -> Vec<archetypes::Row> {
     indexes
@@ -1591,8 +1672,8 @@ fn archetype_rows(library: &Library, id: &EntryId, indexes: &Indexes) -> Vec<arc
 
 /// The body without its archetype blurbs, and the heading that the list goes under. `None` when the
 /// page has no rows or no such heading: its text stays as it is.
-fn fold_archetypes(rows: &[archetypes::Row], body: &[Block]) -> Option<(Vec<Block>, String)> {
-    if rows.is_empty() {
+fn fold_archetypes(has_rows: bool, body: &[Block]) -> Option<(Vec<Block>, String)> {
+    if !has_rows {
         return None;
     }
     let folded = archetypes::fold_body(body)?;

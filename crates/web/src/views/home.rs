@@ -33,10 +33,14 @@ struct Starred {
 
 /// Moves focus to the star at `index` in the Starred list, or to the last one when the list is
 /// shorter now. Runs after two frames, when the list has been drawn again without the removed row.
-fn focus_star_near(index: usize) {
+fn focus_star_near(index: usize, ticket: FocusTicket) {
     use wasm_bindgen::JsCast;
     request_animation_frame(move || {
         request_animation_frame(move || {
+            // A fast keyboard user may already have moved to Undo.
+            if ticket.verdict() != crate::focus_guard::Verdict::Proceed {
+                return;
+            }
             let Some(document) = web_sys::window().and_then(|window| window.document()) else {
                 return;
             };
@@ -91,11 +95,10 @@ fn starred_name(library: &Library, row: &Starred, note: Option<&'static str>) ->
         let id = row.key.id.clone();
         let library = library.clone();
         let missing = local_resource(async move {
-            library.entry(&id).await.is_ok_and(|entry| {
-                !super::entry_contents::headings(&entry.body)
-                    .iter()
-                    .any(|h| h.anchor == anchor)
-            })
+            matches!(
+                super::entry::has_heading(&library, &id, &anchor).await,
+                Ok(false)
+            )
         });
         view! {
             <a class="home-heading" href=move || missing.get().map(|gone| if gone { parent_link.clone() } else { link.clone() })>
@@ -467,6 +470,7 @@ pub fn Home() -> impl IntoView {
                                 <button class="btn star-btn is-on" type="button" id=star_id(&row.key) aria-label=star_name aria-pressed="true" aria-disabled=move || unstarring.get().then_some("true") on:click=move |_| {
                                     if unstarring.get_untracked() { return; }
                                     unstarring.set(true);
+                                    let ticket = FocusTicket::take();
                                     let key = key.clone();
                                     let snapshot = bookmark_snapshot.clone();
                                     let library = library.clone();
@@ -487,7 +491,7 @@ pub fn Home() -> impl IntoView {
                                                     let _ = title.focus();
                                                 } else if !emptied {
                                                     // The row is gone; the next star, or the last, takes the focus.
-                                                    focus_star_near(index);
+                                                    focus_star_near(index, ticket);
                                                 }
                                             }
                                             Err(error) => star_error.set(Some(format!("Could not unstar this entry: {error}"))),

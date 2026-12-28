@@ -554,7 +554,7 @@ Pool, result and list belong to the page and clear when the reader leaves it.
 10. `Refers to` and `Mentioned in` (see Reference panels).
 11. The entry footer: each distinct copyright notice, the licence sentence with `Legal and attribution`, and a closed `Provenance` disclosure.
 
-**Star a heading** opens a picker below the entry metadata. It offers the same headings as Share.
+**Star a heading** opens a picker below the entry metadata. It offers headings in the current text, including racial traits and active revisions.
 The star beside the picker saves the chosen heading. The title star always saves the whole entry.
 Home names the entry and heading together, including the enclosing heading for repeated names.
 If a heading goes away, its row explains the change and links to the parent entry.
