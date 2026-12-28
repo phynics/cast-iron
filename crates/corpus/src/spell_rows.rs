@@ -144,14 +144,15 @@ fn levels(value: &[Inline]) -> Option<Vec<SpellLevel>> {
 }
 
 fn names(text: &str, known: &[&str]) -> Option<Vec<String>> {
-    let mut found = BTreeSet::new();
+    let mut found = Vec::new();
     for part in text.split(',') {
         let word = part.trim().to_ascii_lowercase();
-        if !known.contains(&word.as_str()) || !found.insert(word) {
+        if !known.contains(&word.as_str()) || found.contains(&word) {
             return None;
         }
+        found.push(word);
     }
-    Some(found.into_iter().collect())
+    Some(found)
 }
 
 // Brackets may qualify the school without stating a descriptor. An alternative
@@ -169,7 +170,11 @@ fn bracket(text: &str) -> Option<Vec<String>> {
     let text = text.strip_suffix(", see text").unwrap_or(text);
     if let Some((before, last)) = text.split_once(" or ") {
         let before = before.strip_suffix(',').unwrap_or(before);
-        return names(&format!("{before}, {last}"), DESCRIPTORS);
+        // Only alternatives are alphabetical in the library. Ordinary lists
+        // keep their printed order (Gate has "creation, calling").
+        let mut choices = names(&format!("{before}, {last}"), DESCRIPTORS)?;
+        choices.sort();
+        return Some(choices);
     }
     names(text, DESCRIPTORS)
 }
@@ -322,7 +327,7 @@ mod tests {
         let (fields, refused) = read_rows(vec![
             row("School", "conjuration [see text]"),
             level,
-            row("Subschool", "creation"),
+            row("Subschool", "creation, calling"),
             row("Descriptors", "water, cold"),
             row("Casting Time", "1 round"),
             row("Components", "V, S"),
@@ -337,8 +342,8 @@ mod tests {
             fields,
             SpellFields {
                 school: "conjuration".into(),
-                subschools: vec!["creation".into()],
-                descriptors: vec!["cold".into(), "water".into()],
+                subschools: vec!["creation".into(), "calling".into()],
+                descriptors: vec!["water".into(), "cold".into()],
                 levels: [
                     ("Bloodrager", 2),
                     ("Bard", 0),
