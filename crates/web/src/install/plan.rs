@@ -211,7 +211,6 @@ pub fn download_bytes(next: &ContentManifest, installed: Option<&ContentManifest
 pub struct InstallPlan {
     manifest: ContentManifest,
     verified: Vec<bool>,
-    claimed: Vec<bool>,
     /// Bytes that the current attempt for each file has received. They move the progress bar and
     /// prove nothing: only `verified` counts a file as done.
     received: Vec<u64>,
@@ -227,7 +226,6 @@ impl InstallPlan {
         Ok(Self {
             manifest,
             verified: vec![false; n],
-            claimed: vec![false; n],
             received: vec![0; n],
             installed: vec![None; n],
         })
@@ -266,11 +264,27 @@ impl InstallPlan {
         self.received[index] = bytes;
     }
 
-    /// Hands out the next file that is neither verified nor taken, or `None` when none is left.
-    pub fn claim_next(&mut self) -> Option<usize> {
-        let index = (0..self.file_count()).find(|&i| !self.verified[i] && !self.claimed[i])?;
-        self.claimed[index] = true;
-        Some(index)
+    /// Build the shared queue once, after resume and reuse have verified their files.
+    /// Start the largest transfer first. Interleave the smaller and larger halves in
+    /// ascending order so that small files are spread out and the later workers have
+    /// more bytes to take on when the largest transfer releases its worker (#1285).
+    pub fn download_order(&self) -> Vec<usize> {
+        let mut pending: Vec<_> = (0..self.file_count())
+            .filter(|&i| !self.verified[i])
+            .collect();
+        cast_iron_sort::sort_by_key(&mut pending, |&i| self.file(i).bytes);
+        let mut order = Vec::with_capacity(pending.len());
+        if let Some(largest) = pending.pop() {
+            order.push(largest);
+            let (small, large) = pending.split_at(pending.len().div_ceil(2));
+            for (i, &file) in small.iter().enumerate() {
+                order.push(file);
+                if let Some(&other) = large.get(i) {
+                    order.push(other);
+                }
+            }
+        }
+        order
     }
 
     #[cfg(test)]
@@ -737,16 +751,33 @@ mod tests {
     }
 
     #[test]
+    fn downloads_start_with_the_largest_then_alternate_size_halves() {
+        let mut m = manifest();
+        for (row, bytes) in m.files.iter_mut().zip([200, 50, 400, 100, 250]) {
+            row.bytes = bytes;
+        }
+        let mut plan = InstallPlan::new(m).unwrap();
+        assert_eq!(plan.download_order(), [2, 1, 0, 3, 4]);
+        // Split only the missing files, even when the largest is already cached.
+        plan.mark_verified(2);
+        assert_eq!(plan.download_order(), [4, 1, 0, 3]);
+        plan.mark_verified(1);
+        plan.mark_verified(4);
+        assert_eq!(plan.download_order(), [0, 3]);
+        plan.mark_verified(0);
+        assert_eq!(plan.download_order(), [3]);
+        plan.mark_verified(3);
+        assert!(plan.download_order().is_empty());
+    }
+
+    #[test]
     fn plan_hands_out_each_unverified_file_once_and_resumes() {
         let mut plan = InstallPlan::new(manifest()).unwrap();
         assert_eq!(plan.progress().percent(), 0);
         plan.mark_verified(0);
         plan.mark_verified(4);
-        let mut claimed = vec![];
-        while let Some(i) = plan.claim_next() {
-            claimed.push(i);
-        }
-        assert_eq!(claimed, vec![1, 2, 3]);
+        let claimed = plan.download_order();
+        assert_eq!(claimed, vec![3, 1, 2]);
         assert!(!plan.is_complete());
         assert_eq!(plan.remaining_bytes(), 300);
         for i in claimed {
