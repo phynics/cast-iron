@@ -25,6 +25,7 @@ app = [
   "Chapter categories stay within the screen as they open on narrow phones with enlarged text.",
   "Share a rule or heading by section and return from download setup to read it without installing the library.",
   "Home now starts its categories with Spells, Creatures, Feats and Items.",
+  "On iPhone, the header and bottom tabs stay visible when you open a result deep in Search.",
   "The app takes less space and does less work when opening Home and searching your books.",
   "Feat pages separate prerequisites and benefits, then show the next feats and a link to the whole chain.",
   "Library downloads start the largest file first and spread out smaller requests to shorten the wait at the end.",

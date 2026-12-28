@@ -135,7 +135,7 @@ test("A browser that refuses its store says why in plain words, and Try again re
   await expect(page.getByRole("heading", { level: 1, name: STORAGE_HEADING, exact: true })).toBeVisible();
   // The masthead renders: the brand link, and no navigation.
   await expect(page.locator("header.app-header .brand")).toBeVisible();
-  await expect(page.locator("header.app-header nav")).toHaveCount(0);
+  await expect(page.locator('nav[aria-label="Primary"]')).toHaveCount(0);
   await expect(page.getByRole("alert")).toHaveText(STORAGE_WHAT);
   await expect(page.getByText(STORAGE_NEXT, { exact: true })).toBeVisible();
   // The engine's words stay out of sight: the alert and the visible text name no error.

@@ -512,6 +512,38 @@ fn follow_book_choice(library: Library) {
     });
 }
 
+/// Keep the fixed phone tabs outside the masthead that Search hides (#1292).
+/// Move the same links only at the breakpoint. On wide screens they follow
+/// the brand in both the row and the keyboard order.
+fn place_primary_nav(header: NodeRef<leptos::html::Header>, nav: NodeRef<leptos::html::Nav>) {
+    use wasm_bindgen::JsCast;
+
+    let phone = views::util::matches_media("(max-width: 47.99rem)");
+    views::util::effect(move || {
+        let (Some(header), Some(nav)) = (header.get(), nav.get()) else {
+            return;
+        };
+        let in_header = !phone.get();
+        if header.contains(Some(&nav)) == in_header {
+            return;
+        }
+        // Reparenting blurs a focused link. Keep it without scrolling the page.
+        let focused = nav.query_selector(":focus").ok().flatten();
+        if in_header {
+            if let Some(brand) = header.first_element_child() {
+                let _ = brand.after_with_node_1(&nav);
+            }
+        } else {
+            let _ = header.after_with_node_1(&nav);
+        }
+        if let Some(link) = focused.and_then(|el| el.dyn_into::<web_sys::HtmlElement>().ok()) {
+            let options = web_sys::FocusOptions::new();
+            options.set_prevent_scroll(true);
+            let _ = link.focus_with_options(&options);
+        }
+    });
+}
+
 /// The frame around every screen once a library is ready.
 #[component]
 fn Reader(library: Library) -> impl IntoView {
@@ -617,15 +649,18 @@ fn Reader(library: Library) -> impl IntoView {
     field.install_shortcuts();
     let scroll = window_event_listener(leptos::ev::scroll, |_| route::remember_scroll());
     on_cleanup(move || scroll.remove());
+    let header = NodeRef::new();
+    let nav = NodeRef::new();
+    place_primary_nav(header, nav);
 
     view! {
         <div class="app" class:on-search=move || matches!(current.get(), Route::Search { .. })>
-            <header class="app-header">
+            <header class="app-header" node_ref=header>
                 <a class="brand" href=Route::Home.href()>
                     <span class="brand-mark" aria-hidden="true"></span>
                     <span class="sr-only">{APP_NAME}</span>
                 </a>
-                <nav aria-label="Primary">
+                <nav class="primary-nav" aria-label="Primary" node_ref=nav>
                     <NavLink label="Home" route=Route::Home />
                     <NavLink label="Books" route=Route::books() />
                     <NavLink label="Tools" route=Route::Quick />

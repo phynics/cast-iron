@@ -1,5 +1,5 @@
 import { expect, installedTest as test, loadCorpus, type Locator, type Page } from "./fixtures";
-import { afterRouteFrame, installLibrary, searchStrip, waitControlled, waitResults } from "./helpers";
+import { afterRouteFrame, installLibrary, searchField, searchIcon, searchStrip, waitControlled, waitResults } from "./helpers";
 
 test.use({ viewport: { width: 402, height: 874 }, hasTouch: true });
 
@@ -85,6 +85,56 @@ test("Switching Known back to Per day keeps the last rows under the pinned strip
   await expect.poll(left).toBe(90);
 });
 
+// This guards the structure from the iPhone experiment. Safari can still hit
+// invisible links, so verifying the paint itself needs screenshots on iPhone.
+async function phoneBars(page: Page, topBar: "search" | "header") {
+  const nav = page.getByRole("navigation", { name: "Primary" });
+  await expect(page.locator('nav[aria-label="Primary"]')).toHaveCount(1);
+  await expect(page.locator('.app > header.app-header + nav[aria-label="Primary"]')).toHaveCSS("position", "fixed");
+  await expect(nav).toBeInViewport({ ratio: 1 });
+  await expect(nav.getByRole("link")).toHaveText(["Home", "Books", "Tools", "Settings"]);
+  if (topBar === "search") {
+    await expect(page.locator("header.app-header")).toBeHidden();
+    await expect(searchField(page)).toBeInViewport();
+  } else {
+    await expect(searchField(page)).toBeHidden();
+    await expect(searchIcon(page)).toBeInViewport();
+  }
+}
+
+test("Primary tabs keep focus across the header breakpoint and work in Search (#1292)", async ({ page, browserName }) => {
+  await page.goto("#/quick");
+  await expect(page.getByRole("heading", { name: "Tools", level: 1 })).toBeVisible();
+  await afterRouteFrame(page);
+  const nav = page.getByRole("navigation", { name: "Primary" });
+  const tools = nav.getByRole("link", { name: "Tools" });
+  await tools.focus();
+  await page.setViewportSize({ width: 768, height: 844 });
+  await expect(page.locator('header.app-header > .brand + nav[aria-label="Primary"]')).toBeVisible();
+  await expect(tools).toBeFocused();
+  const tab = browserName === "webkit" ? "Alt+Tab" : "Tab";
+  await page.keyboard.press(tab);
+  const settings = nav.getByRole("link", { name: "Settings" });
+  await expect(settings).toBeFocused();
+  await page.keyboard.press(tab);
+  const action = page.locator("header .header-action-btn");
+  if (await action.isVisible()) {
+    await expect(action).toBeFocused();
+    await page.keyboard.press(tab);
+  }
+  await expect(searchIcon(page)).toBeFocused();
+  await settings.focus();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await phoneBars(page, "header");
+  await expect(settings).toBeFocused();
+  await page.keyboard.press("/");
+  await expect(searchField(page)).toBeFocused();
+  await phoneBars(page, "search");
+  await settings.tap();
+  await expect(settings).toHaveAttribute("aria-current", "page");
+  await phoneBars(page, "header");
+});
+
 test("A deep spell result opens at the title and Back restores the filtered row (#1272)", async ({ page }) => {
   const search = "#/search?q=fire&kind=spell";
   await page.goto(search);
@@ -101,6 +151,7 @@ test("A deep spell result opens at the title and Back restores the filtered row 
   await afterRouteFrame(page);
   const searchY = await offset(page);
   expect(searchY).toBeGreaterThan(1500);
+  await phoneBars(page, "search");
   const at = await top(link);
   const searchId = await page.evaluate(() => history.state.scrollId);
   // Safari can report zero on the loading view, then bring the old offset back.
@@ -149,6 +200,7 @@ test("A deep spell result opens at the title and Back restores the filtered row 
   await expect(title).toHaveText(entry.title);
   await afterRouteFrame(page);
   await expect(title).toBeInViewport();
+  await phoneBars(page, "header");
   expect(await offset(page)).toBe(0);
   await expect(root).toHaveAttribute("data-restoring", "");
 
@@ -160,11 +212,13 @@ test("A deep spell result opens at the title and Back restores the filtered row 
   await expect.poll(() => new URL(page.url()).hash).toBe(search);
   await expect(link).toBeFocused();
   await expect(searchStrip(page).getByRole("button")).toContainText("Spells");
+  await phoneBars(page, "search");
   await afterRouteFrame(page);
   expect(Math.abs(await top(link) - at)).toBeLessThan(2);
   await page.goForward();
   await expect(title).toHaveText(entry.title);
   await expect.poll(() => offset(page)).toBe(120);
+  await phoneBars(page, "header");
   expect(await early()).toEqual([searchY]);
 
   // Forward left Search without pressing a link. Only its position is restored.
