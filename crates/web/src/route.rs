@@ -1675,7 +1675,7 @@ fn facet_pair((field, value): &(String, String)) -> String {
 
 /// The fields of a spell list's filters, in the order of the address. Each is a key of its own:
 /// `?school=evocation&save=will`.
-const SPELL_FILTERS: [&str; 4] = ["school", "save", "cast", "book"];
+const SPELL_FILTERS: [&str; 5] = ["school", "save", "cast", "book", "spell_level"];
 
 /// The filters of a spell list's query, in order, each value once. A value is a word that the app
 /// chose, in lower case.

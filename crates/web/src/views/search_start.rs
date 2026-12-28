@@ -70,7 +70,7 @@ pub fn SearchStart() -> impl IntoView {
             let _ = store::clear_continue_points().await;
         });
     });
-    move || {
+    let history = move || {
         let searches = searches.get()?;
         revision.track();
         let viewed = recents.with(|recents| recent::viewed(&library, recents));
@@ -121,5 +121,6 @@ pub fn SearchStart() -> impl IntoView {
             }
         });
         Some(view! { {words}{rows} }.into_any())
-    }
+    };
+    view! { {super::saved_searches::saved()}{history} }
 }

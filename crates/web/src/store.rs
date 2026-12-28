@@ -52,6 +52,7 @@ pub const KEY_RECENT: &str = "recent";
 /// One continue point per book, newest first. See [`ContinuePoint`].
 pub const KEY_CONTINUE_POINTS: &str = "continue_points";
 pub const KEY_RECENT_SEARCHES: &str = "recent_searches";
+pub const KEY_SAVED_SEARCHES: &str = "saved_searches";
 pub const KEY_ID_MIGRATION: &str = "id_migration";
 /// Set once the stored disabled set has been read under the merged book ids. A book source id
 /// can change while an install keeps its stored choices; this marker makes that rewrite happen

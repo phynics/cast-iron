@@ -188,4 +188,7 @@ largest_file_bytes = 30860000
 # add 41,614 bytes over 5,479,034. Measured 5,520,648 bytes before merging main.
 # With the encounter, filter and summon changes through 7239bf76, the combined build
 # measures 5,526,657 bytes (+6,009). Keep about 4 KB of room.
-wasm_bytes = 5530700
+# Local saved searches, sending filtered lists and filtering by class spell level (#1325, #1327)
+# add the editor, persistence and links to the app without changing the library.
+# First build measured 5,554,552 bytes. Keep about 4 KB of room.
+wasm_bytes = 5559000

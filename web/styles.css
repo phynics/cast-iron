@@ -14385,3 +14385,51 @@ button.cast-cell:enabled {
 .form-scope > a:first-child + a {
   margin-inline-end: var(--space-3);
 }
+
+/* Saving and sending use the same list choices, each with one inline panel. */
+.search-actions:not([hidden]),
+.saved-searches li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  column-gap: var(--space-3);
+  min-width: 0;
+}
+
+.search-actions .text-btn,
+.saved-searches :is(a, button) {
+  display: flex;
+  align-items: center;
+  min-height: var(--touch);
+}
+
+.search-actions [role="status"] {
+  color: var(--ink-muted);
+  font-size: var(--step--1);
+}
+
+.search-actions:has(.entry-sharing),
+.search-tools > :is(.notice, .hint) {
+  flex-basis: 100%;
+}
+
+.saved-searches {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.saved-searches li {
+  border-bottom: var(--border);
+}
+
+.saved-searches a,
+.saved-searches li > span {
+  flex: 1 1 12rem;
+  min-width: 0;
+  overflow-wrap: break-word;
+}
+
+.search-editor .error:empty {
+  display: none;
+}

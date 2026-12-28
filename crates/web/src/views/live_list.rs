@@ -331,7 +331,6 @@ fn page(
             revisions.rows().source_of(&stub.id).map(str::to_string)
         }),
     };
-    let has_books = !books.is_empty();
     let facets: LoadedFacets =
         {
             let (library, all) = (library.clone(), all.clone());
@@ -484,7 +483,7 @@ fn page(
             .iter()
             .filter(|spec| Some(spec.field) != strip.map(|strip| strip.field))
             .copied()
-            .chain(has_books.then_some(categories::BOOK_MENU))
+            .chain(source.is_none().then_some(categories::BOOK_MENU))
             .collect(),
         strip,
         order,
@@ -975,6 +974,8 @@ fn page(
                 {strip}
                 <div class="list-main">
                     {row}
+                    {(matches!(kind, EntryKind::Creature | EntryKind::Spell) && !adds)
+                        .then(|| super::saved_searches::list(edit, facets))}
                     <p class="muted list-count" class:sr-only=move || !creatures && wide.get() && !is_narrowed.get()
                         role="status" aria-live="polite">{count_line}</p>
                     <div class="muted list-note" role="status" aria-atomic="false">{left_out}</div>
@@ -1001,8 +1002,8 @@ fn strip_choices(applied: &Facets, kind: EntryKind) -> usize {
         .count()
 }
 
-/// The books that hold the rows, for the filter by book: those that the reader has on. Empty when
-/// there is only one, which is no choice. `also` names one more book of an entry.
+/// The active books that hold the rows. Even a sole book can be named by a saved or shared
+/// filter. `also` names one more book of an entry.
 fn book_values(
     library: &Library,
     all: &[EntryStub],
@@ -1021,9 +1022,6 @@ fn book_values(
 
 /// The values of a filter by book with the titles that the reader sees.
 pub(super) fn named_books(library: &Library, values: Vec<FacetValue>) -> Vec<FacetValue> {
-    if values.len() < 2 {
-        return Vec::new();
-    }
     register_facet_titles(
         categories::BOOK_MENU.field,
         values.iter().map(|value| {

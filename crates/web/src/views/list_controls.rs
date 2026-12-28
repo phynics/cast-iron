@@ -106,8 +106,11 @@ impl MenuFields {
     }
 
     fn holds(&self, field: &str) -> bool {
-        self.read(|facets| !facets.values(field).is_empty())
+        // Keep a sole book in the filter data for incoming links, but don't offer
+        // a menu with no choice unless the reader needs it to clear a selection.
+        self.read(|facets| facets.values(field).len() > usize::from(field == "book"))
             .unwrap_or(false)
+            || (field == "book" && self.applied.with(|a| a.iter().any(|(k, _)| k == field)))
     }
 
     /// The rows of each value of `field` under `choices`: what one more tick adds.
