@@ -4,7 +4,7 @@ date: 2026-12-28
 status: current
 superseded_by: []
 issues: [1295]
-prs: []
+prs: [1307]
 area: ui
 ---
 
@@ -16,5 +16,6 @@ from the separate Feats chapter, so it cannot explain that count.
 
 Under **In this chapter**, opening a category shows its entries in place. The first
 placement in the chapter determines the order of a repeated entry. Each link carries
-the book for the reading footer. Back returns to the open category. Existing book
+the book context. Entries with the same name show their section and, when needed,
+an occurrence number. Back returns to the open category. Existing book
 filters still cover the entire publication.

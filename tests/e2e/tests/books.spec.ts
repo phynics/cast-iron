@@ -1011,6 +1011,16 @@ installedTest("A chapter page links the list-page kinds it holds, counted from i
   expect(withoutLinks, "the Core Rulebook has a rules-only chapter").toBeGreaterThan(0);
 });
 
+installedTest("Core Races distinguishes the Attributes links by race", async ({ page }) => {
+  await page.goto("#/browse/book/advanced-race-guide/core-races");
+  const group = page.locator(".book-kinds details[data-keep=racial_trait]");
+  await group.locator("summary").click();
+  const names = ["Dwarves", "Elves", "Gnomes", "Half-Elves", "Half-Orcs", "Halflings", "Humans"];
+  await expect(group.getByRole("link", { name: /^Attributes / })).toHaveText(names.map(name => `Attributes (${name})`));
+  await expect(group.getByRole("link", { name: "Attributes (Elves)" }))
+    .toHaveAttribute("href", "#/entry/ref/racial-trait/elf/attributes?book=advanced-race-guide");
+});
+
 for (const width of [390, 1280]) {
   installedTest(`Variant Rules opens just its two feats and Back keeps them open offline at ${width}px`, async ({ page, context }) => {
     await page.setViewportSize({ width, height: 844 });
