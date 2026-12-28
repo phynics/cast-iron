@@ -357,12 +357,9 @@ pub fn printings_line(library: &Library, id: &EntryId, printings: &[Printing]) -
     let mut choices = Vec::new();
     let mut others = Vec::new();
     let mut namesakes = Vec::new();
-    let book = library
-        .entry_row_book(id)
-        .filter(|book| library.book_active(book))
-        .and_then(|book| library.source(book));
-    if let (Some(v), Some(source)) = (current, book) {
-        choices.push((v, id, source.title.as_str()));
+    let active = library.is_entry_active(id);
+    if let Some(v) = current.filter(|_| active) {
+        choices.push((v, id));
     }
     let version = |p: &Printing| library.printing_version(p.id.as_str(), &[]);
     let mut ordered: Vec<_> = printings.iter().collect();
@@ -374,21 +371,36 @@ pub fn printings_line(library: &Library, id: &EntryId, printings: &[Printing]) -
         match (current, version(p)) {
             (Some(a), Some(b)) if a.family != b.family => namesakes.push(p),
             (Some(_), Some(v))
-                if book.is_some()
-                    && p.active
-                    && choices.iter().all(|(other, _, _)| other.text != v.text) =>
+                if active && p.active && choices.iter().all(|(other, _)| other.text != v.text) =>
             {
-                choices.push((v, &p.id, p.label.as_str()));
+                choices.push((v, &p.id));
             }
             _ => others.push(p),
         }
     }
     let menu = (choices.len() > 1).then(|| {
         cast_iron_sort::sort_by(&mut choices, |a, b| a.0.rank.cmp(&b.0.rank));
-        let options = choices.into_iter().map(|(_,other,title)| {
-            let selected=other==id;
-            view! { <option value=other.to_string() selected=selected>{title.to_owned()}</option> }
-        }).collect_view();
+        // Number labels after sorting and including the open entry. Switching
+        // versions must not change the numbers of two copies from the same book.
+        let labels = super::source_variants::number_repeated(
+            choices
+                .iter()
+                .map(|(_, other)| {
+                    library
+                        .entry_row_book(other)
+                        .and_then(|book| library.source(book))
+                        .map_or_else(|| other.to_string(), |s| s.title.clone())
+                })
+                .collect(),
+        );
+        let options = choices
+            .into_iter()
+            .zip(labels)
+            .map(|((_, other), title)| {
+                let selected = other == id;
+                view! { <option value=other.to_string() selected=selected>{title}</option> }
+            })
+            .collect_view();
         view! {
             <label class="select-field printing-book">"Book"
                 <select on:change=move |ev| {

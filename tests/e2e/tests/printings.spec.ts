@@ -136,6 +136,23 @@ test("An active secondary credit keeps Atlatl available and newer than Ultimate 
   await expect(page.locator(`.entry-list a[href="#/entry/${older.id}"]`)).toBeVisible();
 });
 
+test("Repeated book labels stay distinct when switching Unnatural Aura versions", async ({ page }) => {
+  const first = printing("Unnatural Aura", "bestiary-4", "rule");
+  const second = printing("Unnatural Aura", "bestiary-2", "rule");
+  await page.goto("#/");
+  await waitHomeIdle(page);
+  await writeMeta(page, "disabled_books", ["bestiary-4"]);
+  await page.reload();
+  await waitHomeIdle(page);
+  await open(page, first.id);
+  const labels = ["Bestiary 2 (1)", "Bestiary 2 (2)"];
+  await expect(menu(page).locator("option")).toHaveText(labels);
+  await menu(page).selectOption({ label: labels[1] });
+  await current(page, second.id);
+  await expect(menu(page).locator("option")).toHaveText(labels);
+  await expect(menu(page)).toHaveValue(second.id);
+});
+
 test("Standalone rules can switch books but identical printings, indexes and rewrites keep links", async ({ page }) => {
   await page.goto("#/");
   await waitReady(page);
