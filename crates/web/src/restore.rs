@@ -98,7 +98,7 @@ struct Page {
     entry: u32,
     to: Target,
     phase: Phase,
-    /// The Search offset Safari may replay once, and when to stop watching for it.
+    /// The previous Search offset and the end of the browser scroll interval.
     search_replay: Option<(f64, f64)>,
 }
 
@@ -316,6 +316,9 @@ impl Restore {
             return;
         };
         page.phase = Phase::Reading;
+        if let Some((_, until)) = &mut page.search_replay {
+            *until = now + BROWSER_SCROLLS;
+        }
         // A page that has yet to draw the place in its address is not at that place.
         if !named {
             let entry = page.entry;
@@ -402,6 +405,24 @@ impl Restore {
         if let Some(page) = &mut self.page {
             page.search_replay = y.filter(|y| *y > 1.0).map(|y| (y, now + BROWSER_SCROLLS));
         }
+    }
+
+    pub fn pending_search_hit(&self) -> Option<u32> {
+        let page = self.page.as_ref()?;
+        page.search_replay.map(|_| page.entry)
+    }
+
+    /// The arrival may have painted only the loading message. Give the actual
+    /// entry the same interval, but never restart a consumed or cancelled check.
+    pub fn search_hit_painted(&mut self, entry: u32, now: f64) -> bool {
+        let Some(page) = self.page.as_mut().filter(|page| page.entry == entry) else {
+            return false;
+        };
+        let Some((_, until)) = &mut page.search_replay else {
+            return false;
+        };
+        *until = now + BROWSER_SCROLLS;
+        page.phase == Phase::Reading
     }
 
     /// Ignore notifications of the initial move to zero. The first movement
@@ -559,6 +580,27 @@ mod tests {
     }
 
     #[test]
+    fn the_search_replay_interval_covers_the_first_frame_with_entry_text() {
+        let mut restore = fresh_search_hit();
+        assert!(restore.search_hit_painted(B, 4097.0));
+        assert!(restore.replayed_search(Some(B), 5041.0, 4300.0));
+        assert!(!restore.search_hit_painted(B, 4500.0));
+
+        let mut restore = fresh_search_hit();
+        restore.reader_acts(None);
+        assert!(!restore.search_hit_painted(B, 4097.0));
+        assert!(!restore.replayed_search(Some(B), 5041.0, 4300.0));
+
+        let mut restore = fresh_search_hit();
+        assert!(!restore.replayed_search(Some(B), 120.0, 800.0));
+        assert!(!restore.search_hit_painted(B, 4097.0));
+
+        let mut restore = fresh_search_hit();
+        assert!(!restore.search_hit_painted(A, 4097.0));
+        assert!(!restore.replayed_search(Some(B), 5041.0, 4300.0));
+    }
+
+    #[test]
     fn input_other_scrolls_time_and_navigation_end_the_search_replay_check() {
         let mut restore = fresh_search_hit();
         restore.reader_acts(None);
@@ -569,7 +611,7 @@ mod tests {
         assert!(!restore.replayed_search(Some(B), 5041.0, 894.0));
 
         let mut restore = fresh_search_hit();
-        assert!(!restore.replayed_search(Some(B), 5041.0, 376.0 + BROWSER_SCROLLS));
+        assert!(!restore.replayed_search(Some(B), 5041.0, 670.0 + BROWSER_SCROLLS));
 
         let mut restore = fresh_search_hit();
         assert_eq!(restore.arrive(A, false, None), Some(5041.0));

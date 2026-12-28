@@ -2276,6 +2276,20 @@ pub fn has_arrived() -> bool {
     browser_entry().is_some_and(|entry| restore(|restore| restore.has_arrived(entry)))
 }
 
+/// A cold load can leave only the loading message in the arrival frame.
+/// Check once with the real title mounted, even if Safari sent no scroll event.
+pub fn entry_rendered() {
+    let Some(entry) = restore(|state| state.pending_search_hit()) else {
+        return;
+    };
+    request_animation_frame(move || {
+        let now = js::now_ms();
+        if restore(|state| state.search_hit_painted(entry, now)) && browser_entry() == Some(entry) {
+            correct_search_replay(Some(entry), scrolled_to(), now);
+        }
+    });
+}
+
 fn correct_search_replay(entry: Option<u32>, y: f64, now: f64) -> bool {
     let replayed = restore(|restore| restore.replayed_search(entry, y, now));
     if replayed {

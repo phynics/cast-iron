@@ -27,3 +27,14 @@ place, correct just the first unsolicited move if it repeats the Search
 position within the existing browser scroll interval. A different move or
 any reader input ends the check. Merely reaching the bottom is insufficient
 evidence because a reader can do that with a scrollbar or assistive technology.
+
+On a cold visit, Safari first painted only the loading message. One trace
+put the route change at 1,641 ms after the tap, the arrival frame at 3,615 ms
+and the title at 4,097 ms. The old offset appeared again without a scroll
+event. That trace recovered on its own. Separate clean visits still landed
+partway down the entry.
+
+Count the interval from the arrival frame and check once when the actual
+text paints. Only an unconsumed check gets the interval from that frame.
+Neither a different scroll nor reader input can rearm it. A page that has
+already corrected the replay cannot make a second correction.

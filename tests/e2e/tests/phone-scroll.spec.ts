@@ -339,6 +339,19 @@ async function checkSearchReplay(page: Page, event: "scroll" | "scrollend") {
   expect(y).toBeGreaterThan(1500);
   // Keep the synthetic replay within the browser's correction window even on a slow runner.
   await page.clock.setFixedTime(Date.now());
+  if (event === "scrollend") {
+    // On a cold visit Safari can spend more than a second painting the loading
+    // message. Advance the clock when the actual entry replaces it.
+    await page.evaluate(() => {
+      const start = Date.now();
+      const observer = new MutationObserver(() => {
+        if (!document.querySelector('[data-testid="entry-title"]')) return;
+        observer.disconnect();
+        Date.now = () => start + 2500;
+      });
+      observer.observe(document.body, { subtree: true, childList: true });
+    });
+  }
   await tap(page, link);
   const title = page.getByTestId("entry-title");
   await expect(title).toHaveText("Touch of Combustion");
