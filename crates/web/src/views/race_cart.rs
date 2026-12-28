@@ -16,6 +16,7 @@ use leptos::prelude::*;
 use leptos::task::spawn_local;
 use wasm_bindgen::JsCast;
 
+use super::entry_contents::Heading;
 use crate::fmt::{count, pluralize};
 use crate::focus_guard::{FocusTicket, focus_by_id};
 use crate::library::Library;
@@ -302,6 +303,105 @@ fn printed_book(text: &[Block]) -> Option<String> {
     Some(book.to_string())
 }
 
+fn trait_body(layout: &Layout, race: &Race) -> (Vec<Block>, Option<String>) {
+    // The section that prints the traits of a race without entries becomes the list.
+    let titles: Vec<&str> = race
+        .alternates
+        .iter()
+        .filter(|item| item.entry.is_none())
+        .map(|item| item.title.as_str())
+        .collect();
+    match race_sections::take_alternates(&layout.body, &titles) {
+        Some((body, key)) => (body, Some(key)),
+        None => (layout.body.clone(), None),
+    }
+}
+
+/// The page and a saved destination need the same keys, including a chosen
+/// alternate that is still active after book selections and conflicts are applied.
+fn race_data(
+    library: &Library,
+    entry: &RuleEntry,
+    record: &RaceRecord,
+    layout: &Layout,
+    book: Option<&String>,
+) -> Option<(Data, Vec<Heading>)> {
+    let race = Race::read(record, &layout.traits)?;
+    let discovery = library.discovery();
+    let listing: Vec<Listing> = race
+        .alternates
+        .iter()
+        .map(|item| {
+            let last = item.id.rsplit('/').next().unwrap_or(&item.id);
+            let text = match item.entry {
+                Some(_) => Vec::new(),
+                None => race_sections::alternate_text(&entry.body, &item.title),
+            };
+            Listing {
+                book: match &item.entry {
+                    Some(id) => Some(source_title(library, id)),
+                    None => printed_book(&text),
+                },
+                is_on: (item.entry.as_ref()).is_none_or(|id| discovery.is_eligible(id.as_str())),
+                anchor: format!("pick-{last}"),
+                text,
+            }
+        })
+        .collect();
+    let (body, old_key) = trait_body(layout, &race);
+    // The individual traits still have headings after they become interactive rows.
+    let headings = super::entry_contents::destinations(&body);
+    let total = listing.iter().filter(|item| item.is_on).count();
+    let rows = race_sections::index_rows(
+        &entry.title,
+        &body,
+        (total > 0).then_some((total, RACE_PANEL)),
+    );
+    let parted = race_sections::part(&Layout {
+        body,
+        traits: layout.traits.clone(),
+    });
+    let data = Data {
+        race,
+        id: entry.id.clone(),
+        book: book.cloned(),
+        title: entry.title.clone(),
+        listing,
+        parted,
+        rows,
+        old_key,
+    };
+    Some((data, headings))
+}
+
+fn append_picks(headings: &mut Vec<Heading>, data: &Data, picks: &[usize]) {
+    for &pick in picks {
+        headings.push(Heading {
+            level: 3,
+            title: data.name(pick).to_string(),
+            anchor: data.listing[pick].anchor.clone(),
+        });
+    }
+}
+
+pub(super) async fn saved_headings(
+    library: &Library,
+    entry: &RuleEntry,
+    record: &RaceRecord,
+    layout: &Layout,
+    session: Session,
+    anchor: &str,
+) -> Option<Vec<Heading>> {
+    let (data, mut headings) = race_data(library, entry, record, layout, None)?;
+    if anchor.starts_with("pick-") && session.refreshed(library, &entry.id, &[]).await {
+        let state = session
+            .saved
+            .with_untracked(|saved| read_state(&data, library, saved.of(entry.id.as_str())));
+        append_picks(&mut headings, &data, &state.applied);
+    }
+    Some(headings)
+}
+
 impl RacePage {
     /// The page of a race whose facts are in the library, or `None`: the page then stays as printed.
     pub(crate) fn new(
@@ -310,62 +410,10 @@ impl RacePage {
         record: &RaceRecord,
         layout: &Layout,
         book: Option<&String>,
-    ) -> Option<Self> {
+    ) -> Option<(Self, Vec<Heading>)> {
         let session = use_context::<Session>()?;
-        let race = Race::read(record, &layout.traits)?;
-        let discovery = library.discovery();
-        let listing: Vec<Listing> = race
-            .alternates
-            .iter()
-            .map(|item| {
-                let last = item.id.rsplit('/').next().unwrap_or(&item.id);
-                let text = match item.entry {
-                    Some(_) => Vec::new(),
-                    None => race_sections::alternate_text(&entry.body, &item.title),
-                };
-                Listing {
-                    book: match &item.entry {
-                        Some(id) => Some(source_title(library, id)),
-                        None => printed_book(&text),
-                    },
-                    is_on: (item.entry.as_ref())
-                        .is_none_or(|id| discovery.is_eligible(id.as_str())),
-                    anchor: format!("pick-{last}"),
-                    text,
-                }
-            })
-            .collect();
-        // The section that prints the traits of a race without entries becomes the list.
-        let titles: Vec<&str> = race
-            .alternates
-            .iter()
-            .filter(|item| item.entry.is_none())
-            .map(|item| item.title.as_str())
-            .collect();
-        let (body, old_key) = match race_sections::take_alternates(&layout.body, &titles) {
-            Some((body, key)) => (body, Some(key)),
-            None => (layout.body.clone(), None),
-        };
-        let total = listing.iter().filter(|item| item.is_on).count();
-        let rows = race_sections::index_rows(
-            &entry.title,
-            &body,
-            (total > 0).then_some((total, RACE_PANEL)),
-        );
-        let parted = race_sections::part(&Layout {
-            body,
-            traits: layout.traits.clone(),
-        });
-        let data = StoredValue::new(Arc::new(Data {
-            race,
-            id: entry.id.clone(),
-            book: book.cloned(),
-            title: entry.title.clone(),
-            listing,
-            parted,
-            rows,
-            old_key,
-        }));
+        let (data, headings) = race_data(library, entry, record, layout, book)?;
+        let data = StoredValue::new(Arc::new(data));
         let library = StoredValue::new_local(library.clone());
         let state = memo(move || {
             let data = data.get_value();
@@ -396,7 +444,12 @@ impl RacePage {
             library,
         };
         page.follow_link();
-        Some(page)
+        Some((page, headings))
+    }
+
+    pub(super) fn append_shown(self, headings: &mut Vec<Heading>) {
+        self.shown
+            .with(|picks| append_picks(headings, &self.data(), picks));
     }
 
     fn data(self) -> Arc<Data> {

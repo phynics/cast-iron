@@ -1838,10 +1838,15 @@ pub fn RichBody(
         None => renderer.blocks(&body),
     };
     if let Some(anchor) = anchor {
+        let ticket = crate::focus_guard::FocusTicket::take();
         request_animation_frame(move || {
-            // Back returns to the offset instead (#956).
-            if !route::restores_offset() {
-                route::scroll_to_anchor(&anchor);
+            // The new entry arrives after the route frame. A keyboard jump should
+            // start here too, unless the reader moved on or Back restores a place.
+            if !route::restores_offset() && ticket.verdict() != crate::focus_guard::Verdict::Stale {
+                let focus = document()
+                    .active_element()
+                    .is_none_or(|node| node.id() == "main" || node.tag_name() == "BODY");
+                route::scroll_to_anchor_with(&anchor, focus);
             }
         });
     }

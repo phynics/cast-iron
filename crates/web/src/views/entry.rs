@@ -24,14 +24,14 @@ use crate::race_sections;
 use crate::race_summary;
 use crate::revisions::{self, ActiveRevision, RevisionLabel};
 use crate::route::{self, Route};
-use crate::single_file::storage_off;
 use crate::spell_table;
-use crate::store::{self, Bookmark};
+use crate::store;
 use crate::views::archetype_card::{combines_line, trade_card};
 use crate::views::archetype_list::{self, ArchetypeList};
 use crate::views::backlinks::{LinkPanel, heading_text};
 use crate::views::book::BookPosition;
 use crate::views::book_tier::Tier;
+use crate::views::bookmarks::EntryStars;
 use crate::views::class_card::{class_card, spell_box};
 use crate::views::class_cart::ClassPage;
 use crate::views::continue_reading;
@@ -811,7 +811,7 @@ fn EntryView(
         .collect_view();
 
     let kind: EntryKind = entry.kind;
-    let plain_title = entry.title.clone();
+    let stars = EntryStars::load(&entry);
     // The add-on's own book, for the `changes` phrase. An add-on has one publication.
     let addon_book = entry
         .source_ids
@@ -1065,7 +1065,6 @@ fn EntryView(
         && !hide_body
     {
         true => {
-            let read = class_summary::read(&entry.fields, &entry.body);
             let list = indexes
                 .spell_lists
                 .as_deref()
@@ -1079,12 +1078,6 @@ fn EntryView(
                         .or_else(|| Some((borrowed()?, true)))
                 })
                 .filter(|(list, _)| !list.levels.is_empty());
-            let body = class_summary::without(&entry.body, &read.consumed);
-            let mut body = also_available::link_names(
-                body,
-                &indexes.capstone_names,
-                &also_available::capstones_id(),
-            );
             // The races with an option for the class (#942). The list takes the place of the
             // printed line that only says where to look.
             let race_list = indexes
@@ -1097,16 +1090,12 @@ fn EntryView(
                         discovery.is_eligible(race.as_str())
                     })
                 });
-            if race_list.is_some() {
-                body.retain(|block| !is_favored_placeholder(block));
-            }
-            let bonus_at = class_summary::spells_per_day_table(&body).map(|table| table + 1);
-            // The spell columns and the table of spells known get a part of their own (#1159).
-            let (body, spell_part) =
-                match spell_table::take(&body, kind == EntryKind::PrestigeClass) {
-                    Some((body, part)) => (body, Some(part)),
-                    None => (body, None),
-                };
+            let ClassText {
+                summary,
+                body,
+                bonus_at,
+                spell_part,
+            } = class_text(&entry, &indexes.capstone_names, race_list.is_some());
             // The sections and the index come from the body that is rendered, so the heading keys
             // they name are the ones on the page.
             // A class lists its archetypes as rows in the Archetypes section, in place of the
@@ -1119,7 +1108,7 @@ fn EntryView(
             // The list opens at the Archetypes heading, so the body must have one: a page whose
             // heading the section reader does not find keeps its blurbs, its matrix and its panel.
             let has_list = list.is_some();
-            let (body, folded_key) = match fold_archetypes(&rows, &body) {
+            let (body, folded_key) = match fold_archetypes(!rows.is_empty(), &body) {
                 Some((folded, key)) => (folded, Some(key)),
                 None => (body, None),
             };
@@ -1202,7 +1191,7 @@ fn EntryView(
             }
             // Table 1–3 is where a reader looks up the bonus spells of a high ability (#1160).
             if let Some(at) = bonus_at {
-                let ability = class_summary::bonus_spells_ability(&body, &read.summary.casting);
+                let ability = class_summary::bonus_spells_ability(&body, &summary.casting);
                 let line = class_summary::bonus_spells_line(ability);
                 inserts.push((at, bonus_spells_link(line)));
             }
@@ -1223,7 +1212,7 @@ fn EntryView(
             let has_index = index.is_some();
             let head = view! {
                 {class_page.map(ClassPage::mode)}
-                {class_card(&read.summary)}
+                {class_card(&summary)}
                 {list.map(|(list, borrowed)| spell_box(list, borrowed))}
                 {index}
             };
@@ -1237,7 +1226,7 @@ fn EntryView(
                 true => archetype_rows(&library, &entry.id, &indexes),
                 false => Vec::new(),
             };
-            match fold_archetypes(&rows, &rendered_body) {
+            match fold_archetypes(!rows.is_empty(), &rendered_body) {
                 Some((body, key)) => {
                     indexes.archetypes_in_page = true;
                     archetype_count = rows.len();
@@ -1252,15 +1241,18 @@ fn EntryView(
     // A race page opens with its card, and each standard trait has a heading of its own (#1084).
     let mut race_inserts = Vec::new();
     let mut race_page = None;
+    let mut trait_headings = None;
     let (page_head, rendered_body, race_features) = match kind == EntryKind::Race && !hide_body {
         true => {
             let layout = race_sections::lay_out(&rendered_body, indexes.listed.as_ref());
             // With the facts of the race the reader can pick alternate traits (#1104).
-            race_page = indexes
+            let interactive = indexes
                 .race
                 .as_ref()
                 .and_then(|race| RacePage::new(&library, &entry, race, &layout, book.as_ref()));
-            if let Some(page) = race_page {
+            if let Some((page, headings)) = interactive {
+                race_page = Some(page);
+                trait_headings = Some(headings);
                 let (body, inserts) = page.body();
                 race_inserts = inserts;
                 (Some((page.head(), true)), body, Some(Vec::new()))
@@ -1301,6 +1293,8 @@ fn EntryView(
             (head, rendered_body, None)
         }
     };
+    let destinations =
+        trait_headings.unwrap_or_else(|| entry_contents::destinations(&rendered_body));
     // Classes and races build their own index. Every other kind uses the visible headings.
     let has_own_head = is_class || kind == EntryKind::Race;
     let page_head = match page_head {
@@ -1529,7 +1523,7 @@ fn EntryView(
             <div class="entry-title-row">
                 <h1 data-testid="entry-title">{entry.title.clone()}{ability_tag}</h1>
                 {super::share_entry::control(&entry, revision.is_some())}
-                <EntryStar id=entry.id.clone() title=plain_title kind />
+                {stars.button(None, entry.title.clone())}
             </div>
             <div class="entry-meta">
                 {kind_meta}
@@ -1538,6 +1532,7 @@ fn EntryView(
                 {addon_base}
             </div>
             {facts}
+            {stars.heading_picker(&entry, destinations, race_page)}
             {combines}
             {use_weapon}
             {super::spells::versions(&library, &entry.id)}
@@ -1579,6 +1574,96 @@ fn EntryView(
     }
 }
 
+/// The class summary and the text left after its card and spell tables are extracted.
+struct ClassText {
+    summary: class_summary::ClassSummary,
+    body: Vec<Block>,
+    bonus_at: Option<usize>,
+    spell_part: Option<spell_table::Part>,
+}
+
+fn class_text(entry: &RuleEntry, capstone_names: &[String], has_race_list: bool) -> ClassText {
+    let read = class_summary::read(&entry.fields, &entry.body);
+    let body = class_summary::without(&entry.body, &read.consumed);
+    let mut body =
+        also_available::link_names(body, capstone_names, &also_available::capstones_id());
+    if has_race_list {
+        body.retain(|block| !is_favored_placeholder(block));
+    }
+    let bonus_at = class_summary::spells_per_day_table(&body).map(|table| table + 1);
+    // The spell columns and the table of spells known get a part of their own (#1159).
+    let (body, spell_part) = match spell_table::take(&body, entry.kind == EntryKind::PrestigeClass)
+    {
+        Some((body, part)) => (body, Some(part)),
+        None => (body, None),
+    };
+    ClassText {
+        summary: read.summary,
+        body,
+        bonus_at,
+        spell_part,
+    }
+}
+
+/// Home needs only the parts of an entry that determine its heading keys.
+/// Match the reader's effective revision, class tables, archetypes and race traits
+/// without loading unrelated panels or creating a page and its interactive state.
+pub(super) async fn has_heading(
+    library: &Library,
+    id: &EntryId,
+    anchor: &str,
+    session: Option<race_cart::Session>,
+) -> Result<bool, crate::library::LibraryError> {
+    let mut entry = library.entry(id).await?;
+    let revisions = if needs(entry.kind).relations {
+        library.revisions().await?
+    } else {
+        None
+    };
+    if let Some(view) = revisions.as_ref().map(|r| r.view())
+        && view.for_revision(id).is_none()
+        && let Some(active) = view.in_force(id)
+    {
+        if !active.is_revised() {
+            return Ok(false);
+        }
+        entry = revisions::effective_entry(&entry, &library.entry(&active.revision).await?);
+    }
+    let body = match entry.kind {
+        EntryKind::Race => {
+            let listed = race_traits::read_listed(library, &entry).await;
+            let layout = race_sections::lay_out(&entry.body, listed.as_ref());
+            if let Some(session) = session
+                && let Some(facts) = library.race_facts().await?
+                && let Some(record) = facts.of(id)
+                && let Some(headings) =
+                    race_cart::saved_headings(library, &entry, record, &layout, session, anchor)
+                        .await
+            {
+                return Ok(headings.iter().any(|h| h.anchor == anchor));
+            }
+            layout.body
+        }
+        EntryKind::Class | EntryKind::PrestigeClass | EntryKind::Rule => {
+            // Linking capstone names and dropping the favored paragraph change
+            // no heading, so neither needs a second shard read on Home.
+            let body = if entry.kind == EntryKind::Rule {
+                entry.body
+            } else {
+                class_text(&entry, &[], false).body
+            };
+            let has_rows = entry.kind != EntryKind::PrestigeClass
+                && revisions
+                    .is_some_and(|r| !r.graph().sources_of(id, RelationKind::Archetype).is_empty());
+            fold_archetypes(has_rows, &body).map_or(body, |(folded, _)| folded)
+        }
+        _ => entry.body,
+    };
+    Ok(entry_contents::destinations(&body)
+        .iter()
+        .any(|h| h.anchor == anchor))
+}
+
 /// The rows of the archetype list of the page `id`: none when nothing is an archetype of it.
 fn archetype_rows(library: &Library, id: &EntryId, indexes: &Indexes) -> Vec<archetypes::Row> {
     indexes
@@ -1590,8 +1675,8 @@ fn archetype_rows(library: &Library, id: &EntryId, indexes: &Indexes) -> Vec<arc
 
 /// The body without its archetype blurbs, and the heading that the list goes under. `None` when the
 /// page has no rows or no such heading: its text stays as it is.
-fn fold_archetypes(rows: &[archetypes::Row], body: &[Block]) -> Option<(Vec<Block>, String)> {
-    if rows.is_empty() {
+fn fold_archetypes(has_rows: bool, body: &[Block]) -> Option<(Vec<Block>, String)> {
+    if !has_rows {
         return None;
     }
     let folded = archetypes::fold_body(body)?;
@@ -1815,81 +1900,6 @@ fn search_words(id: &EntryId) -> String {
         .next()
         .unwrap_or_default()
         .replace('-', " ")
-}
-
-#[component]
-fn EntryStar(id: EntryId, title: String, kind: EntryKind) -> impl IntoView {
-    let library = use_library();
-    let bookmark = RwSignal::new(None::<Bookmark>);
-    let loaded = RwSignal::new(false);
-    let writing = RwSignal::new(false);
-    let error = RwSignal::new(None::<String>);
-    {
-        let id = id.clone();
-        let library = library.clone();
-        spawn_local(async move {
-            // Pressed means "some stored row resolves to this id", not just the exact key.
-            let matches = |stored: &EntryId| library.resolves_to(stored, &id);
-            match store::bookmarks_matching(matches).await {
-                Ok(rows) => bookmark.set(store::combine_saved_rows(&rows)),
-                // The notice above the page already says that no star is kept.
-                Err(_) if storage_off() => {}
-                Err(e) => error.set(Some(e.to_string())),
-            }
-            loaded.set(true);
-        });
-    }
-    let toggle_title = title.clone();
-    let toggle = move |_| {
-        // The button stays enabled while it loads or saves, so a keyboard reader keeps the
-        // focus (a disabled button gives it up); `aria-disabled` and this guard stop a second press.
-        if writing.get_untracked() || !loaded.get_untracked() {
-            return;
-        }
-        writing.set(true);
-        let id = id.clone();
-        let title = toggle_title.clone();
-        let library = library.clone();
-        spawn_local(async move {
-            error.set(None);
-            let pressed = bookmark.get_untracked().is_some();
-            let result = if pressed {
-                // Unstar removes every row that resolves here, so a legacy row cannot return.
-                let matches = |stored: &EntryId| library.resolves_to(stored, &id);
-                store::delete_bookmarks_matching(matches).await.map(|_| ())
-            } else {
-                // Star adds nothing when a resolving row exists, so it cannot duplicate.
-                let fresh = Bookmark::new(id.clone(), title, kind, js::now_ms());
-                let matches = |stored: &EntryId| library.resolves_to(stored, &id);
-                store::put_bookmark_unless_matching(&fresh, matches)
-                    .await
-                    .map(|_| ())
-            };
-            match result {
-                Ok(()) => {
-                    let matches = |stored: &EntryId| library.resolves_to(stored, &id);
-                    match store::bookmarks_matching(matches).await {
-                        Ok(rows) => bookmark.set(store::combine_saved_rows(&rows)),
-                        Err(e) => error.set(Some(e.to_string())),
-                    }
-                }
-                Err(e) => error.set(Some(format!("Could not update starred status: {e}"))),
-            }
-            writing.set(false);
-        });
-    };
-    let label = title.clone();
-    view! {
-        <div class="bookmark-control">
-            <button class="btn star-btn bookmark-toggle" type="button"
-                aria-label=format!("Star {label}")
-                aria-pressed=move || bookmark.with(|b| b.is_some()).to_string()
-                aria-disabled=move || (!loaded.get() || writing.get()).then_some("true") on:click=toggle>
-                {icons::star()}
-            </button>
-            {move || error.get().map(|message| view! { <p class="error" role="alert">{message}</p> })}
-        </div>
-    }
 }
 
 #[cfg(test)]

@@ -1,16 +1,16 @@
 //! Home: what the reader was doing, their starred entries, and every category.
 
 use crate::focus_guard::FocusTicket;
-use crate::library::use_library;
+use crate::library::{Library, use_library};
 use crate::route::{self, Route, RuleListPage};
 use crate::single_file::storage_off;
-use crate::store::{self, Bookmark};
+use crate::store::{self, Bookmark, BookmarkKey};
 use crate::views::continue_reading::{self, Stop};
 use crate::views::util::{kind_name, local_resource, set_title};
 use crate::views::{
     attack_routine, categories, encounter, fractional_bonuses, icons, recent, spellcasting,
 };
-use cast_iron_schema::{EntryId, EntryKind};
+use cast_iron_schema::EntryKind;
 use leptos::prelude::*;
 use leptos::task::spawn_local;
 use std::collections::BTreeSet;
@@ -24,7 +24,7 @@ const SETTLE_MS: u32 = 150;
 
 /// One starred entry.
 struct Starred {
-    id: EntryId,
+    key: BookmarkKey,
     title: String,
     kind: EntryKind,
     /// False when the installed library no longer holds it.
@@ -33,10 +33,14 @@ struct Starred {
 
 /// Moves focus to the star at `index` in the Starred list, or to the last one when the list is
 /// shorter now. Runs after two frames, when the list has been drawn again without the removed row.
-fn focus_star_near(index: usize) {
+fn focus_star_near(index: usize, ticket: FocusTicket) {
     use wasm_bindgen::JsCast;
     request_animation_frame(move || {
         request_animation_frame(move || {
+            // A fast keyboard user may already have moved to Undo.
+            if ticket.verdict() != crate::focus_guard::Verdict::Proceed {
+                return;
+            }
             let Some(document) = web_sys::window().and_then(|window| window.document()) else {
                 return;
             };
@@ -57,8 +61,8 @@ fn focus_star_near(index: usize) {
 }
 
 /// The id of the star of a row in the Starred list.
-fn star_id(id: &EntryId) -> String {
-    format!("home-star-{id}")
+fn star_id(key: &BookmarkKey) -> String {
+    format!("home-star-{}", String::from(key.clone()))
 }
 
 /// Lower-cased titles that occur more than once: those rows also name their kind.
@@ -75,13 +79,38 @@ fn duplicate_titles<'a>(titles: impl Iterator<Item = &'a str>) -> BTreeSet<Strin
 }
 
 /// The name of a starred entry, with what tells it apart where the name does not.
-fn starred_name(row: &Starred, note: Option<&'static str>) -> AnyView {
+fn starred_name(library: &Library, row: &Starred, note: Option<&'static str>) -> AnyView {
     let body = view! {
         <span>{row.title.clone()}</span>
         {note.map(|note| view! { " " <span class="home-count">{note}</span> })}
     };
-    if row.in_library {
-        view! { <a href=Route::entry(row.id.clone()).href()>{body}</a> }.into_any()
+    if let Some(anchor) = row.key.anchor.clone()
+        && let Some(parent) = library.stub(&row.key.id)
+    {
+        // Only the visible heading stars need a shard. A failed read does not
+        // establish that a heading disappeared: let the entry report that error.
+        let parent_link = Route::entry(row.key.id.clone()).href();
+        let parent_title = parent.title.clone();
+        let link = Route::entry_at(row.key.id.clone(), Some(anchor.clone())).href();
+        let id = row.key.id.clone();
+        let library = library.clone();
+        let race_session = use_context::<super::race_cart::Session>();
+        let missing = local_resource(async move {
+            matches!(
+                super::entry::has_heading(&library, &id, &anchor, race_session).await,
+                Ok(false)
+            )
+        });
+        view! {
+            <a class="home-heading" href=move || missing.get().map(|gone| if gone { parent_link.clone() } else { link.clone() })>
+                {body}
+                {move || (missing.get() == Some(true)).then(|| view! {
+                    <span class="home-count">{format!("Heading no longer in this library. Open {parent_title}.")}</span>
+                })}
+            </a>
+        }.into_any()
+    } else if row.in_library {
+        view! { <a href=Route::entry(row.key.id.clone()).href()>{body}</a> }.into_any()
     } else {
         view! { <span class="home-missing">{body}</span> }.into_any()
     }
@@ -269,7 +298,7 @@ pub fn Home() -> impl IntoView {
         spawn_local(async move {
             let result = store::list_bookmarks().await.map_err(|e| e.to_string());
             if let Ok(list) = &result
-                && list.iter().any(|b| library.stub(&b.entry_id).is_none())
+                && list.iter().any(|b| library.stub(&b.key.id).is_none())
             {
                 let _ = library.ensure_aliases().await;
             }
@@ -408,10 +437,10 @@ pub fn Home() -> impl IntoView {
                     });
                     let total = shown.len();
                     let rows: Vec<Starred> = shown.iter().map(|item| {
-                        let stub = library.stub(&item.entry_id);
+                        let stub = library.stub(&item.key.id);
                         Starred {
-                            id: item.entry_id.clone(),
-                            title: stub.map_or_else(|| item.title_snapshot.clone(), |s| s.title.clone()),
+                            key: item.key.clone(),
+                            title: stub.filter(|_| item.key.anchor.is_none()).map_or_else(|| item.title_snapshot.clone(), |s| s.title.clone()),
                             kind: stub.map_or(item.kind, |s| s.kind),
                             in_library: stub.is_some(),
                         }
@@ -424,14 +453,14 @@ pub fn Home() -> impl IntoView {
                                 false => Some("Not in this library"),
                                 true => ambiguous.contains(&row.title.to_lowercase()).then(|| kind_name(row.kind)),
                             };
-                            let name = starred_name(row, note);
+                            let name = starred_name(&library, row, note);
                             // The stars come with the whole list.
                             if !expanded.get() {
                                 return view! { <li>{name}</li> }.into_any();
                             }
-                            let id = row.id.clone();
+                            let key = row.key.clone();
                             let bookmark_snapshot = Bookmark {
-                                entry_id: row.id.clone(),
+                                key: row.key.clone(),
                                 title_snapshot: row.title.clone(),
                                 kind: row.kind,
                                 added_at: js_sys::Date::now(),
@@ -439,16 +468,17 @@ pub fn Home() -> impl IntoView {
                             let star_name = format!("Star {}", row.title);
                             let library = library.clone();
                             let button = view! {
-                                <button class="btn star-btn is-on" type="button" id=star_id(&row.id) aria-label=star_name aria-pressed="true" aria-disabled=move || unstarring.get().then_some("true") on:click=move |_| {
+                                <button class="btn star-btn is-on" type="button" id=star_id(&row.key) aria-label=star_name aria-pressed="true" aria-disabled=move || unstarring.get().then_some("true") on:click=move |_| {
                                     if unstarring.get_untracked() { return; }
                                     unstarring.set(true);
-                                    let id = id.clone();
+                                    let ticket = FocusTicket::take();
+                                    let key = key.clone();
                                     let snapshot = bookmark_snapshot.clone();
                                     let library = library.clone();
                                     spawn_local(async move {
                                         // Every row that resolves to this item goes, so a
                                         // legacy row cannot resurrect after unstar.
-                                        let matches = |stored: &EntryId| library.resolves_to(stored, &id);
+                                        let matches = |stored: &BookmarkKey| library.resolves_bookmark(stored, &key);
                                         match store::delete_bookmarks_matching(matches).await {
                                             Ok(_) => {
                                                 star_error.set(None);
@@ -458,11 +488,12 @@ pub fn Home() -> impl IntoView {
                                                 // The section goes with the last star; keep focus on the page.
                                                 let emptied = matches!(&list, Ok(items) if items.is_empty());
                                                 bookmarks.set(Some(list));
-                                                if emptied && let Some(title) = title_ref.try_get_untracked().flatten() {
+                                                if emptied && ticket.verdict() == crate::focus_guard::Verdict::Proceed
+                                                    && let Some(title) = title_ref.try_get_untracked().flatten() {
                                                     let _ = title.focus();
                                                 } else if !emptied {
                                                     // The row is gone; the next star, or the last, takes the focus.
-                                                    focus_star_near(index);
+                                                    focus_star_near(index, ticket);
                                                 }
                                             }
                                             Err(error) => star_error.set(Some(format!("Could not unstar this entry: {error}"))),
@@ -509,8 +540,7 @@ pub fn Home() -> impl IntoView {
                     // Undo goes away with its own success; the star it put back takes the focus.
                     let ticket = FocusTicket::take();
                     spawn_local(async move {
-                        let target = removed.entry_id.clone();
-                        let matches = |stored: &EntryId| library.resolves_to(stored, &target);
+                        let matches = |stored: &BookmarkKey| library.resolves_bookmark(stored, &removed.key);
                         match store::put_bookmark_unless_matching(&removed, matches).await {
                             Ok(_) => {
                                 restored.try_set(Some(removed.title_snapshot.clone()));
@@ -519,7 +549,7 @@ pub fn Home() -> impl IntoView {
                                 let list = store::list_bookmarks().await.map_err(|e| e.to_string());
                                 bookmarks.set(Some(list));
                                 ticket.focus_after_render(vec![
-                                    star_id(&removed.entry_id),
+                                    star_id(&removed.key),
                                     "home-title".to_string(),
                                 ]);
                             }

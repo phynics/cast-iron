@@ -153,6 +153,33 @@ fn a_new_device_gets_everything_and_a_second_restore_changes_nothing() {
 }
 
 #[test]
+fn heading_stars_survive_restore_and_undo_independently_of_the_parent() {
+    let parent = star("ref/spell/fireball", "spell", 2.0);
+    let text = file(&device(
+        &[
+            parent.clone(),
+            star("legacy/fireball#effect", "spell", 3.0),
+            star("ref/spell/fireball#effect-2", "spell", 4.0),
+        ],
+        &[],
+    ));
+    let old = device(&[parent], &[]);
+    let plan = planned(&text, &old);
+    let new = restored(&plan, &old);
+    assert_eq!(plan.stars.len(), 2);
+    assert!(planned(&file(&new), &new).lines.is_empty());
+    let undo = Undo::of(&plan, &old);
+    assert_eq!(
+        undo.stars_to_remove(&new),
+        ["ref/spell/fireball#effect", "ref/spell/fireball#effect-2"]
+    );
+    assert_eq!(
+        read(&text.replace("#effect", "#")).unwrap_err(),
+        Refusal::Damaged
+    );
+}
+
+#[test]
 fn stars_are_added_by_what_their_id_means_now() {
     let text = file(&device(
         &[

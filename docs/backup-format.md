@@ -37,6 +37,7 @@ UTF-8 JSON, one object:
 | `books` | The publication ids of the active books (`on`) and of the others (`off`). A book in neither list was not in the library then |
 | `tools` | The saved record of each tool, by the name of the tool |
 | `stars` | The starred entries: the id, the title when it was starred, the kind, and the time in milliseconds since 1970 (UTC) |
+| `heading_stars` | Stars of individual headings use the same fields as `stars`. The `id` is the entry id, a `#` and the heading anchor. The title includes both names. |
 
 Each part except `cast_iron_backup` can be missing. Then the file holds nothing of that kind.
 

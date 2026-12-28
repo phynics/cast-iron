@@ -2439,6 +2439,18 @@ mark {
   font-weight: 600;
 }
 
+.entry-head .heading-star-trigger {
+  padding-inline-start: 0;
+}
+
+.heading-star {
+  max-width: var(--measure);
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: var(--space-2);
+}
+
+.heading-star select,
 .entry-sharing select {
   min-height: var(--touch);
   border: var(--border);
@@ -2450,6 +2462,7 @@ mark {
   font-weight: 400;
 }
 
+.heading-star select,
 .entry-sharing :is(select, input),
 .open-entry-link input {
   width: 100%;
@@ -4838,6 +4851,8 @@ mark {
   .primary-nav,
   .app-footer,
   .bookmark-control,
+  .entry-head .heading-star-trigger,
+  .heading-star,
   .share-entry,
   .entry-sharing,
   .open-entry-link,
@@ -6856,6 +6871,12 @@ details[open] > summary > .disclosure-chevron {
   color: var(--accent);
   line-height: 1.2;
   text-decoration: none;
+}
+.home-columns li > .home-heading {
+  flex-direction: column;
+  align-items: stretch;
+  justify-content: center;
+  padding-block: var(--space-2);
 }
 .home-columns li > .home-missing {
   color: var(--ink-muted);
