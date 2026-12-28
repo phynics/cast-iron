@@ -22,7 +22,7 @@ use crate::powers;
 use crate::printings;
 use crate::race_sections;
 use crate::race_summary;
-use crate::revisions::{self, ActiveRevision, RevisionLabel};
+use crate::revisions::{self, ActiveRevision, EffectiveRevisions, RevisionLabel};
 use crate::route::{self, Route};
 use crate::spell_table;
 use crate::store;
@@ -55,7 +55,7 @@ use crate::views::spell_table::SpellTable;
 use crate::views::stat_note;
 use crate::views::stat_sets::{self, StatSetList};
 use crate::views::util::{
-    addon_base_phrase, addon_name, kind_name, local_resource, recovery_details, set_title,
+    Shared, addon_base_phrase, addon_name, kind_name, local_resource, recovery_details, set_title,
 };
 use cast_iron_schema::headings::feature_heads;
 use cast_iron_schema::{
@@ -263,6 +263,60 @@ struct RevisionPage {
 struct CollisionRow {
     id: EntryId,
     book: String,
+}
+
+/// Both the page and Home check the same text. A revision keeps its own text,
+/// and two competing revisions leave the original in force.
+async fn resolve_revision(
+    library: &Library,
+    entry: &mut RuleEntry,
+    revisions: Option<&EffectiveRevisions>,
+) -> Result<(Option<RevisionPage>, Vec<CollisionRow>), crate::library::LibraryError> {
+    let Some(view) = revisions
+        .map(EffectiveRevisions::view)
+        .filter(|view| view.for_revision(&entry.id).is_none())
+    else {
+        return Ok((None, Vec::new()));
+    };
+    let book = |active: &ActiveRevision| {
+        active
+            .source
+            .as_deref()
+            .and_then(|source| library.source(source))
+            .map_or_else(|| "Other".to_string(), |source| source.title.clone())
+    };
+    match view.active_for(&entry.id) {
+        [active] => {
+            let revision_entry = library.entry(&active.revision).await?;
+            let changed = revisions::changed_fields(&entry.fields, &revision_entry.fields);
+            let original = if active.is_revised() {
+                let effective = revisions::effective_entry(entry, &revision_entry);
+                std::mem::replace(entry, effective)
+            } else {
+                entry.clone()
+            };
+            Ok((
+                Some(RevisionPage {
+                    active: active.clone(),
+                    book: book(active),
+                    original,
+                    revision_entry,
+                    changed,
+                }),
+                Vec::new(),
+            ))
+        }
+        others => Ok((
+            None,
+            others
+                .iter()
+                .map(|active| CollisionRow {
+                    id: active.revision.clone(),
+                    book: book(active),
+                })
+                .collect(),
+        )),
+    }
 }
 
 /// Everything the entry screen needs after one resource pass: the effective entry, the index
@@ -551,54 +605,16 @@ fn EntryInner(id: EntryId, anchor: Option<String>, book: Option<String>) -> impl
             }
         }
         let weapon = fetch_library.weapon(&entry.id).await.ok().flatten();
-        let mut loaded = LoadedEntry {
+        let mut entry = entry;
+        let (revision, collision) =
+            resolve_revision(&fetch_library, &mut entry, revisions.as_deref()).await?;
+        Ok::<_, crate::library::LibraryError>(LoadedEntry {
             is_weapon: weapon.and_then(Found::new).is_some(),
             entry,
             indexes,
-            revision: None,
-            collision: Vec::new(),
-        };
-        // A revision is gated by its own book alone. A page that is itself a revision keeps its
-        // own text and names its base; a base resolves one active revision (or reports a
-        // collision). The original entry stays in the page for the disclosure.
-        if let Some(view) = revisions.as_ref().map(|revisions| revisions.view())
-            && view.for_revision(&loaded.entry.id).is_none()
-        {
-            if view.is_collision(&loaded.entry.id) {
-                loaded.collision = view
-                    .active_for(&loaded.entry.id)
-                    .iter()
-                    .map(|active| CollisionRow {
-                        id: active.revision.clone(),
-                        book: active
-                            .source
-                            .as_deref()
-                            .and_then(|source| fetch_library.source(source))
-                            .map_or_else(|| "Other".to_string(), |source| source.title.clone()),
-                    })
-                    .collect();
-            } else if let Some(active) = view.in_force(&loaded.entry.id).cloned() {
-                let revision_entry = fetch_library.entry(&active.revision).await?;
-                let book = active
-                    .source
-                    .as_deref()
-                    .and_then(|source| fetch_library.source(source))
-                    .map_or_else(|| "Other".to_string(), |source| source.title.clone());
-                let original = loaded.entry.clone();
-                let changed = revisions::changed_fields(&original.fields, &revision_entry.fields);
-                if active.is_revised() {
-                    loaded.entry = revisions::effective_entry(&original, &revision_entry);
-                }
-                loaded.revision = Some(RevisionPage {
-                    active,
-                    book,
-                    original,
-                    revision_entry,
-                    changed,
-                });
-            }
-        }
-        Ok::<_, crate::library::LibraryError>(loaded)
+            revision,
+            collision,
+        })
     });
     // The page is on screen two frames after its text arrives. The time and the size of the page
     // go to the diagnostics (#423); nothing else reads them.
@@ -1090,28 +1106,23 @@ fn EntryView(
                         discovery.is_eligible(race.as_str())
                     })
                 });
+            let rows = match kind == EntryKind::Class {
+                true => archetype_rows(&library, &entry.id, &indexes),
+                false => Vec::new(),
+            };
             let ClassText {
                 summary,
                 body,
                 bonus_at,
                 spell_part,
-            } = class_text(&entry, &indexes.capstone_names, race_list.is_some());
-            // The sections and the index come from the body that is rendered, so the heading keys
-            // they name are the ones on the page.
-            // A class lists its archetypes as rows in the Archetypes section, in place of the
-            // printed blurbs and the matrix of X marks (#170, part D). A page that cannot be read
-            // keeps its text and its panel.
-            let rows = match kind == EntryKind::Class {
-                true => archetype_rows(&library, &entry.id, &indexes),
-                false => Vec::new(),
-            };
-            // The list opens at the Archetypes heading, so the body must have one: a page whose
-            // heading the section reader does not find keeps its blurbs, its matrix and its panel.
+                folded_key,
+            } = class_text(
+                &entry,
+                &indexes.capstone_names,
+                race_list.is_some(),
+                !rows.is_empty(),
+            );
             let has_list = list.is_some();
-            let (body, folded_key) = match fold_archetypes(!rows.is_empty(), &body) {
-                Some((folded, key)) => (folded, Some(key)),
-                None => (body, None),
-            };
             // A base class with an option group has the Options section, before Archetypes (#739).
             let option_groups = match (kind == EntryKind::Class, indexes.option_groups.as_deref()) {
                 (true, Some(index)) => option_view::groups_of(&library, index, &entry.id),
@@ -1293,8 +1304,9 @@ fn EntryView(
             (head, rendered_body, None)
         }
     };
+    // Share and Star offer the same rendered headings. Only Star adds personal picks.
     let destinations =
-        trait_headings.unwrap_or_else(|| entry_contents::destinations(&rendered_body));
+        Shared::new(trait_headings.unwrap_or_else(|| entry_contents::destinations(&rendered_body)));
     // Classes and races build their own index. Every other kind uses the visible headings.
     let has_own_head = is_class || kind == EntryKind::Race;
     let page_head = match page_head {
@@ -1522,7 +1534,7 @@ fn EntryView(
         <header class="entry-head">
             <div class="entry-title-row">
                 <h1 data-testid="entry-title">{entry.title.clone()}{ability_tag}</h1>
-                {super::share_entry::control(&entry, revision.is_some())}
+                {super::share_entry::control(&entry, revision.is_some(), destinations.clone())}
                 {stars.button(None, entry.title.clone())}
             </div>
             <div class="entry-meta">
@@ -1580,9 +1592,15 @@ struct ClassText {
     body: Vec<Block>,
     bonus_at: Option<usize>,
     spell_part: Option<spell_table::Part>,
+    folded_key: Option<String>,
 }
 
-fn class_text(entry: &RuleEntry, capstone_names: &[String], has_race_list: bool) -> ClassText {
+fn class_text(
+    entry: &RuleEntry,
+    capstone_names: &[String],
+    has_race_list: bool,
+    has_archetypes: bool,
+) -> ClassText {
     let read = class_summary::read(&entry.fields, &entry.body);
     let body = class_summary::without(&entry.body, &read.consumed);
     let mut body =
@@ -1597,7 +1615,14 @@ fn class_text(entry: &RuleEntry, capstone_names: &[String], has_race_list: bool)
         Some((body, part)) => (body, Some(part)),
         None => (body, None),
     };
+    // The archetype list replaces printed blurbs and the matrix only if its
+    // heading survives. Both the index and saved links need the remaining keys.
+    let (body, folded_key) = match fold_archetypes(has_archetypes, &body) {
+        Some((folded, key)) => (folded, Some(key)),
+        None => (body, None),
+    };
     ClassText {
+        folded_key,
         summary: read.summary,
         body,
         bonus_at,
@@ -1620,18 +1645,13 @@ pub(super) async fn has_heading(
     } else {
         None
     };
-    if let Some(view) = revisions.as_ref().map(|r| r.view())
-        && view.for_revision(id).is_none()
-        && let Some(active) = view.in_force(id)
-    {
-        if !active.is_revised() {
-            return Ok(false);
-        }
-        entry = revisions::effective_entry(&entry, &library.entry(&active.revision).await?);
+    let (revision, _) = resolve_revision(library, &mut entry, revisions.as_deref()).await?;
+    if revision.is_some_and(|page| !page.active.is_revised()) {
+        return Ok(false);
     }
     let body = match entry.kind {
         EntryKind::Race => {
-            let listed = race_traits::read_listed(library, &entry).await;
+            let listed = race_traits::listed_in(library.catalog(), &entry.body);
             let layout = race_sections::lay_out(&entry.body, listed.as_ref());
             if let Some(session) = session
                 && let Some(facts) = library.race_facts().await?
@@ -1647,15 +1667,14 @@ pub(super) async fn has_heading(
         EntryKind::Class | EntryKind::PrestigeClass | EntryKind::Rule => {
             // Linking capstone names and dropping the favored paragraph change
             // no heading, so neither needs a second shard read on Home.
-            let body = if entry.kind == EntryKind::Rule {
-                entry.body
-            } else {
-                class_text(&entry, &[], false).body
-            };
             let has_rows = entry.kind != EntryKind::PrestigeClass
                 && revisions
                     .is_some_and(|r| !r.graph().sources_of(id, RelationKind::Archetype).is_empty());
-            fold_archetypes(has_rows, &body).map_or(body, |(folded, _)| folded)
+            if entry.kind == EntryKind::Rule {
+                fold_archetypes(has_rows, &entry.body).map_or(entry.body, |(folded, _)| folded)
+            } else {
+                class_text(&entry, &[], false, has_rows).body
+            }
         }
         _ => entry.body,
     };

@@ -7,12 +7,12 @@
 //! without them the panel is the bare list.
 
 use crate::graph::Relations;
-use crate::library::Library;
+use crate::library::{Library, catalog_stub};
 use crate::race_sections::{Listed, ListedTrait};
 use crate::route;
 use crate::views::related::attached_body;
 use crate::views::rich::plain_text;
-use cast_iron_schema::{Block, EntryId, EntryKind, Inline, RelationKind, RuleEntry};
+use cast_iron_schema::{Block, Catalog, EntryId, EntryKind, Inline, RelationKind, RuleEntry};
 use leptos::prelude::*;
 use leptos::task::spawn_local;
 use std::time::Duration;
@@ -50,20 +50,27 @@ pub fn listed_traits(
     })
 }
 
-/// [`listed_traits`] with the kinds of the catalog.
-pub fn listed_in(library: &Library, body: &[Block]) -> Option<(usize, Vec<(EntryId, String)>)> {
-    listed_traits(body, |id| {
-        library
-            .stub(id)
-            .is_some_and(|stub| stub.kind == EntryKind::RacialTrait)
-    })
+/// Heading keys need only the printed names and catalog. Home and visitors
+/// can resolve them without fetching a shard for each linked trait.
+pub(super) fn listed_in(catalog: &Catalog, body: &[Block]) -> Option<Listed> {
+    let (at, links) = listed_traits(body, |id| {
+        catalog_stub(catalog, id).is_some_and(|stub| stub.kind == EntryKind::RacialTrait)
+    })?;
+    let traits = links
+        .into_iter()
+        .map(|(id, name)| ListedTrait {
+            id,
+            name,
+            body: Vec::new(),
+        })
+        .collect();
+    Some(Listed { at, traits })
 }
 
-/// The standard traits of a core race with the text of each, for the page's own text. `None` for a
-/// race that prints them itself. Texts that the library cannot read are empty.
+/// The installed page also shows the full text beneath each heading.
 pub async fn read_listed(library: &Library, race: &RuleEntry) -> Option<Listed> {
-    let (at, links) = listed_in(library, &race.body)?;
-    let ids: Vec<EntryId> = links.iter().map(|(id, _)| id.clone()).collect();
+    let mut listed = listed_in(library.catalog(), &race.body)?;
+    let ids: Vec<EntryId> = listed.traits.iter().map(|item| item.id.clone()).collect();
     let mut texts = library
         .read_entries(&ids, |entry| attached_body(&entry.body))
         .await
@@ -71,17 +78,12 @@ pub async fn read_listed(library: &Library, race: &RuleEntry) -> Option<Listed> 
             leptos::logging::warn!("racial trait texts are off: {error}");
             Vec::new()
         });
-    let traits = links
-        .into_iter()
-        .map(|(id, name)| {
-            let found = texts.iter().position(|(text, _)| *text == id);
-            let body = found
-                .map(|found| texts.swap_remove(found).1)
-                .unwrap_or_default();
-            ListedTrait { id, name, body }
-        })
-        .collect();
-    Some(Listed { at, traits })
+    for item in &mut listed.traits {
+        if let Some(at) = texts.iter().position(|(id, _)| *id == item.id) {
+            item.body = texts.swap_remove(at).1;
+        }
+    }
+    Some(listed)
 }
 
 /// The traits of the panel below the text: the ones that name the race as their parent and that

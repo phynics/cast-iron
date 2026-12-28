@@ -199,7 +199,7 @@ impl Edit {
     fn terrain(self, controls: &Controls) -> AnyView {
         let climate = chip_group(
             "Climate",
-            ["cold", "temperate", "warm"]
+            habitat::CLIMATES
                 .into_iter()
                 .map(|v| {
                     chip(
@@ -210,7 +210,7 @@ impl Edit {
                 })
                 .collect(),
         );
-        let switches = ["broad", "unknown"]
+        let switches = habitat::INCLUDES
             .into_iter()
             .map(|key| {
                 let controls = controls.clone();
@@ -514,7 +514,7 @@ pub(in crate::views) fn bar(
                 lines.push("Terrain needs a newer rules library.".into())
             }
             Some(Ok(_)) if habitat::active(&a) => {
-                for key in ["broad", "unknown"] {
+                for key in habitat::INCLUDES {
                     let n = extra(&controls, &a, key);
                     let included = has(&a, "include", key);
                     if n != 0 || included {

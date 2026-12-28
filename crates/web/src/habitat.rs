@@ -5,6 +5,8 @@ use crate::list_filter::FacetValue;
 type Choices = [(String, String)];
 pub const FIELDS: [&str; 3] = ["terrain", "climate", "include"];
 pub const PARTY: &str = "party_xp";
+pub const CLIMATES: [&str; 3] = ["cold", "temperate", "warm"];
+pub const INCLUDES: [&str; 2] = ["broad", "unknown"];
 pub const TERRAINS: [&str; 14] = [
     "forest",
     "jungle",

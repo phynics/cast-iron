@@ -102,7 +102,7 @@ fn starred_name(library: &Library, row: &Starred, note: Option<&'static str>) ->
             )
         });
         view! {
-            <a class="home-heading" href=move || missing.get().map(|gone| if gone { parent_link.clone() } else { link.clone() })>
+            <a class="home-heading" href=move || if missing.get() == Some(true) { parent_link.clone() } else { link.clone() }>
                 {body}
                 {move || (missing.get() == Some(true)).then(|| view! {
                     <span class="home-count">{format!("Heading no longer in this library. Open {parent_title}.")}</span>

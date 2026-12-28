@@ -1,5 +1,5 @@
 import { test, installedTest, expect, goOffline, loadCorpus, type Page } from "./fixtures";
-import { allSpellRows, installLibrary, levelHead, openSearchFilter, searchFilter, spellChoices, storedMeta, visibleWithout, waitControlled, waitReady, waitResults, writeMeta } from "./helpers";
+import { allSpellRows, installLibrary, levelHead, openSearchFilter, searchFilter, spellChoices, storedMeta, visibleWithout, waitControlled, waitHomeIdle, waitReady, waitResults, writeMeta } from "./helpers";
 
 const creatures = "#/browse/kind/creature?facet=creature_type:undead&facet=creature_type:aberration&facet=cr:3&facet=cr:4&facet=cr:5&facet=cr:6&sort=cr";
 const spells = "#/spells/Wizard?spell_level=3&school=evocation";
@@ -190,8 +190,9 @@ installedTest("Native sharing keeps only list criteria and obsolete filters are 
     });
   });
   await installLibrary(page);
-  await page.goto(creatures + "&pick=private");
+  await page.goto(creatures + "&pick=private&tracking=chat");
   await button(page, "Share list").click();
+  await expect(page.getByText(/Some filters are unavailable/)).toHaveCount(0);
   await button(page, "Share…").click();
   expect(await page.evaluate(() => (window as any).shared)).toEqual({ url: baseURL + creatures + "&shared=1" });
   await page.goto("#/spells/Wizard?school=obsolete&shared=1");
@@ -211,10 +212,23 @@ installedTest("Changing the query hides a previous share link immediately", asyn
   await button(page, "Share list").click();
   const link = page.getByLabel("Cast Iron link", { exact: true });
   await expect(link).toHaveValue(baseURL + "#/search?q=ice&kind=spell&shared=1");
-  await page.locator("#search-input").fill("fire");
+  // Click before the DOM has time to remove the stale panel.
+  await page.locator("#search-input").evaluate((node: HTMLInputElement) => {
+    Object.defineProperty(navigator, "clipboard", {
+      value: { writeText: async (url: string) => { (window as any).copied = url; } },
+    });
+    const copy = document.querySelector<HTMLButtonElement>(".search-actions .entry-sharing button:not(.btn-primary)")!;
+    node.value = "fire";
+    node.dispatchEvent(new Event("input", { bubbles: true }));
+    copy.click();
+  });
   await expect(link).toHaveCount(0);
+  expect(await page.evaluate(() => (window as any).copied)).toBeUndefined();
   await button(page, "Share list").click();
-  await expect(link).toHaveValue(baseURL + "#/search?q=fire&kind=spell&shared=1");
+  const updated = baseURL + "#/search?q=fire&kind=spell&shared=1";
+  await expect(link).toHaveValue(updated);
+  await button(page, "Copy Cast Iron link").click();
+  await expect.poll(() => page.evaluate(() => (window as any).copied)).toBe(updated);
 });
 
 installedTest("A filter-only search reopens with editable scope and level", async ({ page }) => {
@@ -258,4 +272,70 @@ installedTest("A list opened from a book saves and shares an editable active-boo
   await expect(book).toHaveAttribute("aria-pressed", "true");
   await book.click();
   await expect(book).toHaveAttribute("aria-pressed", "false");
+});
+
+installedTest("Share and Star offer rendered headings and only Star includes personal picks", async ({ page, baseURL, openProfile, server }) => {
+  await installLibrary(page);
+  await writeMeta(page, "disabled_books", []);
+  await page.reload();
+  await waitHomeIdle(page);
+  const share = page.getByRole("combobox", { name: "Link to" });
+  const star = page.getByRole("combobox", { name: "Heading to star" });
+  const keys = (picker: typeof share) => picker.locator("option").evaluateAll(
+    options => options.map(option => (option as HTMLOptionElement).value).filter(Boolean),
+  );
+
+  await page.goto("#/entry/ref/class/wizard");
+  await button(page, "Share Wizard").click();
+  await button(page, "Star a heading").click();
+  await expect(share).toBeVisible();
+  await expect(star).toBeVisible();
+  expect(await keys(share)).toEqual(await keys(star));
+  await expect(share.locator("option").filter({ hasText: /archetypes by feature/i })).toHaveCount(0);
+
+  await page.setViewportSize(phone);
+  const elf = "#/entry/ref/race/elf";
+  await page.goto(elf);
+  const alternate = page.locator(".alt-list li").filter({ has: page.locator(".alt-name > b", { hasText: /^Darkvision$/ }) });
+  await alternate.locator(".alt-btn").click();
+  await expect(page.locator("#h-pick-darkvision")).toBeVisible();
+  await button(page, "Share Elf").click();
+  await button(page, "Star a heading").click();
+  await expect(star).toBeVisible();
+  await share.selectOption("trait-keen-senses");
+  const target = elf + "?a=trait-keen-senses";
+  await expect(page.getByLabel("Cast Iron link", { exact: true })).toHaveValue(baseURL + target);
+  // An uninstalled visitor can reach this trait without fetching its separate entry.
+  const visitor = await (await openProfile()).newPage();
+  await server.clearLog();
+  await visitor.goto(await page.getByLabel("Cast Iron link", { exact: true }).inputValue());
+  await expect(visitor.locator("#h-trait-keen-senses")).toBeInViewport();
+  await expect(visitor.locator("#h-trait-keen-senses a")).toContainText("Keen Senses");
+  await expect(visitor.getByText(/linked heading is missing/)).toHaveCount(0);
+  expect((await server.requests()).filter(path => path.includes("/entries/"))).toHaveLength(1);
+  const personal = await keys(star);
+  expect(personal).toContain("pick-darkvision");
+  expect(await keys(share)).toEqual(personal.filter(key => !key.startsWith("pick-")));
+  await star.selectOption("trait-keen-senses");
+  const saveHeading = page.locator(".heading-star .star-btn");
+  await expect(saveHeading).not.toHaveAttribute("aria-disabled", "true");
+  await saveHeading.click();
+  await expect(saveHeading).toHaveAttribute("aria-pressed", "true");
+  // Capture the very first render, before Home finishes checking the heading.
+  await page.evaluate(() => {
+    const observer = new MutationObserver(() => {
+      const link = document.querySelector(".home-heading");
+      if (link) {
+        (window as any).firstHref = link.getAttribute("href");
+        observer.disconnect();
+      }
+    });
+    observer.observe(document.body, { childList: true, subtree: true });
+  });
+  await page.goto("#/");
+  const savedLink = page.locator(".home-heading").filter({ hasText: /Keen Senses/i });
+  await expect(savedLink).toHaveAttribute("href", target);
+  expect(await page.evaluate(() => (window as any).firstHref)).toBe(target);
+  await savedLink.click();
+  await expect(page.locator("#h-trait-keen-senses")).toBeFocused();
 });
