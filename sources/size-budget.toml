@@ -191,4 +191,6 @@ largest_file_bytes = 30860000
 # Local saved searches, sending filtered lists and filtering by class spell level (#1325, #1327)
 # add the editor, persistence and links to the app without changing the library.
 # First build measured 5,554,552 bytes. Keep about 4 KB of room.
-wasm_bytes = 5559000
+# The heading picker, independent stars, backup support and missing-heading fallback
+# (#1326) add 24,492 bytes over 5,555,136. Measured 5,579,628 bytes. Keep about 4 KB of room.
+wasm_bytes = 5583800
