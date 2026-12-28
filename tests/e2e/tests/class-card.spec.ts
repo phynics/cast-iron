@@ -43,148 +43,76 @@ const introLabels = (page: Page) =>
     return labels;
   });
 
-test("Wizard's summary card holds the class basics at 390 px", async ({ page }) => {
-  const width = 390;
-  await installLibrary(page);
-  const wizard = entryOf("ref/class/wizard");
-  await openClass(page, "ref/class/wizard", width);
+for (const width of [390, 1280]) {
+  test(`Wizard's summary card holds the class basics at ${width} px`, async ({ page }) => {
+    await installLibrary(page);
+    const wizard = entryOf("ref/class/wizard");
+    await openClass(page, "ref/class/wizard", width);
 
-  expect(await cellTexts(page)).toEqual(CELLS);
-  expect(await rowTexts(page)).toEqual([
-    "Class skills",
-    "Alignment",
-    "Starting wealth",
-    "Spellcasting",
-  ]);
-  await expect(cellOf(page, "Hit Die").locator("dd")).toHaveText(wizard.fields.hit_die);
-  await expect(cellOf(page, "Attack").locator("dd")).toHaveText("+½+1/2 per level");
-  await expect(cellOf(page, "Good saves").locator("dd")).toHaveText("Will");
-  await expect(cellOf(page, "Skill ranks").locator("dd")).toHaveText("2 + Int");
-  // One strip: the four stand in one line.
-  const tops = await card(page).locator(".strip-class .stat-cell").evaluateAll((cells) => cells.map((cell) => cell.getBoundingClientRect().top));
-  expect(new Set(tops).size).toBe(1);
-  await expect(rowOf(page, "Alignment").locator("dd")).toHaveText("Any");
-  await expect(rowOf(page, "Starting wealth").locator("dd")).toContainText("2d6");
-  await expect(rowOf(page, "Spellcasting").locator("dd")).toContainText("Arcane, prepared · Intelligence");
-  // The spell list has its box under the card, and the row is text (#1082).
-  await expect(rowOf(page, "Spellcasting").getByRole("link")).toHaveCount(0);
-  await expect(spellBox(page, "Wizard").getByRole("link").first()).toHaveAttribute("href", "#/spells/Wizard");
+    expect(await cellTexts(page)).toEqual(CELLS);
+    expect(await rowTexts(page)).toEqual([
+      "Class skills",
+      "Alignment",
+      "Starting wealth",
+      "Spellcasting",
+    ]);
+    await expect(cellOf(page, "Hit Die").locator("dd")).toHaveText(wizard.fields.hit_die);
+    await expect(cellOf(page, "Attack").locator("dd")).toHaveText("+½+1/2 per level");
+    await expect(cellOf(page, "Good saves").locator("dd")).toHaveText("Will");
+    await expect(cellOf(page, "Skill ranks").locator("dd")).toHaveText("2 + Int");
+    // One strip: the four stand in one line.
+    const tops = await card(page).locator(".strip-class .stat-cell").evaluateAll((cells) => cells.map((cell) => cell.getBoundingClientRect().top));
+    expect(new Set(tops).size).toBe(1);
+    await expect(rowOf(page, "Alignment").locator("dd")).toHaveText("Any");
+    await expect(rowOf(page, "Starting wealth").locator("dd")).toContainText("2d6");
+    await expect(rowOf(page, "Spellcasting").locator("dd")).toContainText("Arcane, prepared · Intelligence");
+    // The spell list has its box under the card, and the row is text (#1082).
+    await expect(rowOf(page, "Spellcasting").getByRole("link")).toHaveCount(0);
+    await expect(spellBox(page, "Wizard").getByRole("link").first()).toHaveAttribute("href", "#/spells/Wizard");
 
-  // The card is a stat block: its lines stand between two rules, with no bar at the left.
-  expect(await card(page).locator(".stat-frame").evaluate((el) => {
-    const css = getComputedStyle(el);
-    return [css.borderTopWidth, css.borderBottomWidth, css.borderLeftWidth];
-  })).toEqual(["2px", "2px", "0px"]);
+    // The card is a stat block: its lines stand between two rules, with no bar at the left.
+    expect(await card(page).locator(".stat-frame").evaluate((el) => {
+      const css = getComputedStyle(el);
+      return [css.borderTopWidth, css.borderBottomWidth, css.borderLeftWidth];
+    })).toEqual(["2px", "2px", "0px"]);
 
-  // Class skills are shown directly in the card without a disclosure (#788).
-  const skills = rowOf(page, "Class skills").locator("dd");
-  await expect(skills).toContainText("Spellcraft");
-  await expect(skills).toHaveText(/^Dex Fly; Int Appraise, /);
-  await expect(rowOf(page, "Class skills").locator("details")).toHaveCount(0);
+    // Class skills are shown directly in the card without a disclosure (#788).
+    const skills = rowOf(page, "Class skills").locator("dd");
+    await expect(skills).toContainText("Spellcraft");
+    await expect(skills).toHaveText(/^Dex Fly; Int Appraise, /);
+    await expect(rowOf(page, "Class skills").locator("details")).toHaveCount(0);
 
-  // The card replaces the printed basics: none of them shows again in the body.
-  const labels = await introLabels(page);
-  for (const gone of ["Hit Die:", "Alignment:", "Starting Wealth:", "Skill Points per Level:"]) {
-    expect(labels, gone).not.toContain(gone);
-  }
-  expect(labels.filter((label) => label.startsWith("Class Skills"))).toEqual([]);
-  expect(labels).toContain("Role:");
-  // The card does not move the page sideways.
-  expect(await overflow(page)).toBeLessThanOrEqual(0);
-  // At 390 px the whole card is in the first viewport.
-  if (width === 390) expect((await card(page).boundingBox())!.y + (await card(page).boundingBox())!.height).toBeLessThan(844);
-});
+    // The card replaces the printed basics: none of them shows again in the body.
+    const labels = await introLabels(page);
+    for (const gone of ["Hit Die:", "Alignment:", "Starting Wealth:", "Skill Points per Level:"]) {
+      expect(labels, gone).not.toContain(gone);
+    }
+    expect(labels.filter((label) => label.startsWith("Class Skills"))).toEqual([]);
+    expect(labels).toContain("Role:");
+    // The card does not move the page sideways.
+    expect(await overflow(page)).toBeLessThanOrEqual(0);
+    // At 390 px the whole card is in the first viewport.
+    if (width === 390) expect((await card(page).boundingBox())!.y + (await card(page).boundingBox())!.height).toBeLessThan(844);
+  });
 
-test("Fighter's summary card has no spellcasting row at 390 px", async ({ page }) => {
-  const width = 390;
-  await installLibrary(page);
-  const fighter = entryOf("ref/class/fighter");
-  await openClass(page, "ref/class/fighter", width);
+  test(`Fighter's summary card has no spellcasting row at ${width} px`, async ({ page }) => {
+    await installLibrary(page);
+    const fighter = entryOf("ref/class/fighter");
+    await openClass(page, "ref/class/fighter", width);
 
-  expect(await cellTexts(page)).toEqual(CELLS);
-  expect(await rowTexts(page)).toEqual([
-    "Class skills",
-    "Alignment",
-    "Starting wealth",
-  ]);
-  await expect(cellOf(page, "Hit Die").locator("dd")).toHaveText(fighter.fields.hit_die);
-  await expect(cellOf(page, "Attack").locator("dd")).toHaveText("+1+1 per level");
-  await expect(cellOf(page, "Good saves").locator("dd")).toHaveText("Fort");
-  await expect(rowOf(page, "Starting wealth").locator("dd")).toContainText("5d6");
-  expect(await overflow(page)).toBeLessThanOrEqual(0);
-});
-
-test("Wizard's summary card holds the class basics at 1280 px", async ({ page }) => {
-  const width = 1280;
-  await installLibrary(page);
-  const wizard = entryOf("ref/class/wizard");
-  await openClass(page, "ref/class/wizard", width);
-
-  expect(await cellTexts(page)).toEqual(CELLS);
-  expect(await rowTexts(page)).toEqual([
-    "Class skills",
-    "Alignment",
-    "Starting wealth",
-    "Spellcasting",
-  ]);
-  await expect(cellOf(page, "Hit Die").locator("dd")).toHaveText(wizard.fields.hit_die);
-  await expect(cellOf(page, "Attack").locator("dd")).toHaveText("+½+1/2 per level");
-  await expect(cellOf(page, "Good saves").locator("dd")).toHaveText("Will");
-  await expect(cellOf(page, "Skill ranks").locator("dd")).toHaveText("2 + Int");
-  // One strip: the four stand in one line.
-  const tops = await card(page).locator(".strip-class .stat-cell").evaluateAll((cells) => cells.map((cell) => cell.getBoundingClientRect().top));
-  expect(new Set(tops).size).toBe(1);
-  await expect(rowOf(page, "Alignment").locator("dd")).toHaveText("Any");
-  await expect(rowOf(page, "Starting wealth").locator("dd")).toContainText("2d6");
-  await expect(rowOf(page, "Spellcasting").locator("dd")).toContainText("Arcane, prepared · Intelligence");
-  // The spell list has its box under the card, and the row is text (#1082).
-  await expect(rowOf(page, "Spellcasting").getByRole("link")).toHaveCount(0);
-  await expect(spellBox(page, "Wizard").getByRole("link").first()).toHaveAttribute("href", "#/spells/Wizard");
-
-  // The card is a stat block: its lines stand between two rules, with no bar at the left.
-  expect(await card(page).locator(".stat-frame").evaluate((el) => {
-    const css = getComputedStyle(el);
-    return [css.borderTopWidth, css.borderBottomWidth, css.borderLeftWidth];
-  })).toEqual(["2px", "2px", "0px"]);
-
-  // Class skills are shown directly in the card without a disclosure (#788).
-  const skills = rowOf(page, "Class skills").locator("dd");
-  await expect(skills).toContainText("Spellcraft");
-  await expect(skills).toHaveText(/^Dex Fly; Int Appraise, /);
-  await expect(rowOf(page, "Class skills").locator("details")).toHaveCount(0);
-
-  // The card replaces the printed basics: none of them shows again in the body.
-  const labels = await introLabels(page);
-  for (const gone of ["Hit Die:", "Alignment:", "Starting Wealth:", "Skill Points per Level:"]) {
-    expect(labels, gone).not.toContain(gone);
-  }
-  expect(labels.filter((label) => label.startsWith("Class Skills"))).toEqual([]);
-  expect(labels).toContain("Role:");
-  // The card does not move the page sideways.
-  expect(await overflow(page)).toBeLessThanOrEqual(0);
-  // At 390 px the whole card is in the first viewport.
-  if (width === 390) expect((await card(page).boundingBox())!.y + (await card(page).boundingBox())!.height).toBeLessThan(844);
-});
-
-test("Fighter's summary card has no spellcasting row at 1280 px", async ({ page }) => {
-  const width = 1280;
-  await installLibrary(page);
-  const fighter = entryOf("ref/class/fighter");
-  await openClass(page, "ref/class/fighter", width);
-
-  expect(await cellTexts(page)).toEqual(CELLS);
-  expect(await rowTexts(page)).toEqual([
-    "Class skills",
-    "Alignment",
-    "Starting wealth",
-  ]);
-  await expect(cellOf(page, "Hit Die").locator("dd")).toHaveText(fighter.fields.hit_die);
-  await expect(cellOf(page, "Attack").locator("dd")).toHaveText("+1+1 per level");
-  await expect(cellOf(page, "Good saves").locator("dd")).toHaveText("Fort");
-  await expect(rowOf(page, "Starting wealth").locator("dd")).toContainText("5d6");
-  expect(await overflow(page)).toBeLessThanOrEqual(0);
-});
-
+    expect(await cellTexts(page)).toEqual(CELLS);
+    expect(await rowTexts(page)).toEqual([
+      "Class skills",
+      "Alignment",
+      "Starting wealth",
+    ]);
+    await expect(cellOf(page, "Hit Die").locator("dd")).toHaveText(fighter.fields.hit_die);
+    await expect(cellOf(page, "Attack").locator("dd")).toHaveText("+1+1 per level");
+    await expect(cellOf(page, "Good saves").locator("dd")).toHaveText("Fort");
+    await expect(rowOf(page, "Starting wealth").locator("dd")).toContainText("5d6");
+    expect(await overflow(page)).toBeLessThanOrEqual(0);
+  });
+}
 
 test("A hybrid, a prestige class and an NPC class show only the rows they have a value for", async ({ page }) => {
   await installLibrary(page);
@@ -284,95 +212,51 @@ async function listed(fold: Locator) {
   return rows.reduce((sum, text) => sum + Number(text.replace(/,/g, "")), names);
 }
 
-test("Refers to and Mentioned in fold with their counts on a class page at 390 px", async ({ page }) => {
-  const width = 390;
-  await installLibrary(page);
-  await openClass(page, "ref/class/wizard", width);
+for (const width of [390, 1280]) {
+  test(`Refers to and Mentioned in fold with their counts on a class page at ${width} px`, async ({ page }) => {
+    await installLibrary(page);
+    await openClass(page, "ref/class/wizard", width);
 
-  const refs = page.locator(".entry-refs");
-  const references = refs.locator("details.ref-fold").filter({ hasText: /^Refers to/ });
-  const referencedBy = refs.locator("details.ref-fold#entry-backlinks");
-  await expect(references).toHaveCount(1);
-  await expect(referencedBy).toHaveCount(1);
-  await references.scrollIntoViewIfNeeded();
+    const refs = page.locator(".entry-refs");
+    const references = refs.locator("details.ref-fold").filter({ hasText: /^Refers to/ });
+    const referencedBy = refs.locator("details.ref-fold#entry-backlinks");
+    await expect(references).toHaveCount(1);
+    await expect(referencedBy).toHaveCount(1);
+    await references.scrollIntoViewIfNeeded();
 
-  // The panels end the page on every width: below the body, the related panels and the
-  // sources line, above the footer, and inside the text column (no side panel).
-  const bottom = async (selector: string) => {
-    const box = (await page.locator(selector).first().boundingBox())!;
-    return box.y + box.height;
-  };
-  const top = async (locator: Locator) => (await locator.boundingBox())!.y;
-  expect(await top(references)).toBeGreaterThanOrEqual(await bottom(".entry > .rich"));
-  expect(await top(references)).toBeGreaterThanOrEqual(await bottom("#entry-related"));
-  expect(await top(referencedBy)).toBeGreaterThan(await top(references));
-  expect(await bottom(".entry-refs")).toBeLessThanOrEqual(await top(page.locator(".entry-foot")));
-  const refsBox = (await page.locator(".entry-refs").boundingBox())!;
-  const bodyBox = (await page.locator(".entry > .rich").boundingBox())!;
-  expect(refsBox.x).toBe(bodyBox.x);
+    // The panels end the page on every width: below the body, the related panels and the
+    // sources line, above the footer, and inside the text column (no side panel).
+    const bottom = async (selector: string) => {
+      const box = (await page.locator(selector).first().boundingBox())!;
+      return box.y + box.height;
+    };
+    const top = async (locator: Locator) => (await locator.boundingBox())!.y;
+    expect(await top(references)).toBeGreaterThanOrEqual(await bottom(".entry > .rich"));
+    expect(await top(references)).toBeGreaterThanOrEqual(await bottom("#entry-related"));
+    expect(await top(referencedBy)).toBeGreaterThan(await top(references));
+    expect(await bottom(".entry-refs")).toBeLessThanOrEqual(await top(page.locator(".entry-foot")));
+    const refsBox = (await page.locator(".entry-refs").boundingBox())!;
+    const bodyBox = (await page.locator(".entry > .rich").boundingBox())!;
+    expect(refsBox.x).toBe(bodyBox.x);
 
-  // Both are closed, and each summary is a 44 px target that names its count.
-  for (const fold of [references, referencedBy]) {
-    expect(await fold.evaluate((el) => (el as HTMLDetailsElement).open)).toBe(false);
-    expect((await fold.locator("> summary").boundingBox())!.height).toBeGreaterThanOrEqual(44);
-  }
-  await expect(references.locator("> summary")).toHaveText(/^Refers to\s*[\d,]+$/);
-  await expect(referencedBy.locator("> summary")).toHaveText(/^Mentioned in\s*[\d,]+$/);
-  for (const fold of [references, referencedBy]) await expect(fold.locator(".ref-line, .ref-more").first()).toBeHidden();
+    // Both are closed, and each summary is a 44 px target that names its count.
+    for (const fold of [references, referencedBy]) {
+      expect(await fold.evaluate((el) => (el as HTMLDetailsElement).open)).toBe(false);
+      expect((await fold.locator("> summary").boundingBox())!.height).toBeGreaterThanOrEqual(44);
+    }
+    await expect(references.locator("> summary")).toHaveText(/^Refers to\s*[\d,]+$/);
+    await expect(referencedBy.locator("> summary")).toHaveText(/^Mentioned in\s*[\d,]+$/);
+    for (const fold of [references, referencedBy]) await expect(fold.locator(".ref-line, .ref-more").first()).toBeHidden();
 
-  // Opening shows the names and the rows of the long kinds, and the count is the sum of both.
-  for (const fold of [references, referencedBy]) {
-    await fold.locator("> summary").click();
-    await expect(fold.locator(".ref-line, .ref-more").first()).toBeVisible();
-    expect(await foldCount(fold)).toBe(await listed(fold));
-  }
-  expect(await overflow(page)).toBeLessThanOrEqual(0);
-});
-
-test("Refers to and Mentioned in fold with their counts on a class page at 1280 px", async ({ page }) => {
-  const width = 1280;
-  await installLibrary(page);
-  await openClass(page, "ref/class/wizard", width);
-
-  const refs = page.locator(".entry-refs");
-  const references = refs.locator("details.ref-fold").filter({ hasText: /^Refers to/ });
-  const referencedBy = refs.locator("details.ref-fold#entry-backlinks");
-  await expect(references).toHaveCount(1);
-  await expect(referencedBy).toHaveCount(1);
-  await references.scrollIntoViewIfNeeded();
-
-  // The panels end the page on every width: below the body, the related panels and the
-  // sources line, above the footer, and inside the text column (no side panel).
-  const bottom = async (selector: string) => {
-    const box = (await page.locator(selector).first().boundingBox())!;
-    return box.y + box.height;
-  };
-  const top = async (locator: Locator) => (await locator.boundingBox())!.y;
-  expect(await top(references)).toBeGreaterThanOrEqual(await bottom(".entry > .rich"));
-  expect(await top(references)).toBeGreaterThanOrEqual(await bottom("#entry-related"));
-  expect(await top(referencedBy)).toBeGreaterThan(await top(references));
-  expect(await bottom(".entry-refs")).toBeLessThanOrEqual(await top(page.locator(".entry-foot")));
-  const refsBox = (await page.locator(".entry-refs").boundingBox())!;
-  const bodyBox = (await page.locator(".entry > .rich").boundingBox())!;
-  expect(refsBox.x).toBe(bodyBox.x);
-
-  // Both are closed, and each summary is a 44 px target that names its count.
-  for (const fold of [references, referencedBy]) {
-    expect(await fold.evaluate((el) => (el as HTMLDetailsElement).open)).toBe(false);
-    expect((await fold.locator("> summary").boundingBox())!.height).toBeGreaterThanOrEqual(44);
-  }
-  await expect(references.locator("> summary")).toHaveText(/^Refers to\s*[\d,]+$/);
-  await expect(referencedBy.locator("> summary")).toHaveText(/^Mentioned in\s*[\d,]+$/);
-  for (const fold of [references, referencedBy]) await expect(fold.locator(".ref-line, .ref-more").first()).toBeHidden();
-
-  // Opening shows the names and the rows of the long kinds, and the count is the sum of both.
-  for (const fold of [references, referencedBy]) {
-    await fold.locator("> summary").click();
-    await expect(fold.locator(".ref-line, .ref-more").first()).toBeVisible();
-    expect(await foldCount(fold)).toBe(await listed(fold));
-  }
-  expect(await overflow(page)).toBeLessThanOrEqual(0);
-});
+    // Opening shows the names and the rows of the long kinds, and the count is the sum of both.
+    for (const fold of [references, referencedBy]) {
+      await fold.locator("> summary").click();
+      await expect(fold.locator(".ref-line, .ref-more").first()).toBeVisible();
+      expect(await foldCount(fold)).toBe(await listed(fold));
+    }
+    expect(await overflow(page)).toBeLessThanOrEqual(0);
+  });
+}
 
 test("Other entries show Refers to and Mentioned in open in the side panel from 64 rem", async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 900 });
