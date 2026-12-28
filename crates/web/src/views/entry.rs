@@ -24,14 +24,14 @@ use crate::race_sections;
 use crate::race_summary;
 use crate::revisions::{self, ActiveRevision, RevisionLabel};
 use crate::route::{self, Route};
-use crate::single_file::storage_off;
 use crate::spell_table;
-use crate::store::{self, Bookmark};
+use crate::store;
 use crate::views::archetype_card::{combines_line, trade_card};
 use crate::views::archetype_list::{self, ArchetypeList};
 use crate::views::backlinks::{LinkPanel, heading_text};
 use crate::views::book::BookPosition;
 use crate::views::book_tier::Tier;
+use crate::views::bookmarks::EntryStars;
 use crate::views::class_card::{class_card, spell_box};
 use crate::views::class_cart::ClassPage;
 use crate::views::continue_reading;
@@ -811,7 +811,7 @@ fn EntryView(
         .collect_view();
 
     let kind: EntryKind = entry.kind;
-    let plain_title = entry.title.clone();
+    let stars = EntryStars::load(&entry);
     // The add-on's own book, for the `changes` phrase. An add-on has one publication.
     let addon_book = entry
         .source_ids
@@ -1529,7 +1529,7 @@ fn EntryView(
             <div class="entry-title-row">
                 <h1 data-testid="entry-title">{entry.title.clone()}{ability_tag}</h1>
                 {super::share_entry::control(&entry, revision.is_some())}
-                <EntryStar id=entry.id.clone() title=plain_title kind />
+                {stars.button(None, entry.title.clone())}
             </div>
             <div class="entry-meta">
                 {kind_meta}
@@ -1538,6 +1538,7 @@ fn EntryView(
                 {addon_base}
             </div>
             {facts}
+            {stars.heading_picker(&entry)}
             {combines}
             {use_weapon}
             {super::spells::versions(&library, &entry.id)}
@@ -1815,81 +1816,6 @@ fn search_words(id: &EntryId) -> String {
         .next()
         .unwrap_or_default()
         .replace('-', " ")
-}
-
-#[component]
-fn EntryStar(id: EntryId, title: String, kind: EntryKind) -> impl IntoView {
-    let library = use_library();
-    let bookmark = RwSignal::new(None::<Bookmark>);
-    let loaded = RwSignal::new(false);
-    let writing = RwSignal::new(false);
-    let error = RwSignal::new(None::<String>);
-    {
-        let id = id.clone();
-        let library = library.clone();
-        spawn_local(async move {
-            // Pressed means "some stored row resolves to this id", not just the exact key.
-            let matches = |stored: &EntryId| library.resolves_to(stored, &id);
-            match store::bookmarks_matching(matches).await {
-                Ok(rows) => bookmark.set(store::combine_saved_rows(&rows)),
-                // The notice above the page already says that no star is kept.
-                Err(_) if storage_off() => {}
-                Err(e) => error.set(Some(e.to_string())),
-            }
-            loaded.set(true);
-        });
-    }
-    let toggle_title = title.clone();
-    let toggle = move |_| {
-        // The button stays enabled while it loads or saves, so a keyboard reader keeps the
-        // focus (a disabled button gives it up); `aria-disabled` and this guard stop a second press.
-        if writing.get_untracked() || !loaded.get_untracked() {
-            return;
-        }
-        writing.set(true);
-        let id = id.clone();
-        let title = toggle_title.clone();
-        let library = library.clone();
-        spawn_local(async move {
-            error.set(None);
-            let pressed = bookmark.get_untracked().is_some();
-            let result = if pressed {
-                // Unstar removes every row that resolves here, so a legacy row cannot return.
-                let matches = |stored: &EntryId| library.resolves_to(stored, &id);
-                store::delete_bookmarks_matching(matches).await.map(|_| ())
-            } else {
-                // Star adds nothing when a resolving row exists, so it cannot duplicate.
-                let fresh = Bookmark::new(id.clone(), title, kind, js::now_ms());
-                let matches = |stored: &EntryId| library.resolves_to(stored, &id);
-                store::put_bookmark_unless_matching(&fresh, matches)
-                    .await
-                    .map(|_| ())
-            };
-            match result {
-                Ok(()) => {
-                    let matches = |stored: &EntryId| library.resolves_to(stored, &id);
-                    match store::bookmarks_matching(matches).await {
-                        Ok(rows) => bookmark.set(store::combine_saved_rows(&rows)),
-                        Err(e) => error.set(Some(e.to_string())),
-                    }
-                }
-                Err(e) => error.set(Some(format!("Could not update starred status: {e}"))),
-            }
-            writing.set(false);
-        });
-    };
-    let label = title.clone();
-    view! {
-        <div class="bookmark-control">
-            <button class="btn star-btn bookmark-toggle" type="button"
-                aria-label=format!("Star {label}")
-                aria-pressed=move || bookmark.with(|b| b.is_some()).to_string()
-                aria-disabled=move || (!loaded.get() || writing.get()).then_some("true") on:click=toggle>
-                {icons::star()}
-            </button>
-            {move || error.get().map(|message| view! { <p class="error" role="alert">{message}</p> })}
-        </div>
-    }
 }
 
 #[cfg(test)]

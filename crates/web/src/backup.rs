@@ -10,7 +10,7 @@ use crate::book_source::merged_book_source;
 use crate::density::Density;
 use crate::fmt::pluralize;
 use crate::picks::Picks;
-use crate::store::{self, TOOL_PREFIX};
+use crate::store::{self, BookmarkKey, TOOL_PREFIX};
 use crate::theme::Theme;
 use crate::{attack_routine, encounter, fractional_bonuses, spellcasting};
 use cast_iron_schema::{EntryId, EntryKind};
@@ -198,7 +198,7 @@ pub fn is_in(key: &str) -> bool {
 /// A star in the file.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 struct Star {
-    id: EntryId,
+    id: BookmarkKey,
     title: String,
     /// Not an `EntryKind`: an older app keeps the star of a kind that came after it.
     kind: String,
@@ -209,7 +209,7 @@ struct Star {
 /// A star as the store holds it.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 struct Row {
-    entry_id: EntryId,
+    entry_id: BookmarkKey,
     title_snapshot: String,
     kind: String,
     added_at: f64,
@@ -276,23 +276,35 @@ pub fn write(device: &Device, here: &Here<'_>, app: &str, date: &str) -> String 
         let record = if is_json { record } else { to_json(&record) };
         Some(format!("{}: {record}", to_json(name)))
     });
-    let stars = device.stars.iter().filter_map(|row| {
-        let row: Row = parse(row)?;
-        Some(to_json(&Star {
+    // A separate part lets older readers still restore every whole-entry star.
+    let mut stars = Vec::new();
+    let mut headings = Vec::new();
+    for row in device.stars.iter().filter_map(|row| parse::<Row>(row)) {
+        let list = if row.entry_id.anchor.is_some() {
+            &mut headings
+        } else {
+            &mut stars
+        };
+        list.push(to_json(&Star {
             id: row.entry_id,
             title: row.title_snapshot,
             kind: row.kind,
             added: row.added_at,
-        }))
-    });
+        }));
+    }
+    let headings = if headings.is_empty() {
+        String::new()
+    } else {
+        format!(",\n  \"heading_stars\": {}", block('[', headings, ']'))
+    };
     format!(
-        "{{\n  \"{MARK}\": {FORMAT},\n  \"app\": {},\n  \"date\": {},\n  \"settings\": {},\n  \"books\": {},\n  \"tools\": {},\n  \"stars\": {}\n}}\n",
+        "{{\n  \"{MARK}\": {FORMAT},\n  \"app\": {},\n  \"date\": {},\n  \"settings\": {},\n  \"books\": {},\n  \"tools\": {},\n  \"stars\": {}{headings}\n}}\n",
         to_json(app),
         to_json(date),
         block('{', settings.collect(), '}'),
         to_json(&books),
         block('{', tools.collect(), '}'),
-        block('[', stars.collect(), ']'),
+        block('[', stars, ']'),
     )
 }
 
@@ -377,6 +389,13 @@ pub fn read(text: &str) -> Result<Backup, Refusal> {
         books: part(&mut parts, "books")?,
         ..Backup::default()
     };
+    let headings: Vec<Star> = part(&mut parts, "heading_stars")?;
+    if backup.stars.iter().any(|star| star.id.anchor.is_some())
+        || headings.iter().any(|star| star.id.anchor.is_none())
+    {
+        return Err(Refusal::Damaged);
+    }
+    backup.stars.extend(headings);
     for (name, value) in part::<Parts>(&mut parts, "settings")? {
         backup.settings.insert(name, value.get().into());
     }
@@ -471,21 +490,22 @@ pub fn plan(backup: &Backup, device: &Device, here: &Here<'_>) -> Plan {
 
 fn plan_stars(plan: &mut Plan, backup: &Backup, device: &Device, here: &Here<'_>) {
     let rows = device.stars.iter().filter_map(|row| parse::<Row>(row));
-    let mut starred: BTreeSet<EntryId> =
-        cast_iron_sort::set_of(rows.map(|row| (here.canonical)(&row.entry_id)));
+    let canonical = |key: &BookmarkKey| key.with_id((here.canonical)(&key.id));
+    let mut starred: BTreeSet<BookmarkKey> =
+        cast_iron_sort::set_of(rows.map(|row| canonical(&row.entry_id)));
     for star in &backup.stars {
-        let id = (here.canonical)(&star.id);
+        let id = canonical(&star.id);
         if !starred.insert(id.clone()) {
             continue;
         }
-        let kind = (here.kind)(&id).map(|kind| kind.slug().to_string());
+        let kind = (here.kind)(&id.id).map(|kind| kind.slug().to_string());
         let row = Row {
             entry_id: id,
             title_snapshot: star.title.clone(),
             kind: kind.unwrap_or_else(|| star.kind.clone()),
             added_at: star.added,
         };
-        (plan.stars).push((row.entry_id.to_string(), to_json(&row)));
+        (plan.stars).push((row.entry_id.clone().into(), to_json(&row)));
     }
     if !plan.stars.is_empty() {
         plan.lines.push(Line {

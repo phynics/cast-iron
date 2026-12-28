@@ -4,7 +4,7 @@
 //! - `meta`: out-of-line string keys. `active_library`, `pending_install`, `theme`,
 //!   `spell_density`, `update_check`, `auto_update_check`, `recent`, `continue_points` and the
 //!   other `KEY_…` constants. `backup.rs` says for each one whether a backup file holds it.
-//! - `bookmarks`: key path `entry_id`.
+//! - `bookmarks`: key path `entry_id` (see [`BookmarkKey`]).
 //! - `collections`: key path `id`. Still created, never read or written: the collections
 //!   feature was dropped (2026-11-16). Records in an old profile stay in place, unread.
 //!
@@ -161,9 +161,60 @@ pub struct UpdateCheckRecord {
     pub build: Option<String>,
 }
 
+/// A whole entry keeps its original IndexedDB string key. A heading adds its exact
+/// route anchor after a separator forbidden in EntryId. An older app skips these
+/// rows rather than reading them as stars of the parent.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(try_from = "String", into = "String")]
+pub struct BookmarkKey {
+    pub id: EntryId,
+    pub anchor: Option<String>,
+}
+
+impl From<EntryId> for BookmarkKey {
+    fn from(id: EntryId) -> Self {
+        Self { id, anchor: None }
+    }
+}
+
+impl TryFrom<String> for BookmarkKey {
+    type Error = &'static str;
+
+    fn try_from(key: String) -> std::result::Result<Self, Self::Error> {
+        let (id, anchor) = match key.split_once('#') {
+            Some((_, "")) => return Err("empty heading anchor"),
+            Some((id, anchor)) => (id, Some(anchor.to_string())),
+            None => (key.as_str(), None),
+        };
+        Ok(Self {
+            id: EntryId::parse(id).map_err(|_| "invalid bookmark id")?,
+            anchor,
+        })
+    }
+}
+
+impl From<BookmarkKey> for String {
+    fn from(key: BookmarkKey) -> Self {
+        match key.anchor {
+            Some(anchor) => format!("{}#{anchor}", key.id),
+            None => key.id.into(),
+        }
+    }
+}
+
+impl BookmarkKey {
+    pub fn with_id(&self, id: EntryId) -> Self {
+        Self {
+            id,
+            anchor: self.anchor.clone(),
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Bookmark {
-    pub entry_id: EntryId,
+    #[serde(rename = "entry_id")]
+    pub key: BookmarkKey,
     /// The title when bookmarked, so the list still reads if a later library drops the entry.
     pub title_snapshot: String,
     pub kind: EntryKind,
@@ -171,9 +222,14 @@ pub struct Bookmark {
 }
 
 impl Bookmark {
-    pub fn new(entry_id: EntryId, title: impl Into<String>, kind: EntryKind, now: f64) -> Self {
+    pub fn new(
+        key: impl Into<BookmarkKey>,
+        title: impl Into<String>,
+        kind: EntryKind,
+        now: f64,
+    ) -> Self {
         Self {
-            entry_id,
+            key: key.into(),
             title_snapshot: title.into(),
             kind,
             added_at: now,
@@ -328,7 +384,7 @@ pub fn sort_bookmarks(bookmarks: &mut [Bookmark]) {
     cast_iron_sort::sort_by(bookmarks, |a, b| {
         b.added_at
             .total_cmp(&a.added_at)
-            .then_with(|| a.entry_id.cmp(&b.entry_id))
+            .then_with(|| a.key.cmp(&b.key))
     });
 }
 
@@ -994,7 +1050,7 @@ fn refreshed_kinds(
     bookmarks
         .iter()
         .filter_map(|bookmark| {
-            let kind = kind_of(&bookmark.entry_id)?;
+            let kind = kind_of(&bookmark.key.id)?;
             if kind == bookmark.kind {
                 return None;
             }
@@ -1039,36 +1095,31 @@ pub async fn refresh_bookmark_kinds(
 // still counts as pressed and is removed by one unstar.
 
 /// Every stored row that `matches` accepts, newest first.
-pub async fn bookmarks_matching(matches: impl Fn(&EntryId) -> bool) -> Result<Vec<Bookmark>> {
+pub async fn bookmarks_matching(matches: impl Fn(&BookmarkKey) -> bool) -> Result<Vec<Bookmark>> {
     Ok(list_bookmarks()
         .await?
         .into_iter()
-        .filter(|bookmark| matches(&bookmark.entry_id))
+        .filter(|bookmark| matches(&bookmark.key))
         .collect())
 }
 
 /// The stored rows that one saved item owns. The star and unstar paths share this rule, so a
 /// legacy row and a canonical row for the same article are always treated as one item.
-pub fn matching_rows(bookmarks: &[Bookmark], matches: impl Fn(&EntryId) -> bool) -> Vec<&Bookmark> {
+pub fn matching_rows(
+    bookmarks: &[Bookmark],
+    matches: impl Fn(&BookmarkKey) -> bool,
+) -> Vec<&Bookmark> {
     bookmarks
         .iter()
-        .filter(|bookmark| matches(&bookmark.entry_id))
+        .filter(|bookmark| matches(&bookmark.key))
         .collect()
-}
-
-/// Writes one saved item for the rows that `matches` accepts: the newest row keeps its title,
-/// kind, and time. `None` when no row matches.
-pub fn combine_saved_rows(rows: &[Bookmark]) -> Option<Bookmark> {
-    let mut rows = rows.to_vec();
-    sort_bookmarks(&mut rows);
-    rows.first().cloned()
 }
 
 /// Adds a bookmark only when no stored row `matches`. Returns whether it was added, so a
 /// long-lived legacy row cannot gain a canonical duplicate.
 pub async fn put_bookmark_unless_matching(
     bookmark: &Bookmark,
-    matches: impl Fn(&EntryId) -> bool,
+    matches: impl Fn(&BookmarkKey) -> bool,
 ) -> Result<bool> {
     let tx = Tx::begin(&[BOOKMARKS], true).await?;
     let store = tx.store(BOOKMARKS)?;
@@ -1084,19 +1135,14 @@ pub async fn put_bookmark_unless_matching(
 }
 
 /// Deletes every stored row that `matches`, in one transaction, and returns the count.
-pub async fn delete_bookmarks_matching(matches: impl Fn(&EntryId) -> bool) -> Result<usize> {
+pub async fn delete_bookmarks_matching(matches: impl Fn(&BookmarkKey) -> bool) -> Result<usize> {
     let tx = Tx::begin(&[BOOKMARKS], true).await?;
     let store = tx.store(BOOKMARKS)?;
     let all = request(store.get_all().map_err(Into::into)).await?;
     let current = from_js_all::<Bookmark>(all);
     let mut deleted = 0;
     for row in matching_rows(&current, matches) {
-        request(
-            store
-                .delete(&JsValue::from_str(row.entry_id.as_str()))
-                .map_err(Into::into),
-        )
-        .await?;
+        request(store.delete(&to_js(&row.key)?).map_err(Into::into)).await?;
         deleted += 1;
     }
     tx.finish().await?;
@@ -1108,7 +1154,7 @@ pub async fn delete_bookmarks_matching(matches: impl Fn(&EntryId) -> bool) -> Re
 #[derive(Debug, Clone, PartialEq)]
 struct MigrationPlan {
     puts: Vec<Bookmark>,
-    deletes: Vec<EntryId>,
+    deletes: Vec<BookmarkKey>,
     recent: Vec<Recent>,
     recent_changed: bool,
 }
@@ -1120,7 +1166,11 @@ impl MigrationPlan {
 }
 
 /// One bookmark after merging every stored row that resolves to the same target.
-fn merge_rows(target: &EntryId, rows: &[&Bookmark], target_kind: Option<EntryKind>) -> Bookmark {
+fn merge_rows(
+    target: &BookmarkKey,
+    rows: &[&Bookmark],
+    target_kind: Option<EntryKind>,
+) -> Bookmark {
     assert!(!rows.is_empty(), "a merge group always has a row");
     let added_at = rows
         .iter()
@@ -1148,7 +1198,7 @@ fn merge_rows(target: &EntryId, rows: &[&Bookmark], target_kind: Option<EntryKin
         .expect("non-empty")
         .to_string();
     Bookmark {
-        entry_id: target.clone(),
+        key: target.clone(),
         title_snapshot,
         kind,
         added_at,
@@ -1193,14 +1243,14 @@ fn plan_migration(
     known: impl Fn(&EntryId) -> bool,
     kind_of: impl Fn(&EntryId) -> Option<EntryKind>,
 ) -> MigrationPlan {
-    let mut groups: BTreeMap<EntryId, Vec<&Bookmark>> = BTreeMap::new();
+    let mut groups: BTreeMap<BookmarkKey, Vec<&Bookmark>> = BTreeMap::new();
     for bookmark in bookmarks {
-        let Some(alias) = aliases.alias(&bookmark.entry_id) else {
+        let Some(alias) = aliases.alias(&bookmark.key.id) else {
             continue;
         };
         if known(&alias.target) {
             groups
-                .entry(alias.target.clone())
+                .entry(bookmark.key.with_id(alias.target.clone()))
                 .or_default()
                 .push(bookmark);
         }
@@ -1209,15 +1259,15 @@ fn plan_migration(
     let mut puts = Vec::new();
     let mut deletes = Vec::new();
     for (target, mut rows) in groups {
-        if let Some(existing) = bookmarks.iter().find(|row| row.entry_id == target)
-            && !rows.iter().any(|row| row.entry_id == target)
+        if let Some(existing) = bookmarks.iter().find(|row| row.key == target)
+            && !rows.iter().any(|row| row.key == target)
         {
             rows.push(existing);
         }
-        puts.push(merge_rows(&target, &rows, kind_of(&target)));
+        puts.push(merge_rows(&target, &rows, kind_of(&target.id)));
         for row in rows {
-            if row.entry_id != target {
-                deletes.push(row.entry_id.clone());
+            if row.key != target {
+                deletes.push(row.key.clone());
             }
         }
     }
@@ -1280,12 +1330,7 @@ pub async fn migrate_entry_ids(
         request(bookmark_store.put(&to_js(bookmark)?).map_err(Into::into)).await?;
     }
     for id in &plan.deletes {
-        request(
-            bookmark_store
-                .delete(&JsValue::from_str(id.as_str()))
-                .map_err(Into::into),
-        )
-        .await?;
+        request(bookmark_store.delete(&to_js(id)?).map_err(Into::into)).await?;
     }
     if plan.recent_changed {
         request(
@@ -1427,7 +1472,7 @@ mod tests {
             _ => None,
         });
         assert_eq!(updates.len(), 1);
-        assert_eq!(updates[0].entry_id, option.entry_id);
+        assert_eq!(updates[0].key.id, option.key.id);
         assert_eq!(updates[0].kind, EntryKind::ClassOption);
         // The stored title and time are not a kind question.
         assert_eq!(updates[0].title_snapshot, option.title_snapshot);
@@ -1445,7 +1490,7 @@ mod tests {
         star.kind = EntryKind::Rule;
         let updates = refreshed_kinds(&[star.clone()], |_| Some(EntryKind::Haunt));
         assert_eq!(updates.len(), 1);
-        assert_eq!(updates[0].entry_id, star.entry_id);
+        assert_eq!(updates[0].key.id, star.key.id);
         assert_eq!(updates[0].kind, EntryKind::Haunt);
         assert!(refreshed_kinds(&updates, |_| Some(EntryKind::Haunt)).is_empty());
     }
@@ -1473,7 +1518,7 @@ mod tests {
     fn bookmarks_sort_newest_first_with_stable_ties() {
         let mut list = vec![bookmark("b", 1.0), bookmark("a", 1.0), bookmark("c", 5.0)];
         sort_bookmarks(&mut list);
-        let ids: Vec<_> = list.iter().map(|b| b.entry_id.as_str()).collect();
+        let ids: Vec<_> = list.iter().map(|b| b.key.id.as_str()).collect();
         assert_eq!(ids, ["c", "a", "b"]);
     }
 
@@ -1501,7 +1546,7 @@ mod tests {
 
     fn row(entry: &str, title: &str, kind: EntryKind, at: f64) -> Bookmark {
         Bookmark {
-            entry_id: id(entry),
+            key: id(entry).into(),
             title_snapshot: title.into(),
             kind,
             added_at: at,
@@ -1528,11 +1573,17 @@ mod tests {
         let plan = plan_migration(&rows, &[], &aliases(), known, |_| Some(EntryKind::Feat));
         assert_eq!(plan.puts.len(), 1);
         let merged = &plan.puts[0];
-        assert_eq!(merged.entry_id, id("ref/rule/merged"));
+        assert_eq!(merged.key.id, id("ref/rule/merged"));
         assert_eq!(merged.added_at, 5.0);
         assert_eq!(merged.kind, EntryKind::Feat);
         assert_eq!(merged.title_snapshot, "Alpha"); // the earliest row
-        assert_eq!(plan.deletes, [id("legacy/a"), id("legacy/b")]);
+        assert_eq!(
+            plan.deletes,
+            [
+                BookmarkKey::from(id("legacy/a")),
+                BookmarkKey::from(id("legacy/b"))
+            ]
+        );
     }
 
     #[test]
@@ -1579,9 +1630,9 @@ mod tests {
         ];
         let plan = plan_migration(&rows, &[], &aliases(), known, |_| None);
         assert_eq!(plan.puts.len(), 1);
-        assert_eq!(plan.puts[0].entry_id, id("ref/rule/merged"));
+        assert_eq!(plan.puts[0].key.id, id("ref/rule/merged"));
         assert_eq!(plan.puts[0].title_snapshot, "New");
-        assert_eq!(plan.deletes, [id("legacy/a")]);
+        assert_eq!(plan.deletes, [BookmarkKey::from(id("legacy/a"))]);
     }
 
     #[test]
@@ -1611,27 +1662,41 @@ mod tests {
             row("ref/rule/merged", "New", EntryKind::Rule, 1.0),
             row("legacy/c", "Other", EntryKind::Rule, 3.0),
         ];
-        let matches = |stored: &EntryId| *stored == target || *stored == id("legacy/a");
+        let matches = |stored: &BookmarkKey| {
+            stored.anchor.is_none() && (stored.id == target || stored.id == id("legacy/a"))
+        };
         let owned = matching_rows(&rows, matches);
         // Star sees the item as already saved, so it adds no canonical duplicate.
         assert_eq!(owned.len(), 2);
         // Unstar deletes both keys, so the legacy row cannot resurrect.
-        let keys: Vec<_> = owned.iter().map(|row| row.entry_id.as_str()).collect();
+        let keys: Vec<_> = owned.iter().map(|row| row.key.id.as_str()).collect();
         assert_eq!(keys, ["legacy/a", "ref/rule/merged"]);
-        assert!(!matches(&id("legacy/c")));
+        assert!(!matches(&id("legacy/c").into()));
     }
 
     #[test]
-    fn combining_saved_rows_keeps_the_newest_row() {
-        let rows = vec![
-            row("legacy/a", "Old", EntryKind::Spell, 5.0),
-            row("ref/rule/merged", "New", EntryKind::Rule, 1.0),
-        ];
-        let combined = combine_saved_rows(&rows).expect("two rows");
-        assert_eq!(combined.title_snapshot, "Old");
-        assert_eq!(combined.kind, EntryKind::Spell);
-        assert_eq!(combined.added_at, 5.0);
-        assert!(combine_saved_rows(&[]).is_none());
+    fn migration_keeps_each_heading_and_the_entry_independent() {
+        let mut rows = vec![bookmark("legacy/a", 1.0)];
+        for (entry, anchor) in [
+            ("legacy/a", "same"),
+            ("legacy/a", "same-2"),
+            ("ref/rule/merged", "same"),
+        ] {
+            let mut heading = bookmark(entry, 2.0);
+            heading.key.anchor = Some(anchor.into());
+            rows.push(heading);
+        }
+        let plan = plan_migration(&rows, &[], &aliases(), known, |_| None);
+        assert_eq!(plan.deletes.len(), 3);
+        assert_eq!(plan.puts.len(), 3);
+        for (row, anchor) in plan.puts.iter().zip([None, Some("same"), Some("same-2")]) {
+            assert_eq!(row.key.id, id("ref/rule/merged"));
+            assert_eq!(row.key.anchor.as_deref(), anchor);
+            assert_eq!(
+                serde_json::from_str::<Bookmark>(&serde_json::to_string(row).unwrap()).unwrap(),
+                *row
+            );
+        }
     }
 
     #[test]
@@ -1672,7 +1737,7 @@ mod tests {
         // Rows written while collections existed still read: the field is ignored.
         let old = r#"{"entry_id":"core/x","title_snapshot":"X","kind":"spell","added_at":1,"collection_ids":["c"]}"#;
         let read = serde_json::from_str::<Bookmark>(old).unwrap();
-        assert_eq!(read.entry_id, id("core/x"));
+        assert_eq!(read.key.id, id("core/x"));
         let plain = r#"{"entry_id":"core/x","title_snapshot":"X","kind":"spell","added_at":1}"#;
         assert!(serde_json::from_str::<Bookmark>(plain).is_ok());
     }

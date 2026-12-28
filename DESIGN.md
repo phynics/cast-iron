@@ -284,7 +284,7 @@ The frame leaves focus alone in these cases:
 - Search: the button or key that opens it puts the focus in the field, and an edit from one search route to another moves nothing.
 - A change inside the page that is on screen: a part, the order or the text on the book page that is shown, choosing a school on the spell list that is shown, typing in the `Find a book` field of Books or Manage books, opening a group of Manage books beside the groups, and a jump between the sections of an entry page or of a chapter page.
 
-Two pages move focus themselves after the frame has settled: Manage books (to its H1, or, when a share link opened it, to the question the link is for) and Settings with `?section=updates` (to its first box).
+On a new visit to an entry heading, focus follows the jump once the text has loaded. Two other pages move focus themselves after the frame has settled: Manage books (to its H1, or, when a share link opened it, to the question the link is for) and Settings with `?section=updates` (to its first box).
 
 The skip link focuses `<main>` without changing the hash.
 
@@ -553,6 +553,11 @@ Pool, result and list belong to the page and clear when the reader leaves it.
 9. The reading footer, when the entry was opened from a book (see Books, Reading footer).
 10. `Refers to` and `Mentioned in` (see Reference panels).
 11. The entry footer: each distinct copyright notice, the licence sentence with `Legal and attribution`, and a closed `Provenance` disclosure.
+
+**Star a heading** opens a picker below the entry metadata. It offers the same headings as Share.
+The star beside the picker saves the chosen heading. The title star always saves the whole entry.
+Home names the entry and heading together, including the enclosing heading for repeated names.
+If a heading goes away, its row explains the change and links to the parent entry.
 
 **Share a rule** ([decision](docs/decisions/2026-12-26-one-entry-link-before-and-after-installation.md)).
 The 44 px Share button opens the heading picker, share sheet action where supported, Copy and

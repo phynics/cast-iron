@@ -470,6 +470,15 @@ impl Library {
         resolves_to_in(&self.0.catalog, &AliasIndex::default(), stored, target)
     }
 
+    /// Only the parent follows aliases. Two headings never collapse onto one another.
+    pub fn resolves_bookmark(
+        &self,
+        stored: &store::BookmarkKey,
+        target: &store::BookmarkKey,
+    ) -> bool {
+        stored.anchor == target.anchor && self.resolves_to(&stored.id, &target.id)
+    }
+
     /// The id that a stored row is shown and saved under: the alias target when the map has
     /// one, otherwise the stored id itself. Retired and unknown rows keep their own id so
     /// that their snapshot stays visible.
