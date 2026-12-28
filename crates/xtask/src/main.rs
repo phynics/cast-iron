@@ -24,6 +24,8 @@ cargo xtask <command>
   corpus-tree-hash <dir>     Print the tree hash of a directory (the pin algorithm in sources/corpus.toml)
   content                    Compile the library from the pinned corpus into generated/content;
                              fails when an id in sources/published-ids.txt stops resolving
+  spell-parity               Compare spell bodies with format 4 and rebuild under target/spell-parity
+                             for a byte comparison with generated/content (run content first)
   published-ids              Add the ids of generated/content to sources/published-ids.txt
   published-books            Append the books of the pinned corpus that have no slot yet to
                              sources/published-books.txt (`content` fails until you do)
@@ -84,6 +86,7 @@ fn main() -> ExitCode {
         Some("fetch-sources") => fetch_sources(),
         Some("corpus-tree-hash") => corpus_tree_hash(&args[1..]),
         Some("content") => content(&args[1..]),
+        Some("spell-parity") if args.len() == 1 => spell_parity(),
         Some("entries-round-trip") => match &args[1..] {
             [] => entries_round_trip(&root().join("generated/content")),
             [dir] => entries_round_trip(Path::new(dir)),
@@ -402,6 +405,43 @@ fn content(args: &[String]) -> Result {
     // The compiler wrote the library. Read every entry back through the client's reader.
     entries_round_trip(&root().join("generated/content"))?;
     stat_blocks(&root().join("generated/content"))
+}
+
+/// Recompile with only the printed spell fields replaced, away from generated/.
+/// Identical manifests cover all entry shards, the spell lists and the search index.
+/// Verify both layers of each file before trusting those hashes.
+fn spell_parity() -> Result {
+    verify_corpus_cache()?;
+    let tag = read_corpus_pin()?.tag.unwrap_or_default();
+    let baseline = root().join("generated/content");
+    let candidate = root().join("target/spell-parity/content");
+    let files = verify_generated_content(&baseline)
+        .map_err(|e| format!("{e}\nrun `cargo xtask content` first"))?;
+    run(
+        "cargo",
+        &[
+            "run",
+            "--quiet",
+            "--release",
+            "--package",
+            "cast-iron-content-compiler",
+            "--example",
+            "spell_parity",
+            "--",
+            ".cache/sources/cast-iron-data",
+            PUBLISHED_IDS,
+            PUBLISHED_BOOKS,
+            legacy_sections::TABLE,
+            &tag,
+        ],
+    )?;
+    verify_generated_content(&candidate)?;
+    let manifest = |path: &Path| fs::read(path.join("manifest.json")).map_err(|e| e.to_string());
+    if manifest(&baseline)? != manifest(&candidate)? {
+        return Err("the spell candidate and generated/content manifests differ".into());
+    }
+    println!("Spell parity: identical manifest and {files} verified files, stored and decoded");
+    Ok(())
 }
 
 /// The decoded bytes of the library file that `file` lists in `content`.

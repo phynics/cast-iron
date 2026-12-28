@@ -71,6 +71,18 @@ pub fn build_with_slots(
         .chain((errors.len() > 50).then(|| format!("... and {} more", errors.len() - 50)))
         .collect(),
     })?;
+    build_loaded(corpus, published, book_slots, legacy_sections, corpus_tag)
+}
+
+/// Check and compile an in-memory corpus. The spell parity audit can substitute
+/// candidate values here, before any lists, facets or entry shards are built.
+pub fn build_loaded(
+    corpus: Corpus,
+    published: Option<&Path>,
+    book_slots: Option<&Path>,
+    legacy_sections: Option<&Path>,
+    corpus_tag: Option<&str>,
+) -> Result<Library, Failure> {
     let report = cast_iron_corpus::check(&corpus);
     if !report.problems.is_empty() {
         let mut lines = vec![format!(
