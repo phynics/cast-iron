@@ -823,7 +823,7 @@ test("every feat chain search uses the revised graph and hides merged and remove
 
 test("category hub exposes requested reference areas and dedicated lenses", async ({ page }) => {
   await page.goto("#/browse");
-  const names = ["Spells", "Feats", "Classes", "Prestige classes", "Races", "Traits", "Items", "Creatures"];
+  const names = ["Spells", "Creatures", "Feats", "Items", "Classes", "Prestige classes", "Class options", "Races", "Traits"];
   for (const name of names) await expect(page.getByRole("link", { name: new RegExp(name) }).first()).toBeVisible();
   await page.goto("#/browse/kind/creature");
   await expect(page.getByRole("heading", { name: "Creatures", level: 1 })).toBeVisible();
