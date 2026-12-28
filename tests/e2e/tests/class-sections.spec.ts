@@ -1452,13 +1452,15 @@ async function recordMarks(page: Page) {
 }
 const markLog = (page: Page) => page.evaluate(() => (window as any).markLog as { marks: string[]; announced: number });
 
-/** Every class page, in four parts so that each has its own time budget. */
+// Each class writes history four times (class, panel, table and its scroll id). WebKit refuses
+// more than 100 writes in 10 seconds. Give each group its own page so the limit cannot lift
+// between a refused class scroll id and a successful panel push, losing the jump on Back (#1314).
 async function expectTableStops(page: Page, part: number) {
   const all = [...corpus.entries.values()].filter((entry) => entry.kind === "class" || entry.kind === "prestige_class");
   expect(all.filter((entry) => classTable(entry) >= 0).length).toBeGreaterThan(150);
   await installLibrary(page);
   await useWidth(page, 390);
-  for (const entry of all.filter((_, index) => index % 4 === part)) {
+  for (const entry of all.filter((_, index) => index % 8 === part)) {
     const { id, title } = entry;
     await page.goto(`#/entry/${id}`);
     await expect(page.getByRole("heading", { level: 1, name: title, exact: true }), id).toBeVisible();
@@ -1467,6 +1469,7 @@ async function expectTableStops(page: Page, part: number) {
       continue;
     }
     await choose(page, TABLE.text);
+    await expect.poll(() => hash(page), id).toBe(`#/entry/${id}?s=table`);
     await expectAtTop(page, "table", { exact: false });
     const table = page.locator(".progression-table").first();
     await expect(table, id).toBeInViewport();
@@ -1478,6 +1481,10 @@ test("One tap reaches the class table on every class page that has one, part 1",
 test("One tap reaches the class table on every class page that has one, part 2", ({ page }) => expectTableStops(page, 1));
 test("One tap reaches the class table on every class page that has one, part 3", ({ page }) => expectTableStops(page, 2));
 test("One tap reaches the class table on every class page that has one, part 4", ({ page }) => expectTableStops(page, 3));
+test("One tap reaches the class table on every class page that has one, part 5", ({ page }) => expectTableStops(page, 4));
+test("One tap reaches the class table on every class page that has one, part 6", ({ page }) => expectTableStops(page, 5));
+test("One tap reaches the class table on every class page that has one, part 7", ({ page }) => expectTableStops(page, 6));
+test("One tap reaches the class table on every class page that has one, part 8", ({ page }) => expectTableStops(page, 7));
 
 test("The mark follows the place in view and scrolling changes nothing else", async ({ page }) => {
   await installLibrary(page);
