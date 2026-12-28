@@ -390,8 +390,11 @@ for (const { list, address, menu, choices, orders, places = [1500, 2000] } of li
   });
 }
 
-/** Opens an address, scrolls to `place`, opens the first link in view that matches, and goes Back. */
-async function leaveAndReturn(page: Page, address: string, place: number, link: string) {
+test("A reader who scrolls before the search results are back is not moved (#949)", async ({ page, browserName }) => {
+  await installLibrary(page);
+  const address = "#/search?q=dragon";
+  const link = ".results a[href*='#/entry/']";
+  const place = 1500;
   await page.goto(address);
   // The browser's own restore can come after the app's scroll and hide a wrong one.
   await page.evaluate(() => { history.scrollRestoration = "manual"; });
@@ -403,33 +406,37 @@ async function leaveAndReturn(page: Page, address: string, place: number, link: 
   await page.evaluate(() => { location.hash = "#/legal"; });
   await expect(page.getByRole("heading", { level: 1, name: /legal/i })).toBeVisible();
   await frames(page);
-  await page.goBack();
-}
 
-test("A reader who scrolls before the search results are back is not moved (#949)", async ({ page, browserName }) => {
-  await installLibrary(page);
-  // Scroll the page when it is back and its results are not, whatever the speed of the host.
-  await page.evaluate(() => {
-    const w = window as unknown as { readerScrolled: number };
-    w.readerScrolled = 0;
-    const scrollTo = window.scrollTo.bind(window);
-    window.scrollTo = ((...args: unknown[]) => {
-      (scrollTo as (...a: unknown[]) => void)(...args);
-      if (args[1] === 1500 && !document.querySelector(".results a[href*='#/entry/']")) {
-        w.readerScrolled += 1;
-        // After the app's frame, and before anything else can run. A reader scrolls with the wheel.
-        queueMicrotask(() => {
-          document.body.dispatchEvent(new WheelEvent("wheel", { deltaY: -100, bubbles: true }));
-          scrollTo(0, 20);
-        });
+  // Hold the paint yield in ensure_index until the reader has scrolled. The app now
+  // waits for the results before restoring the offset, so there is no early scrollTo to intercept.
+  const resume = await page.evaluateHandle(address => {
+    const schedule = window.setTimeout;
+    const queued: (() => void)[] = [];
+    window.setTimeout = ((callback: TimerHandler, ms?: number, ...args: unknown[]) => {
+      if (ms === 0 && location.hash === address && typeof callback === "function") {
+        queued.push(() => callback(...args));
+        return -1;
       }
-    }) as typeof window.scrollTo;
+      return schedule(callback, ms, ...args);
+    }) as typeof window.setTimeout;
+    return () => {
+      window.setTimeout = schedule;
+      for (const run of queued) run();
+    };
+  }, address);
+  await page.goBack();
+  await expect(page.locator(".results-region[data-search-loading]")).toBeAttached();
+  await frames(page);
+  await expect(page.locator("html")).toHaveAttribute("data-restoring", "");
+  await expect(page.locator(link)).toHaveCount(0);
+  await page.evaluate(() => {
+    document.body.dispatchEvent(new WheelEvent("wheel", { deltaY: 100, bubbles: true }));
+    window.scrollTo(0, 20);
   });
-  const link = ".results a[href*='#/entry/']";
-  await leaveAndReturn(page, "#/search?q=dragon", 1500, link);
+  expect(await page.evaluate(() => Math.round(window.scrollY))).toBe(20);
+  await resume.evaluate(run => run());
   await expect(page.locator(`main ${link}`).nth(5)).toBeVisible();
   await frames(page, 6);
-  expect(await page.evaluate(() => (window as unknown as { readerScrolled: number }).readerScrolled)).toBe(1);
   const now = await page.evaluate(() => Math.round(window.scrollY));
   // WebKit keeps the first row in its place when it replaces the lines of the wait, which are 8 px
   // higher. The app scrolls nothing.
