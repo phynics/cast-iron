@@ -1136,6 +1136,10 @@ impl Library {
         manifest_has_file(&self.0.manifest, SPELL_LISTS_FILE)
     }
 
+    pub fn has_rule_lists(&self) -> bool {
+        manifest_has_file(&self.0.manifest, RULE_LISTS_FILE)
+    }
+
     pub fn has_books(&self) -> bool {
         manifest_has_file(&self.0.manifest, BOOKS_FILE)
     }

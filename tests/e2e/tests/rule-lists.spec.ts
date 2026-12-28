@@ -3,7 +3,7 @@ import os from "node:os";
 import path from "node:path";
 import { type Page } from "@playwright/test";
 import { installedTest, test, expect, loadCorpus, distManifest, logicalPath, GENERATED } from "./fixtures";
-import { allSpellRows, bookSources, count, homeCategories, homeCategory, installLibrary, searchFilter, visibleWithout, waitHomeIdle, waitReady, writeMeta, spellChoices } from "./helpers";
+import { allSpellRows, bookSources, count, homeCategories, homeCategory, installLibrary, searchFilter, visibleWithout, waitControlled, waitHomeIdle, waitReady, writeMeta, spellChoices } from "./helpers";
 
 // The lists of 1.5.0 (#1168, #1170, #1171): mythic versions under their spells, the categories "Occult
 // rituals" and "Monster rules", the Slot menu of items and the CR menu of templates. The expected
@@ -17,6 +17,7 @@ const stubs = new Map(corpus.catalog.entries.map((stub) => [stub.id, stub]));
 const mythic: [number, string, string][] = lists.mythic;
 const main = (page: Page) => page.locator("main");
 const listCount = (page: Page) => main(page).locator(".list-count");
+const relatedLists = (page: Page) => main(page).getByRole("navigation", { name: "Related lists" });
 const hash = (page: Page) => new URL(page.url()).hash;
 /** The panel of the menu whose button has `name`, opened. */
 async function openMenu(page: Page, name: string) {
@@ -135,6 +136,50 @@ installedTest("Phone fields show the ritual level, school and monster rule type 
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
 });
 
+installedTest("Spells and Creatures link to related lists offline at 320 px with large text", async ({ page, context }) => {
+  await page.setViewportSize({ width: 320, height: 640 });
+  await installLibrary(page);
+  await waitControlled(page);
+  await context.setOffline(true);
+  await page.reload();
+  await waitReady(page);
+  await page.evaluate(() => { document.documentElement.style.fontSize = "200%"; });
+
+  const spells = "#/browse/kind/spell?facet=school:evocation&name=fire";
+  await page.goto(spells);
+  const nav = relatedLists(page);
+  const spellLists = nav.getByRole("link", { name: "Spell lists", exact: true });
+  const rituals = nav.getByRole("link", { name: `Rituals ${count(rules.rituals.length)} in active books`, exact: true });
+  await expect(spellLists).toHaveAttribute("href", "#/spells");
+  await expect(rituals).toHaveAttribute("href", "#/lists/occult-rituals");
+  await spellLists.focus();
+  await page.keyboard.press("Tab");
+  await expect(rituals).toBeFocused();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
+  expect((await rituals.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+  await page.keyboard.press("Enter");
+  await expect(listCount(page)).toHaveText(`${rules.rituals.length} rituals`);
+  await page.goBack();
+  expect(hash(page)).toBe(spells);
+  await expect(main(page).getByRole("searchbox", { name: "Find by name" })).toHaveValue("fire");
+  await spellLists.click();
+  await expect(main(page).getByRole("heading", { name: "Spell lists", level: 1 })).toBeVisible();
+  await page.goBack();
+  expect(hash(page)).toBe(spells);
+
+  const creatures = "#/browse/kind/creature?name=dragon";
+  await page.goto(creatures);
+  const monsterRules = nav.getByRole("link", { name: `Monster rules ${count(rules.universal_monster_rules.length)} in active books`, exact: true });
+  await expect(monsterRules).toHaveAttribute("href", "#/lists/monster-rules");
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
+  expect((await monsterRules.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+  await monsterRules.click();
+  await expect(listCount(page)).toHaveText(`${rules.universal_monster_rules.length} rules`);
+  await page.goBack();
+  expect(hash(page)).toBe(creatures);
+  await expect(main(page).getByRole("searchbox", { name: "Find by name" })).toHaveValue("dragon");
+});
+
 installedTest("Monster rules: A to Z with their tags, and the counts follow the active books", async ({ page }) => {
   await installLibrary(page);
   const all = rules.universal_monster_rules;
@@ -162,15 +207,17 @@ installedTest("Monster rules: A to Z with their tags, and the counts follow the 
   await waitHomeIdle(page);
   await page.reload();
   await waitReady(page);
-  await page.goto("#/lists/monster-rules");
   const left = inCore(all).length;
   expect(left).toBeLessThan(all.length);
+  await page.goto("#/browse/kind/creature");
+  await relatedLists(page).getByRole("link", { name: `Monster rules ${left} in active books`, exact: true }).click();
   await expect(listCount(page)).toHaveText(left === 1 ? "1 rule" : `${left} rules`);
   expect(inCore(rules.rituals)).toHaveLength(0);
   await page.goto("#/");
   await expect(homeCategories(page).first()).toBeVisible();
   await expect(homeCategory(page, "Occult rituals")).toHaveCount(0);
-  await page.goto("#/lists/occult-rituals");
+  await page.goto("#/browse/kind/spell");
+  await relatedLists(page).getByRole("link", { name: "Rituals 0 in active books", exact: true }).click();
   await expect(main(page)).toContainText("No rituals in your active books.");
   await page.goto("#/spells/Wizard/1");
   await expect(page.locator(".spell-row").first()).toBeVisible();
@@ -192,6 +239,12 @@ test("A library without the rule lists has no card, and the address says so", as
     await waitReady(page);
     await expect(homeCategory(page, "Templates")).toBeVisible();
     await expect(homeCategories(page).filter({ hasText: /Occult rituals|Monster rules/ })).toHaveCount(0);
+    await page.goto("#/browse/kind/spell");
+    await expect(relatedLists(page).getByRole("link", { name: "Spell lists" })).toBeVisible();
+    await expect(relatedLists(page).getByRole("link", { name: /Rituals/ })).toHaveCount(0);
+    await page.goto("#/browse/kind/creature");
+    await expect(main(page).getByRole("heading", { name: "Creatures", level: 1 })).toBeVisible();
+    await expect(relatedLists(page)).toHaveCount(0);
     await page.goto("#/lists/occult-rituals");
     await expect(main(page)).toContainText("This library does not have this list.");
   } finally {

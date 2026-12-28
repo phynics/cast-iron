@@ -524,24 +524,46 @@ fn page(
         if let Lens::Link { label, route } = lens
             && !adds
             && match route {
-                // The spell and feat pages need files that an old library does not have.
+                // These pages need files that an old library may lack.
                 Route::Spells => library.has_spell_lists(),
                 Route::FeatChains { .. } => library.has_relations(),
+                Route::RuleList { .. } => library.has_rule_lists(),
                 _ => true,
             }
         {
             links.push((label, route));
         }
     }
-    let page_link = |(label, route): (&'static str, Route)| {
+    let related_library = library.clone();
+    let page_link = move |(label, route): (&'static str, Route)| {
+        let count = match route {
+            Route::RuleList { list, .. } => {
+                let library = related_library.clone();
+                Some(local_resource(async move {
+                    let lists = library.discovery().rule_lists().await.ok()??;
+                    Some(list.count(&lists))
+                }))
+            }
+            _ => None,
+        };
         view! {
             <a class="page-link" href=route.href()>
-                <span>{label}</span>
+                <span>
+                    {label}
+                    {move || count.and_then(|loaded| loaded.get().flatten()).map(|n| view! {
+                        <span class="list-related-count">
+                            " "{fmt::count(n)}<span class="sr-only">" in active books"</span>
+                        </span>
+                    })}
+                </span>
                 {icons::chevron_right_large()}
             </a>
         }
     };
-    let links = links.into_iter().map(page_link).collect_view();
+    let links = (!links.is_empty()).then(|| {
+        let links = links.into_iter().map(&page_link).collect_view();
+        view! { <nav class="list-related" aria-label="Related lists">{links}</nav> }
+    });
     let companion_rules = {
         let overview = animal_companion::overview_id();
         let held = library.stub(&overview).is_some();
