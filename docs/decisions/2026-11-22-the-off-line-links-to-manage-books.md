@@ -1,8 +1,8 @@
 ---
 title: "The off line links to Manage books"
 date: 2026-11-22
-status: current
-superseded_by: []
+status: partly-superseded
+superseded_by: ["2026-12-28-chapter-entry-lists"]
 issues: [585, 586, 594]
 prs: []
 area: ui

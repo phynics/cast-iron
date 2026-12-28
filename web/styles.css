@@ -6177,7 +6177,7 @@ a.chain-row .chain-name {
   font-variant-numeric: tabular-nums;
 }
 
-/* The `In this chapter` kind links of a chapter page: navigation rectangles on the page, plain rows when the
+/* The `In this chapter` disclosures: navigation rectangles on the page, plain rows when the
    container is narrow. The section is the query container, so the form follows its width and
    not the viewport. */
 .book-in-this-book {
@@ -6189,7 +6189,16 @@ a.chain-row .chain-name {
   margin-block: 0 var(--space-2);
 }
 
+.book-kinds > li:has(details[open]) {
+  flex-basis: 100%;
+}
+
+.book-kinds summary::-webkit-details-marker {
+  display: none;
+}
+
 .book-kinds .jump {
+  cursor: pointer;
   gap: var(--space-2);
 }
 
@@ -6206,6 +6215,10 @@ a.chain-row .chain-name {
 
   .book-kinds > li {
     margin: 0;
+  }
+
+  .book-kind-count {
+    margin-left: auto;
   }
 
   .book-kinds .jump {
