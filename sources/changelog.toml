@@ -33,6 +33,7 @@ app = [
   "Expanded spell rows on phones put the effect under the name and the save, school and book together below it.",
   "Class lists show the numbered spell once, with a link to all its versions here and on the spell page.",
   "See what a spell does in link previews, when searching by name and when choosing a spell in Spellcasting.",
+  "Read a short effect under each spell in your spellbook and prepared slots.",
   "On a phone, tap a linked rule in a creature’s attacks to read a short note, then tap again to open the rule.",
   "In Search on a narrow screen, Tab and Shift+Tab stay in the Kind sheet until you close it.",
   "In Safari, opening a pasted link from Home keeps the shared heading in view.",

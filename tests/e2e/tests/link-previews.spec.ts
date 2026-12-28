@@ -334,7 +334,7 @@ test.describe("Short spell lines", () => {
     await expect(link.locator(".hit-gist")).toHaveText(gist("ref/spell/ironbeard").split(". ")[0] + ".");
   });
 
-  test("a name shows the effect, a body match keeps its words and preparing adds no line", async ({ page, server }) => {
+  test("a name and prepared slot show the effect and a body match keeps its words", async ({ page, server }) => {
     const requests: string[] = [];
     page.on("request", request => requests.push(request.url()));
     const id = "ref/spell/ironbeard";
@@ -367,8 +367,10 @@ test.describe("Short spell lines", () => {
     await expect(pick.getByText(main, { exact: true })).toBeVisible();
     await pick.click();
     await page.keyboard.press("Escape");
-    await expect(first.locator(".cast-row").first()).toContainText("Ironbeard");
-    await expect(first).not.toContainText(main);
+    const prepared = first.locator(".cast-row .tool-row-name").first();
+    await expect(prepared.getByText(main, { exact: true })).toBeVisible();
+    await expect(prepared).toHaveAccessibleDescription(main);
+    await expect(prepared).toHaveAccessibleName("Ironbeard Touch · Fort save (harmless)");
     expect(requests).toEqual([]);
     expect((await server.requests()).filter(path => !path.startsWith("sw.js"))).toEqual([]);
   });

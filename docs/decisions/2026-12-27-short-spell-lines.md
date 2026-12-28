@@ -1,8 +1,8 @@
 ---
 title: "Reuse the spell list line when choosing a spell"
 date: 2026-12-27
-status: current
-superseded_by: []
+status: partly-superseded
+superseded_by: ["2026-12-28-spellbook-and-prepared-effects"]
 issues: [1175]
 prs: []
 area: ui

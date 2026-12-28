@@ -156,6 +156,13 @@ impl Page {
             .with_value(|library| library.canonical_target(id))
     }
 
+    fn spell_effect(self, id: &EntryId) -> String {
+        let spell = self.canonical(id);
+        self.lists
+            .with(|lists| crate::spell_row::effect(lists.as_deref()?, spell.as_str()))
+            .unwrap_or_default()
+    }
+
     fn title(self, id: &EntryId) -> String {
         let canonical = self.canonical(id);
         self.library
