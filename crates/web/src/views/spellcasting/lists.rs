@@ -2,7 +2,7 @@
 
 use std::collections::BTreeSet;
 
-use cast_iron_schema::{SpellListClass, SpellListDetail};
+use cast_iron_schema::SpellListClass;
 use cast_iron_search::normalize;
 
 use super::*;
@@ -146,21 +146,13 @@ fn sorted(mut found: Vec<Candidate>) -> Vec<Candidate> {
     found
 }
 
-fn place(lists: &SpellLists, spell: &EntryId) -> Option<usize> {
-    (lists.spells.binary_search_by(|entry| entry.0.cmp(spell))).ok()
-}
-
-pub(super) fn detail<'a>(lists: &'a SpellLists, spell: &EntryId) -> Option<&'a SpellListDetail> {
-    lists.details.get(place(lists, spell)?)
-}
-
 /// The level of a spell on the lists of these classes, else the lowest that a class has it at.
 pub(super) fn spell_level<'a>(
     lists: &SpellLists,
     spell: &EntryId,
     classes: impl IntoIterator<Item = &'a str>,
 ) -> Option<u8> {
-    let index = place(lists, spell)? as u32;
+    let index = crate::spell_row::position(lists, spell.as_str())? as u32;
     let at = |class: &SpellListClass| {
         let mut levels = class.levels.iter();
         let level = levels.find(|level| level.spells.contains(&index));

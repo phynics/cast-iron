@@ -2,7 +2,7 @@
 title: "Mythic feats stack on their base"
 date: 2026-11-08
 status: partly-superseded
-superseded_by: ["2026-11-09-the-sources-line-follows-the-visible-text"]
+superseded_by: ["2026-11-09-the-sources-line-follows-the-visible-text", "2026-12-27-feat-rules-and-next-steps"]
 issues: [178, 246, 262]
 prs: []
 area: content

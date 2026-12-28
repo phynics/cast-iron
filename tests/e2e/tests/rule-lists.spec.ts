@@ -3,7 +3,7 @@ import os from "node:os";
 import path from "node:path";
 import { type Page } from "@playwright/test";
 import { installedTest, test, expect, loadCorpus, distManifest, logicalPath, GENERATED } from "./fixtures";
-import { allSpellRows, bookSources, count, homeCategories, homeCategory, installLibrary, searchFilter, visibleWithout, waitHomeIdle, waitReady, writeMeta } from "./helpers";
+import { allSpellRows, bookSources, count, homeCategories, homeCategory, installLibrary, searchFilter, visibleWithout, waitHomeIdle, waitReady, writeMeta, spellChoices } from "./helpers";
 
 // The lists of 1.5.0 (#1168, #1170, #1171): mythic versions under their spells, the categories "Occult
 // rituals" and "Monster rules", the Slot menu of items and the CR menu of templates. The expected
@@ -29,7 +29,8 @@ const labels = (texts: string[]) => texts.map((text) => text.trim());
 installedTest("A mythic version is a row under its spell, and the count is spells only", async ({ page }) => {
   await installLibrary(page);
   const wizard = lists.classes.find((list: any) => list.name === "Wizard");
-  const first: number[] = wizard.levels.find((level: any) => level.level === 1).spells;
+  const first = spellChoices(wizard.levels.find((level: any) => level.level === 1).spells,
+    (at: number) => lists.spells[at][0]);
   const own = mythic.filter(([spell]) => first.includes(spell));
   expect(own.length).toBeGreaterThan(20);
   await page.goto("#/spells/Wizard/1");

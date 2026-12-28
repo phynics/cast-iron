@@ -1,6 +1,8 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import type { Page } from "@playwright/test";
-import { installedTest as test, expect, goOffline, loadCorpus } from "./fixtures";
-import { waitControlled } from "./helpers";
+import { installedTest as test, expect, goOffline, GENERATED, loadCorpus } from "./fixtures";
+import { searchField, searchFromHeader, waitControlled, waitResults } from "./helpers";
 
 const frightened = "#/entry/ref/misc/frightened";
 const shaken = "#/entry/ref/misc/shaken";
@@ -235,4 +237,139 @@ test("A touch tap opens the rule directly, even after a mouse preview", async ({
   await expect(page.getByRole("heading", { level: 1, name: "Shaken" })).toBeVisible();
   await expect(note).toBeHidden();
   expect((await server.requests()).filter(path => !path.startsWith("sw.js"))).toEqual([]);
+});
+
+test.describe("Short spell lines", () => {
+  const corpus = loadCorpus();
+  const lists = JSON.parse(readFileSync(join(GENERATED, corpus.version, "lists.json"), "utf8"));
+  function gist(id: string): string {
+    const at = lists.spells.findIndex(([key]: string[]) => key === id);
+    expect(at).toBeGreaterThanOrEqual(0);
+    return lists.details[at][3];
+  }
+
+  test("a prose preview gives both sentences and the entry keeps its printed text", async ({ page, hasTouch }) => {
+    test.skip(hasTouch, "Mouse preview");
+    const id = "ref/spell/abeyance";
+    const full = gist(id) + ".";
+    expect(full).toContain(". ");
+    await page.goto("#/entry/ref/spell/bestow-curse-greater");
+    const link = bodyLink(page, "#/entry/" + id);
+    // Scrolling cancels an in-flight preview. Finish it before hovering.
+    await link.scrollIntoViewIfNeeded();
+    await link.hover();
+    await expect(page.getByRole("tooltip").locator(":scope > span")).toHaveText(full);
+    await expect(link).toHaveAccessibleName("abeyance");
+    await expect(link).toHaveAccessibleDescription(/Each curse only once per creature/);
+    await link.click();
+    await expect(page.getByTestId("entry-title")).toHaveText("Abeyance");
+    await expect(page.locator(".entry")).toContainText("Abeyance suppresses the effects");
+    await expect(page.locator(".entry")).not.toContainText(full);
+  });
+
+  test("a preview without list details skips the spell statistics", async ({ page, hasTouch }) => {
+    test.skip(hasTouch, "Mouse preview");
+    // Simulate an installed library with no readable list. No network fallback.
+    await page.evaluate(() => {
+      const match = Cache.prototype.match;
+      Cache.prototype.match = function (request, options) {
+        if (String(request).includes("/lists.json")) return Promise.resolve(undefined);
+        return match.call(this, request, options);
+      };
+    });
+    await page.goto("#/entry/ref/spell/bestow-curse-greater");
+    const link = bodyLink(page, "#/entry/ref/spell/abeyance");
+    await link.scrollIntoViewIfNeeded();
+    await link.hover();
+    await expect(page.getByRole("tooltip").locator(":scope > span")).toHaveText(
+      "Abeyance suppresses the effects of a single curse on a creature.",
+    );
+  });
+
+  test("All versions adds each numbered effect only to its own printed row", async ({ page }) => {
+    for (const [family, count] of [
+      ["beast-shape", 4], ["contact-entity", 4], ["summon-monster", 9], ["summon-natures-ally", 9],
+    ] as const) {
+      const base = "ref/spell/" + family;
+      await page.goto("#/entry/" + base);
+      await expect(page.getByTestId("entry-title")).toHaveText(corpus.entries.get(base)!.title);
+      for (let number = 1; number <= count; number++) {
+        const id = base + "-" + number;
+        const row = page.locator(`.entry > .rich li:has(a[href="#/entry/${id}"])`).first();
+        await expect(row).toContainText(gist(id) + ".");
+        await expect(row.locator("a").first()).toHaveAccessibleName(corpus.entries.get(id)!.title);
+        await expect(row).toContainText(/ · [A-Z].* [1-9]/);
+      }
+      if (family === "beast-shape") {
+        const other = "ref/spell/magical-beast-shape";
+        await expect(page.locator(`.entry > .rich li:has(a[href="#/entry/${other}"])`).first())
+          .toHaveText(corpus.entries.get(other)!.title);
+      }
+    }
+  });
+
+  test("a mythic title and body match shows the matching words even on a phone", async ({ page }) => {
+    await searchFromHeader(page, "fireball mythic extinguished");
+    const link = page.locator('.results a[href^="#/entry/ref/spell/fireball/mythic"]');
+    await expect(link.locator(".hit-snippet mark").filter({ hasText: /extinguished/i })).toBeVisible();
+    await expect(link.locator(".hit-gist")).toHaveCount(0);
+  });
+
+  test("a title keeps ordinary excerpt styling until its effect arrives", async ({ page }) => {
+    await page.evaluate(() => {
+      const match = Cache.prototype.match;
+      const ready = new Promise<void>(resolve => {
+        window.addEventListener("release-lists", () => resolve(), { once: true });
+      });
+      Cache.prototype.match = async function (request, options) {
+        if (String(request).includes("/lists.json")) await ready;
+        return match.call(this, request, options);
+      };
+    });
+    await searchFromHeader(page, "ironbeard");
+    const link = page.locator('.results a[href="#/entry/ref/spell/ironbeard"]');
+    await expect(link.locator(".hit-snippet")).toHaveCount(1);
+    await expect(link.locator(".hit-gist")).toHaveCount(0);
+    await page.evaluate(() => window.dispatchEvent(new Event("release-lists")));
+    await expect(link.locator(".hit-gist")).toHaveText(gist("ref/spell/ironbeard").split(". ")[0] + ".");
+  });
+
+  test("a name shows the effect, a body match keeps its words and preparing adds no line", async ({ page, server }) => {
+    const requests: string[] = [];
+    page.on("request", request => requests.push(request.url()));
+    const id = "ref/spell/ironbeard";
+    const main = gist(id).split(". ")[0] + ".";
+    expect(gist(id)).toContain(". ");
+    await searchFromHeader(page, "ironbea");
+    const link = page.locator(`.results a[href="#/entry/${id}"]`);
+    await expect(link.locator(".hit-snippet")).toHaveText(main);
+    await expect(link.locator(".hit-snippet")).toBeVisible();
+    await expect(link).toHaveAccessibleDescription(main);
+    await expect(link).toHaveAccessibleName(/^Ironbeard\s*Spell$/);
+    for (const query of ["ironbeard brushy", "brushy"]) {
+      await searchField(page).fill(query);
+      await waitResults(page, query);
+      await expect(link.locator(".hit-snippet mark").filter({ hasText: /brushy/i })).toBeVisible();
+      await expect(link.locator(".hit-snippet")).not.toContainText(main);
+    }
+
+    await page.goto("#/quick/spellcasting");
+    await page.getByRole("combobox", { name: "Class", exact: true }).selectOption({ label: "Cleric" });
+    await page.getByRole("spinbutton", { name: "Level", exact: true }).fill("3");
+    await page.getByRole("spinbutton", { name: "Wisdom", exact: true }).fill("16");
+    await page.getByRole("button", { name: "Create", exact: true }).click();
+    const first = page.getByRole("region", { name: "1st level", exact: true });
+    await first.getByRole("button", { name: "Prepare Open slot" }).first().click();
+    await page.getByRole("searchbox", { name: "Find a spell" }).fill("Ironbeard");
+    const pick = page.locator(".cast-pick .tool-row-name");
+    await expect(pick).toHaveAccessibleDescription(main);
+    await expect(pick).toHaveAccessibleName(/^Ironbeard.*Fort save/);
+    await expect(pick.getByText(main, { exact: true })).toBeVisible();
+    await pick.click();
+    await page.keyboard.press("Escape");
+    await expect(first.locator(".cast-row").first()).toContainText("Ironbeard");
+    await expect(first).not.toContainText(main);
+    expect(requests).toEqual([]);
+    expect((await server.requests()).filter(path => !path.startsWith("sw.js"))).toEqual([]);
+  });
 });

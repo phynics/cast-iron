@@ -71,10 +71,7 @@ test("Elephant active: revised, removed and merged feats show one effective entr
   // Each changed stat row carries the quiet `changed` label, and the metadata line names the
   // book that revised the feat.
   await expect(page.locator(".entry > .rich .changed-tag")).toHaveCount(1);
-  const benefitLabel = page.locator(".entry > .rich strong", { hasText: /^Benefit:/ });
-  await expect(benefitLabel.locator("xpath=following-sibling::*[1]")).toHaveClass(
-    /changed-tag/,
-  );
+  await expect(page.locator(".entry > .rich h2.feat-benefit .changed-tag")).toHaveText("changed");
   const meta = page.locator(".entry-meta");
   await expect(meta).toContainText("The Elephant in the Room");
   await expect(meta).not.toContainText("Core Rulebook");

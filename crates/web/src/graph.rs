@@ -518,6 +518,34 @@ impl Relations {
     }
 }
 
+/// The numbered targets of the four reviewed index pages (#1271). These are permanent
+/// entry ids. The corpus test checks every link: the other links on those pages and
+/// even direct variants of I (like Summon Minor Ally) are separate spells.
+pub struct SpellSeries {
+    pub page: &'static str,
+    pub members: &'static [&'static str],
+}
+
+macro_rules! series {
+    ($page:literal, $($n:literal),+) => {
+        SpellSeries {
+            page: $page,
+            members: &[$(concat!($page, "-", $n)),+],
+        }
+    };
+}
+
+pub const SERIES: &[SpellSeries] = &[
+    series!("ref/spell/beast-shape", 1, 2, 3, 4),
+    series!("ref/spell/contact-entity", 1, 2, 3, 4),
+    series!("ref/spell/summon-monster", 1, 2, 3, 4, 5, 6, 7, 8, 9),
+    series!("ref/spell/summon-natures-ally", 1, 2, 3, 4, 5, 6, 7, 8, 9),
+];
+
+pub fn spell_series(id: &EntryId) -> Option<&'static SpellSeries> {
+    SERIES.iter().find(|s| s.members.contains(&id.as_str()))
+}
+
 /// Clone a spell-list index while removing disabled spells and class-entry links. The shared
 /// spell array stays canonical so each list's indices remain valid; level indices are pruned.
 pub fn filtered_spell_lists(lists: &SpellLists, eligible: impl Fn(&EntryId) -> bool) -> SpellLists {
@@ -533,6 +561,18 @@ pub fn filtered_spell_lists(lists: &SpellLists, eligible: impl Fn(&EntryId) -> b
                     .get(i as usize)
                     .is_some_and(|spell| eligible(&spell.0))
             });
+            // Only the active choices at this exact level can replace an index row.
+            for series in SERIES {
+                let id = |i: u32| result.spells[i as usize].0.as_str();
+                if let Some(at) = level.spells.iter().position(|&i| id(i) == series.page)
+                    && level
+                        .spells
+                        .iter()
+                        .any(|&i| series.members.contains(&id(i)))
+                {
+                    level.spells.remove(at);
+                }
+            }
         }
         list.levels.retain(|level| !level.spells.is_empty());
     }
@@ -1246,6 +1286,29 @@ mod tests {
         assert!(!is_alternate_racial_trait(&id(
             "core-rulebook/races/humans/human-racial-traits/skilled"
         )));
+    }
+
+    #[test]
+    fn a_series_page_stays_until_a_member_is_available_at_that_class_and_level() {
+        let mut lists = lists();
+        let page = "ref/spell/summon-natures-ally";
+        let first = "ref/spell/summon-natures-ally-1";
+        for (spell, name) in lists.spells.iter_mut().zip([
+            "ref/spell/summon-kami",
+            first,
+            "ref/spell/summon-minor-ally",
+            page,
+        ]) {
+            spell.0 = id(name);
+            spell.1 = "Summon Nature's Ally I".into();
+        }
+        lists.classes[0].levels[1].spells = vec![0, 2, 3];
+        let active = filtered_spell_lists(&lists, |_| true);
+        assert_eq!(active.classes[0].levels[0].spells, [1]);
+        assert_eq!(active.classes[0].levels[1].spells, [0, 2, 3]);
+        assert_eq!(active.classes[1].levels[0].spells, [3]);
+        let fewer = filtered_spell_lists(&lists, |id| id.as_str() != first);
+        assert_eq!(fewer.classes[0].levels[0].spells, [3]);
     }
 
     fn lists() -> SpellLists {

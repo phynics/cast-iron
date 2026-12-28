@@ -89,6 +89,14 @@ pub(crate) fn scan(text: &str) -> Vec<Tok> {
 /// Calls `word` with each normalized word of `text` and its byte range. All words share one
 /// buffer, so a caller that only compares them allocates nothing per word.
 pub fn for_each_word(text: &str, mut word: impl FnMut(&str, usize, usize)) {
+    any_word(text, |norm, start, end| {
+        word(norm, start, end);
+        false
+    });
+}
+
+/// Stops scanning as soon as the caller has its answer.
+pub(crate) fn any_word(text: &str, mut found: impl FnMut(&str, usize, usize) -> bool) -> bool {
     let mut cur = String::new();
     let (mut start, mut end) = (0, 0);
     let mut in_word = false;
@@ -111,16 +119,16 @@ pub fn for_each_word(text: &str, mut word: impl FnMut(&str, usize, usize)) {
             Class::Sep => {
                 cur.truncate(before);
                 if in_word {
-                    word(&cur, start, end);
+                    if found(&cur, start, end) {
+                        return true;
+                    }
                     cur.clear();
                     in_word = false;
                 }
             }
         }
     }
-    if in_word {
-        word(&cur, start, end);
-    }
+    in_word && found(&cur, start, end)
 }
 
 /// Lowercase, fold diacritics and quotes, collapse punctuation to single spaces into `out` (#790).

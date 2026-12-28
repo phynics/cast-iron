@@ -97,6 +97,7 @@ pub fn race_card(
                 id: id.clone(),
                 anchor: Some(item.anchor.clone()),
                 book: book.cloned(),
+                chain: None,
                 section: None,
                 arch: Default::default(),
             }

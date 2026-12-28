@@ -2,6 +2,73 @@
 //! saving throw (`docs/decisions/2026-12-24-spell-rows-lead-with-the-summary.md`). The entry page shows
 //! them as printed.
 
+use cast_iron_schema::{EntryKind, SpellListDetail, SpellLists};
+
+/// Mythic spells are stored as rules. Their lines are keyed by their own id.
+pub fn is_spell(kind: &str, id: &str) -> bool {
+    kind == EntryKind::Spell.slug() || (id.starts_with("ref/spell/") && id.ends_with("/mythic"))
+}
+
+pub fn position(lists: &SpellLists, id: &str) -> Option<usize> {
+    lists
+        .spells
+        .binary_search_by(|spell| spell.0.as_str().cmp(id))
+        .ok()
+}
+
+pub fn detail<'a>(lists: &'a SpellLists, id: &str) -> Option<&'a SpellListDetail> {
+    lists.details.get(position(lists, id)?)
+}
+
+/// The list already holds the printed first sentence for a spell without a
+/// summary. Older libraries can have no details or a sentence cut short.
+pub fn line<'a>(lists: &'a SpellLists, id: &str) -> Option<&'a str> {
+    let text = if id.ends_with("/mythic") {
+        &lists
+            .mythic
+            .iter()
+            .find(|(_, spell, _)| spell.as_str() == id)?
+            .2
+    } else {
+        &detail(lists, id)?.gist
+    };
+    let text = text.trim();
+    (!text.is_empty() && !text.ends_with('…') && !text.ends_with("...")).then_some(text)
+}
+
+/// Keep the separator with the detail so the two parts also reproduce
+/// the original list row when drawn together.
+pub fn main_sentence(line: &str) -> (&str, &str) {
+    for (at, _) in line.match_indices(". ") {
+        let next = &line[at + 2..];
+        // “20-ft. radius”, “vs. CMD” and “100 ft. + 10 ft./level”
+        // continue. A detail can start with a number or a signed bonus.
+        if next.starts_with(|c: char| c.is_ascii_lowercase())
+            || next.starts_with("+ ")
+            || line[..at].ends_with(" vs")
+            // A printed class restriction precedes the effect on three spells.
+            || matches!(&line[..at], "Wizard only" | "Oracle only")
+        {
+            continue;
+        }
+        return line.split_at(at);
+    }
+    (line, "")
+}
+
+pub fn effect(lists: &SpellLists, id: &str) -> Option<String> {
+    Some(punctuated(main_sentence(line(lists, id)?).0))
+}
+
+/// The compiler removes the last period from list rows. Restore it in prose.
+pub fn punctuated(text: &str) -> String {
+    if text.ends_with(['.', '!', '?', '”', '"']) {
+        text.to_string()
+    } else {
+        format!("{text}.")
+    }
+}
+
 /// The school as a phone row and the spellcasting worksheet name it. Another school stays whole.
 pub fn school_short(school: &str) -> &str {
     match school {
@@ -218,6 +285,16 @@ pub fn range(printed: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn phone_summaries_keep_the_effect_and_desktop_keeps_the_rest() {
+        let gist = "Plants entangle everyone in 40-ft. radius";
+        assert_eq!(main_sentence(gist), (gist, ""));
+        assert_eq!(
+            main_sentence("Feeds you. It takes an hour"),
+            ("Feeds you", ". It takes an hour")
+        );
+    }
 
     #[test]
     fn a_filter_finds_a_spell_under_each_save_and_casting_time_that_it_prints() {
@@ -460,5 +537,55 @@ mod tests {
         ] {
             assert_eq!(range(printed), short, "{printed}");
         }
+    }
+
+    #[test]
+    fn the_main_sentence_keeps_units_and_modifiers() {
+        for (line, main) in [
+            ("20-ft. cone vs. CMD. Adds a bonus", "20-ft. cone vs. CMD."),
+            ("Gain +2 nat. armor. +4 at level 10", "Gain +2 nat. armor."),
+            (
+                "Reach 100 ft. + 10 ft./level",
+                "Reach 100 ft. + 10 ft./level.",
+            ),
+            ("See within 60 ft. Ignores darkness", "See within 60 ft."),
+            (
+                "Wizard only. Recalls a spell",
+                "Wizard only. Recalls a spell.",
+            ),
+            ("One target", "One target."),
+            ("One target.", "One target."),
+        ] {
+            let (first, rest) = main_sentence(line);
+            assert_eq!(punctuated(first), main);
+            assert_eq!(format!("{first}{rest}"), line);
+            assert_eq!(punctuated(line), format!("{}.", line.trim_end_matches('.')));
+        }
+    }
+
+    #[test]
+    fn the_installed_lists_can_lack_a_whole_line_or_have_a_separate_mythic_one() {
+        use cast_iron_schema::{EntryId, SpellListSpell};
+        let id = "ref/spell/test";
+        let mythic = "ref/spell/test/mythic";
+        let mut lists = SpellLists {
+            spells: vec![SpellListSpell(EntryId::parse(id).unwrap(), "Test".into())],
+            ..Default::default()
+        };
+        assert_eq!(line(&lists, id), None);
+        lists.details.push(SpellListDetail::default());
+        for text in ["", "An old cut…", "A second cut..."] {
+            lists.details[0].gist = text.into();
+            assert_eq!(line(&lists, id), None);
+        }
+        lists.details[0].gist = "This spell functions like another".into();
+        assert_eq!(line(&lists, id), Some("This spell functions like another"));
+        assert_eq!(line(&lists, mythic), None);
+        lists.mythic.push((
+            0,
+            EntryId::parse(mythic).unwrap(),
+            "A different effect".into(),
+        ));
+        assert_eq!(line(&lists, mythic), Some("A different effect"));
     }
 }

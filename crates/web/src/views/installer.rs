@@ -1,7 +1,8 @@
 //! The library installer: a reusable panel and the first-run screen around it.
 
-use crate::app::use_app;
+use crate::app::{Boot, boot_check, use_app};
 use crate::fmt;
+use crate::focus_guard::focus_main;
 use crate::install::{
     self,
     plan::{self, FailureKind, Phase, Progress},
@@ -50,11 +51,53 @@ fn InstallerFrame(heading: &'static str, children: Children) -> impl IntoView {
 /// The first-run screen. An address or a browser that cannot finish an install gets the reason
 /// and no word of a download (#1048, #1187).
 #[component]
-pub fn InstallerScreen(notice: Option<InstallNotice>) -> impl IntoView {
+pub fn InstallerScreen(
+    notice: Option<InstallNotice>,
+    #[prop(optional)] review: Option<RwSignal<bool>>,
+) -> impl IntoView {
+    let app = use_app();
+    let idle = RwSignal::new(notice.is_none());
+    let current = crate::route::use_route();
+    // A new link or Back to rule can leave setup only before Download. Recheck storage
+    // because another tab could have started, interrupted or finished an installation.
+    let revisit = move |route| {
+        spawn_local(async move {
+            let boot = boot_check().await;
+            if idle.try_get_untracked() == Some(true) && current.get_untracked() == route {
+                // Claim the transition before the old screen unmounts. Its manifest check
+                // or a second click may still be in flight.
+                idle.set(false);
+                if let Some(review) = review
+                    && matches!(boot, Boot::Visitor)
+                {
+                    review.set(false);
+                } else {
+                    app.boot.set(boot);
+                }
+            }
+        });
+    };
+    let initial = current.get_untracked();
+    super::util::effect(move || {
+        if idle.get() {
+            let route = current.get();
+            if route != initial && super::visitor::destination(&route).is_some() {
+                revisit(route);
+            }
+        }
+    });
+    let back = move || {
+        (review.is_some() && idle.get()).then(|| view! {
+            <button type="button" class="text-btn" on:click=move |_| revisit(current.get_untracked())>
+                "Back to rule"
+            </button>
+        })
+    };
     if let Some(reason) = plan::install_blocker(js::browser_features()) {
         return view! {
             <InstallerFrame heading="Cast Iron can't be installed here">
                 <p class="error" role="alert" data-testid="install-blocked">{reason}</p>
+                {back}
             </InstallerFrame>
         }
         .into_any();
@@ -69,7 +112,8 @@ pub fn InstallerScreen(notice: Option<InstallNotice>) -> impl IntoView {
                 <p class="notice" role="status">{notice.text}</p>
                 {notice.detail.map(recovery_details)}
             })}
-            <InstallPanel />
+            <InstallPanel idle visiting=review.is_some() />
+            {back}
         </InstallerFrame>
     }
     .into_any()
@@ -93,7 +137,7 @@ const IOS_GUIDANCE: &str = "In Safari, use Share, then Add to Home Screen, and o
 
 /// Fetches the manifest, offers the download, runs it, and reports progress.
 #[component]
-fn InstallPanel() -> impl IntoView {
+fn InstallPanel(idle: RwSignal<bool>, visiting: bool) -> impl IntoView {
     let app = use_app();
     let phase = RwSignal::new(Phase::Checking);
     let progress = RwSignal::new(Progress::default());
@@ -116,9 +160,26 @@ fn InstallPanel() -> impl IntoView {
         spawn_local(async move {
             match install::fetch_manifest().await {
                 Ok(found) => {
-                    // Only an interrupted download leaves a marker. An installed library that is
-                    // damaged has its files by name too, and is downloaded again, not resumed.
-                    if matches!(store::pending_install().await, Ok(Some(_))) {
+                    if phase.try_get_untracked() != Some(Phase::Checking) {
+                        return;
+                    }
+                    // A visitor may have been reading while another tab started or finished.
+                    // Let startup distinguish a held lock from an interrupted install before
+                    // offering Download. The recovery screen below must not boot itself again.
+                    if visiting && idle.try_get_untracked() == Some(true) {
+                        let boot = boot_check().await;
+                        if idle.try_get_untracked() != Some(true) {
+                            return;
+                        }
+                        if !matches!(boot, Boot::Visitor) {
+                            idle.set(false);
+                            app.boot.set(boot);
+                            request_animation_frame(focus_main);
+                            return;
+                        }
+                    } else if matches!(store::pending_install().await, Ok(Some(_))) {
+                        // A damaged installed library also has files, but no pending marker.
+                        let _ = idle.try_set(false);
                         let _ = kept.try_set(install::kept_progress(&found).await);
                     }
                     let _ = manifest.try_set(Some(found));
@@ -140,6 +201,7 @@ fn InstallPanel() -> impl IntoView {
             load_manifest();
             return;
         };
+        idle.set(false);
         crate::updates::start_download(app, phase, progress, found);
     };
 

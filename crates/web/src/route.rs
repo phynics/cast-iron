@@ -257,6 +257,8 @@ pub enum Route {
         /// The book the reader came from. It survives reload, so previous/next follows the same
         /// book after the page is opened again.
         book: Option<String>,
+        /// The feat whose chain the reader opened this entry from.
+        chain: Option<EntryId>,
         /// The part of a class page to open at (`?s=archetypes`). The entry id is the same:
         /// a section is a place on the page, not another entry. Overview has no value.
         section: Option<Section>,
@@ -346,8 +348,27 @@ impl Route {
             id,
             anchor: None,
             book: None,
+            chain: None,
             section: None,
             arch: Default::default(),
+        }
+    }
+
+    pub fn entry_from_chain(id: EntryId, head: EntryId) -> Self {
+        Route::Entry {
+            id,
+            anchor: None,
+            book: None,
+            chain: Some(head),
+            section: None,
+            arch: Default::default(),
+        }
+    }
+
+    pub fn chain(&self) -> Option<EntryId> {
+        match self {
+            Route::Entry { chain, .. } => chain.clone(),
+            _ => None,
         }
     }
 
@@ -357,6 +378,7 @@ impl Route {
             id,
             anchor,
             book: None,
+            chain: None,
             section: None,
             arch: Default::default(),
         }
@@ -368,6 +390,7 @@ impl Route {
             id,
             anchor: None,
             book: Some(source.into()),
+            chain: None,
             section: None,
             arch: Default::default(),
         }
@@ -690,6 +713,9 @@ impl Route {
                         .map(|(_, v)| v)
                         .filter(|v| !v.is_empty())
                 };
+                let chain = text("chain")
+                    .filter(|_| book.is_none())
+                    .and_then(|id| EntryId::parse(id).ok());
                 let options = OptionChoice {
                     group: text("group"),
                     find: text("find").unwrap_or_default(),
@@ -715,6 +741,7 @@ impl Route {
                     id,
                     anchor,
                     book,
+                    chain,
                     section,
                     arch: ArchFilter {
                         keep,
@@ -925,6 +952,7 @@ impl Route {
                 id,
                 anchor,
                 book,
+                chain,
                 section,
                 arch,
             } => {
@@ -934,6 +962,9 @@ impl Route {
                 }
                 if let Some(book) = book {
                     pairs.push(format!("book={}", percent_encode(book)));
+                }
+                if let Some(chain) = chain {
+                    pairs.push(format!("chain={}", percent_encode(chain.as_str())));
                 }
                 if let Some(section) = section {
                     pairs.push(format!("s={}", section.slug()));
@@ -1009,6 +1040,7 @@ impl Route {
                 Route::Entry {
                     id,
                     book,
+                    chain,
                     section,
                     arch,
                     ..
@@ -1017,12 +1049,14 @@ impl Route {
                     id: other_id,
                     anchor: None,
                     book: other_book,
+                    chain: other_chain,
                     section: other_section,
                     arch: other_arch,
                 },
             ) => {
                 id == other_id
                     && book == other_book
+                    && chain == other_chain
                     && arch != other_arch
                     && (section == other_section
                         || *other_section == Some(Section::Archetypes)
@@ -1042,17 +1076,24 @@ impl Route {
     pub fn only_options_differ(&self, other: &Route) -> bool {
         match (self, other) {
             (
-                Route::Entry { id, book, arch, .. },
+                Route::Entry {
+                    id,
+                    book,
+                    chain,
+                    arch,
+                    ..
+                },
                 Route::Entry {
                     id: other_id,
                     anchor: None,
                     book: other_book,
+                    chain: other_chain,
                     section: Some(Section::Options),
                     arch: other_arch,
                 },
             ) => {
                 id == other_id
-                    && book == other_book
+                    && book == other_book && chain == other_chain
                     && arch.options != other_arch.options
                     // A change of the archetype list's choices on the way is not a choice here.
                     && arch.keep == other_arch.keep
@@ -1095,14 +1136,17 @@ impl Route {
     pub fn is_section_jump(&self, other: &Route) -> bool {
         match (self, other) {
             (
-                Route::Entry { id, book, .. },
+                Route::Entry {
+                    id, book, chain, ..
+                },
                 Route::Entry {
                     id: other_id,
                     anchor: None,
                     book: other_book,
+                    chain: other_chain,
                     ..
                 },
-            ) => id == other_id && book == other_book && self != other,
+            ) => id == other_id && book == other_book && chain == other_chain && self != other,
             // Another place of the chapter that is on screen.
             (Route::BookChapter { .. }, Route::BookChapter { anchor: None, .. }) => {
                 self.same_chapter(other) && self != other
@@ -1117,14 +1161,19 @@ impl Route {
     pub fn anchor_jump<'a>(&self, other: &'a Route) -> Option<&'a str> {
         match (self, other) {
             (
-                Route::Entry { id, book, .. },
+                Route::Entry {
+                    id, book, chain, ..
+                },
                 Route::Entry {
                     id: other_id,
                     anchor: Some(anchor),
                     book: other_book,
+                    chain: other_chain,
                     ..
                 },
-            ) if id == other_id && book == other_book && self != other => Some(anchor),
+            ) if id == other_id && book == other_book && chain == other_chain && self != other => {
+                Some(anchor)
+            }
             (
                 Route::BookChapter { .. },
                 Route::BookChapter {
@@ -1294,19 +1343,29 @@ pub fn page_key(shown: Option<&Route>, next: &Route, screen: Screen) -> Route {
     match (shown, next) {
         (
             Some(Route::Entry {
-                id, anchor, book, ..
+                id,
+                anchor,
+                book,
+                chain,
+                ..
             }),
             Route::Entry {
                 id: next_id,
                 anchor: next_anchor,
                 book: next_book,
+                chain: next_chain,
                 ..
             },
-        ) if id == next_id && book == next_book && stays(next_anchor, screen.indexed) => {
+        ) if id == next_id
+            && book == next_book
+            && chain == next_chain
+            && stays(next_anchor, screen.indexed) =>
+        {
             Route::Entry {
                 id: id.clone(),
                 anchor: anchor.clone(),
                 book: book.clone(),
+                chain: chain.clone(),
                 section: None,
                 arch: ArchFilter::default(),
             }
@@ -1347,11 +1406,16 @@ fn own_address(route: &Route) -> Route {
         Route::QuickReference(_) => Route::QuickReference(QuickPlace::default()),
         // The section of a class page is a place on it, and so are the choices of its lists.
         Route::Entry {
-            id, anchor, book, ..
+            id,
+            anchor,
+            book,
+            chain,
+            ..
         } => Route::Entry {
             id,
             anchor,
             book,
+            chain,
             section: None,
             arch: ArchFilter::default(),
         },
@@ -3512,6 +3576,7 @@ mod tests {
             id: id("ref/race/elf"),
             anchor: anchor.map(str::to_string),
             book: None,
+            chain: None,
             section: None,
             arch: ArchFilter {
                 cart: Box::new(CartChoice {
@@ -4162,6 +4227,7 @@ mod tests {
                 id: EntryId::parse("ref/rule/getting-started").unwrap(),
                 anchor: None,
                 book: Some("game-mastery-guide".into()),
+                chain: None,
                 section: None,
                 arch: Default::default(),
             }
@@ -4258,6 +4324,7 @@ mod tests {
                     id: EntryId::parse("ref/rule/getting-started").unwrap(),
                     anchor: None,
                     book: Some(new.into()),
+                    chain: None,
                     section: None,
                     arch: Default::default(),
                 }
@@ -4288,6 +4355,7 @@ mod tests {
             id: id.clone(),
             anchor: None,
             book: None,
+            chain: None,
             section: Some(Section::Archetypes),
             arch: Default::default(),
         };
@@ -4299,6 +4367,7 @@ mod tests {
             id: id.clone(),
             anchor: Some("arcane-bond".into()),
             book: Some("core-rulebook".into()),
+            chain: None,
             section: Some(Section::Spells),
             arch: Default::default(),
         };
@@ -4326,6 +4395,7 @@ mod tests {
             id: archer,
             anchor: None,
             book: None,
+            chain: None,
             section: Some(Section::Requirements),
             arch: Default::default(),
         };
@@ -4346,6 +4416,7 @@ mod tests {
             id: wizard.clone(),
             anchor: None,
             book: None,
+            chain: None,
             section: Some(Section::Archetypes),
             arch: ArchFilter {
                 keep: vec!["arcane-bond".into(), "scribe-scroll".into()],
@@ -4365,6 +4436,7 @@ mod tests {
             id: wizard.clone(),
             anchor: Some("arcane-bond".into()),
             book: Some("core-rulebook".into()),
+            chain: None,
             section: Some(Section::Archetypes),
             arch: ArchFilter {
                 keep: vec!["cantrips".into()],
@@ -4382,6 +4454,7 @@ mod tests {
             id: wizard.clone(),
             anchor: None,
             book: None,
+            chain: None,
             section: None,
             arch: ArchFilter {
                 keep: Vec::new(),
@@ -4414,6 +4487,7 @@ mod tests {
                 id: wizard,
                 anchor: None,
                 book: None,
+                chain: None,
                 section: Some(Section::Archetypes),
                 arch: ArchFilter::default(),
             }
@@ -4442,6 +4516,7 @@ mod tests {
             id: id.clone(),
             anchor: anchor.map(str::to_owned),
             book: None,
+            chain: None,
             section,
             arch: ArchFilter {
                 keep: keep.iter().map(|k| k.to_string()).collect(),
@@ -4504,6 +4579,7 @@ mod tests {
             id: id.clone(),
             anchor: None,
             book: Some("core-rulebook".into()),
+            chain: None,
             section: archetypes,
             arch: ArchFilter {
                 keep: vec!["cantrips".into()],
@@ -4521,6 +4597,7 @@ mod tests {
             id: id.clone(),
             anchor: anchor.map(String::from),
             book: None,
+            chain: None,
             section,
             arch: Default::default(),
         };
@@ -4544,6 +4621,7 @@ mod tests {
             id: EntryId::parse("ref/class/fighter").unwrap(),
             anchor: None,
             book: None,
+            chain: None,
             section: Some(Section::Features),
             arch: Default::default(),
         };
@@ -4552,6 +4630,7 @@ mod tests {
             id: id.clone(),
             anchor: None,
             book: Some("core-rulebook".into()),
+            chain: None,
             section: Some(Section::Features),
             arch: Default::default(),
         };
@@ -4731,6 +4810,23 @@ mod tests {
     }
 
     #[test]
+    fn a_chain_is_an_entry_origin_and_a_book_takes_precedence() {
+        let feat = id("ref/feat/cleave");
+        let from_chain = Route::entry_from_chain(feat.clone(), id("ref/feat/power-attack"));
+        assert_eq!(
+            from_chain.href(),
+            "#/entry/ref/feat/cleave?chain=ref%2Ffeat%2Fpower-attack"
+        );
+        assert!(!from_chain.is_section_jump(&Route::entry(feat.clone())));
+        assert_eq!(own_address(&from_chain), from_chain);
+        round_trip(from_chain);
+        assert_eq!(
+            Route::parse("#/entry/ref/feat/cleave?chain=ref/feat/power-attack&book=core-rulebook"),
+            Route::entry_in_book(feat, "core-rulebook")
+        );
+    }
+
+    #[test]
     fn empty_and_root_hashes_are_home() {
         for hash in ["", "#", "#/", "/"] {
             assert_eq!(Route::parse(hash), Route::Home, "{hash:?}");
@@ -4750,6 +4846,7 @@ mod tests {
             id: id("core-rulebook/spells/fireball"),
             anchor: Some("caster level & more/é".into()),
             book: None,
+            chain: None,
             section: None,
             arch: Default::default(),
         };
@@ -4773,6 +4870,7 @@ mod tests {
             id: id("core-rulebook/spells/fireball"),
             anchor: Some("casting".into()),
             book: Some("core-rulebook".into()),
+            chain: None,
             section: None,
             arch: Default::default(),
         };
@@ -4787,6 +4885,7 @@ mod tests {
                 id: id("core-rulebook/spells/fireball"),
                 anchor: Some("casting".into()),
                 book: Some("core-rulebook".into()),
+                chain: None,
                 section: None,
                 arch: Default::default(),
             }
@@ -5065,6 +5164,7 @@ mod tests {
             id: rogue.clone(),
             anchor: None,
             book: None,
+            chain: None,
             section: Some(Section::Options),
             arch: ArchFilter {
                 options: Box::new(OptionChoice {
@@ -5098,6 +5198,7 @@ mod tests {
             id: EntryId::parse("ref/class/rogue").unwrap(),
             anchor: None,
             book: None,
+            chain: None,
             section,
             arch: ArchFilter {
                 options: Box::new(OptionChoice {

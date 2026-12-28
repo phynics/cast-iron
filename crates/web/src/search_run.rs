@@ -17,6 +17,8 @@ pub(crate) struct SearchHit {
     pub(crate) variants: Vec<Hit>,
     /// The school of a spell. A list of spells shows it in the place of the kind.
     pub(crate) school: Option<String>,
+    /// The title alone answers the query, so a spell can show its effect.
+    pub(crate) spell_title: bool,
     /// For a folded group whose title does not match: the heading that does, with its marks.
     pub(crate) heading: Option<Snippet>,
 }
@@ -109,17 +111,32 @@ pub(crate) fn find<S: Shelf>(
     of_books.filters.kinds.clear();
     of_books.filters.facets.clear();
     let sections = ready.section_summaries(&of_books);
-    let mut extra = if ready.shelf.has_inactive_books() {
-        ready.inactive_summaries(query)
+    // The hint needs only the number of distinct rows. Rank and materialize the
+    // inactive printings only when the reader asks to see them.
+    let mut total = hits.len();
+    let mut rows = grouped_hits(hits);
+    let active_rows = rows.len();
+    let inactive_count = if !ready.shelf.has_inactive_books() {
+        0
+    } else if include || query.limit != usize::MAX {
+        let mut extra = ready.inactive_summaries(query);
+        extra.retain(|hit| shown(&hit.id));
+        let n = extra.len();
+        let hidden = grouped_hits(extra);
+        let count = hidden.len();
+        if include {
+            total += n;
+            rows.extend(hidden);
+        }
+        count
     } else {
-        Vec::new()
+        let hidden = ready
+            .index
+            .matching_documents(query, &ready.masks.inactive)
+            .filter(|doc| shown(doc.id))
+            .map(|doc| fold_key(doc.kind, doc.title));
+        cast_iron_sort::set_of(hidden).len()
     };
-    extra.retain(|hit| shown(&hit.id));
-    let total = hits.len() + if include { extra.len() } else { 0 };
-    // Fold printings within each set so inactive rows never displace active ones. The hint counts
-    // the folded rows, which is what Show adds to the count above it.
-    let hidden = grouped_hits(extra);
-    let inactive_count = hidden.len();
     let correction = ready
         .suggest_correction(
             &query.text,
@@ -128,11 +145,6 @@ pub(crate) fn find<S: Shelf>(
         )
         .map(|correction| correction.text);
     let counted = |id: &str| ready.counts(revisions, id);
-    let mut rows = grouped_hits(hits);
-    let active_rows = rows.len();
-    if include {
-        rows.extend(hidden);
-    }
     let kind_rows = kind_rows(
         ready,
         revisions,
@@ -297,6 +309,7 @@ impl From<HitSummary> for SearchHit {
             hit: summary.into_hit(),
             variants: Vec::new(),
             school: None,
+            spell_title: false,
             heading: None,
         }
     }
@@ -371,11 +384,11 @@ pub(crate) fn grouped_hits(hits: Vec<HitSummary>) -> Vec<SearchHit> {
     let mut groups: Vec<SearchHit> = Vec::new();
     for summary in hits {
         let key = fold_key(&summary.kind, &summary.title);
-        if let Some(&position) = positions.get(&key) {
-            groups[position].variants.push(summary.into_hit());
-        } else {
-            positions.insert(key, groups.len());
+        let position = *positions.entry(key).or_insert(groups.len());
+        if position == groups.len() {
             groups.push(summary.into());
+        } else {
+            groups[position].variants.push(summary.into_hit());
         }
     }
     groups
@@ -387,6 +400,9 @@ pub(crate) fn materialize_search_hits(idx: &SearchIndex, query: &Query, hits: &m
     let highlighter = idx.highlighter(query);
     for result in hits.iter_mut() {
         idx.materialize_hit(&highlighter, &mut result.hit);
+        result.spell_title = crate::spell_row::is_spell(&result.hit.kind, &result.hit.id)
+            && !result.hit.title_matches.is_empty()
+            && highlighter.covers_title(&result.hit.title);
         if let Some(doc) = idx.doc(result.hit.ord) {
             let school = doc
                 .facets
@@ -462,6 +478,7 @@ mod tests {
             (BASE, "Dodge", "feat", "a"),
             (REVISION, "Dodge", "feat", "b"),
             ("ref/feat/hidden", "Power Critical", "feat", "c"),
+            ("ref/feat/hidden/b", "Power Critical", "feat", "c"),
             ("ref/rule/flanking", "Flanking", "rule", "a"),
             ("section:a", "Flanking in melee", BOOK_SECTION_KIND, "a"),
         ];
@@ -537,7 +554,17 @@ mod tests {
     }
 
     fn page(text: &str, kinds: &[EntryKind], include_inactive: bool) -> Found {
+        page_limited(text, kinds, include_inactive, usize::MAX)
+    }
+
+    fn page_limited(
+        text: &str,
+        kinds: &[EntryKind],
+        include_inactive: bool,
+        limit: usize,
+    ) -> Found {
         let mut query = query(text);
+        query.limit = limit;
         query.filters.kinds = kinds.iter().map(|k| k.slug().to_owned()).collect();
         find(
             &ready(),
@@ -646,7 +673,18 @@ mod tests {
         assert_eq!(shown.rows.len(), 4);
         assert_eq!(shown.active_rows, 3);
         assert_eq!(shown.rows[3].hit.id, "ref/feat/hidden");
-        assert_eq!(shown.total, found.total + 1);
+        assert_eq!(shown.rows[3].variants.len(), 1);
+        assert_eq!(shown.total, found.total + 2);
+        assert_eq!(shown.rows.len() - found.rows.len(), found.inactive_count);
+
+        let limited = page_limited("strike", &[], false, 1);
+        let revealed = page_limited("strike", &[], true, 1);
+        assert_eq!(limited.inactive_count, 1);
+        assert_eq!(
+            revealed.rows.len() - limited.rows.len(),
+            limited.inactive_count
+        );
+        assert_eq!(revealed.total, limited.total + 1);
     }
 
     #[test]
@@ -685,7 +723,7 @@ mod tests {
             row.map_or(0, |(_, count)| *count)
         };
         for include in [false, true] {
-            // The engine counts five documents of four titles: two printings are one row.
+            // Each pair of printings counts as one row, including the inactive pair.
             let all = page("strike", &[], include);
             let feats = page("strike", &[EntryKind::Feat], include);
             assert_eq!(counts(&all, EntryKind::Feat), feats.rows.len());

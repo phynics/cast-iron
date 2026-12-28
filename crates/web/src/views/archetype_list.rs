@@ -178,6 +178,7 @@ pub fn ArchetypeList(
                 id: of.clone(),
                 anchor: None,
                 book: book.clone(),
+                chain: None,
                 section: Some(Section::Archetypes),
                 arch: ArchFilter {
                     keep,

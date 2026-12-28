@@ -359,6 +359,46 @@ fn tokenization() {
 }
 
 #[test]
+fn a_title_must_cover_the_whole_query_to_replace_a_body_excerpt() {
+    let idx = build(corpus());
+    let covers = |text| idx.highlighter(&q(text)).covers_title("Wall of Fire");
+    assert!(covers("wall"));
+    assert!(covers("wall fi"));
+    assert!(covers("\"wall of fire\""));
+    assert!(!covers("\"wall fire\""));
+    assert!(!covers("wall burns"));
+    assert!(!covers("burns"));
+    assert!(!covers(""));
+}
+
+#[test]
+fn title_matches_accept_either_reading_of_an_abbreviation() {
+    let idx = build(vec![doc(
+        "spell:dragon",
+        "Dragon Breath",
+        "spell",
+        "core",
+        "DR damage reduction. SR spell resistance. Cold. Grappled.",
+        &[],
+    )]);
+    let covers = |text, title| idx.highlighter(&q(text)).covers_title(title);
+    assert!(covers("dr", "Dragon Breath"));
+    assert!(covers("dr", "Damage Reduction"));
+    assert!(covers("sr", "Sridevi"));
+    assert!(covers("sr", "Spell Resistance"));
+    assert!(!covers("dr", "Damage"));
+    assert!(!covers("cold dr", "Dragon Breath"));
+    assert!(!covers("cold sr", "Spell Resistance"));
+    // Only two or more quoted words form a phrase.
+    assert!(covers("\"dr\"", "Damage Reduction"));
+    assert!(!covers("\"cold dr\"", "Cold Damage Reduction"));
+    assert!(covers("\"cold dr\"", "Cold DR"));
+    // The lookup for Grapple Conditions may add highlights, never requirements.
+    assert!(covers("grappled", "Grappled"));
+    assert!(!covers("grappled", "Conditions"));
+}
+
+#[test]
 fn ranking_exact_title_first() {
     let idx = build(corpus());
     let r = ids(&idx, &q("fireball"));
@@ -2204,6 +2244,65 @@ fn prefix_truncation_is_deterministic_and_leaves_exact_terms_alone() {
 // ---- eligibility masks ------------------------------------------------------------------
 
 #[test]
+fn unranked_matches_are_the_same_documents_as_the_ranked_search() {
+    let mut docs = corpus();
+    docs.push(doc("rule:ac", "Armor Class", "rule", "core", "", &[]));
+    docs.push(doc(
+        "rule:grapple",
+        "Grapple Conditions",
+        "rule",
+        "core",
+        "",
+        &[],
+    ));
+    let idx = build(docs);
+    for mask in [
+        idx.eligible_mask(|_| true),
+        idx.eligible_mask(|doc| doc.source != "apg"),
+    ] {
+        for text in [
+            "",
+            "!",
+            "f",
+            "fire",
+            "fire fire",
+            "fire b",
+            "fireball",
+            "fireballs",
+            "magic missile",
+            "\"wall of fire\"",
+            "ac",
+            "grappled",
+            "zzzx",
+        ] {
+            for filters in [
+                Filters::default(),
+                mk_filters(&["spell"], &[], &[]),
+                mk_filters(&[], &["core"], &[("school", "evocation")]),
+            ] {
+                let query = Query {
+                    text: text.into(),
+                    filters,
+                    limit: usize::MAX,
+                };
+                let mut ranked: Vec<_> = idx
+                    .search_summaries_masked(&query, &mask)
+                    .into_iter()
+                    .map(|hit| hit.id)
+                    .collect();
+                let mut matches: Vec<_> = idx
+                    .matching_documents(&query, &mask)
+                    .map(|doc| doc.id)
+                    .collect();
+                ranked.sort_unstable();
+                matches.sort_unstable();
+                assert_eq!(ranked, matches, "{query:?}");
+            }
+        }
+    }
+}
+
+#[test]
 fn a_mask_is_computed_once_and_reused_by_every_pass() {
     let idx = build(vec![
         doc("spell:a", "Fire Bolt", "spell", "core", "flame", &[]),
@@ -2726,6 +2825,8 @@ fn a_title_lookup_highlights_the_name_and_stops_a_correction() {
     assert_eq!(hits[0].title_matches, vec![(0, 4)]);
     let hits = idx.search(&q("weapon focus (zweihander)"));
     assert_eq!(hits[0].title_matches, vec![(0, 6), (7, 12)]);
+    assert_eq!(hits[0].snippet.text, "Choose one weapon.");
+    assert_eq!(hits[0].snippet.matches, [(11, 17)]);
     assert_eq!(suggest(&idx, "weapon focus (zweihander)"), None);
 }
 
