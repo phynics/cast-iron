@@ -26,7 +26,7 @@ app = [
   "Save a search or filtered list by name and reopen it offline from Search.",
   "Share a filtered list that opens with the other reader’s book choices.",
   "After updating the library, open the newest matching version and switch books below the text.",
-  "Turn between entries in a book and resume reading where you left off.",
+  "Turn between entries in a book and resume reading at the chapter heading you chose.",
   "Find books with short searches like “ult comb” for Ultimate Combat.",
   "Open Rituals from Spells and Monster rules from Creatures.",
   "On iPhone, opening a search result is less likely to skip past the title.",
