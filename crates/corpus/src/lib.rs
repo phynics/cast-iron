@@ -51,6 +51,7 @@ pub mod printed_rows;
 mod race_fields;
 mod race_text;
 mod rule_lists;
+pub mod spell_rows;
 #[cfg(test)]
 mod testkit;
 mod tomlutil;
