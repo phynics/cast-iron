@@ -521,6 +521,7 @@ mod tests {
                 copyright: None,
                 category: None,
                 publication_date: None,
+                printing: None,
                 series_kind: None,
                 series: None,
                 series_number: None,

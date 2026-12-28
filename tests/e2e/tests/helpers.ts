@@ -499,11 +499,15 @@ export function writeLibraryFile(dir: string, file: ManifestFile, decoded: Buffe
  * on that. Files are read decoded and stored the way their rows store them: gzipped when dist's
  * rows carry `gzip`, plain for a library of schema 7 or older. `dropFromBook` also removes one
  * entry from one book's membership in the catalog, as a library update can (#543): the entry
- * stays in the library under another book.
+ * stays in the library under another book. `patchSources` changes only publication metadata
+ * in the JSON header, leaving the binary entry rows intact.
  */
 export function buildUpdatedLibrary(
   marker: string,
-  options: { dropFromBook?: { book: string; entryId: string } } = {},
+  options: {
+    dropFromBook?: { book: string; entryId: string };
+    patchSources?: (sources: { id: string; title: string; printing?: number }[]) => void;
+  } = {},
 ) {
   const old = distManifest();
   const oldPrefix = `${old.content_version}/`;
@@ -517,6 +521,14 @@ export function buildUpdatedLibrary(
   if (options.dropFromBook) {
     const file = files.get("catalog.bin")!;
     file.decoded = decodeCatalog(file.decoded, options.dropFromBook);
+  }
+
+  if (options.patchSources) {
+    const file = files.get("catalog.bin")!;
+    const end = file.decoded.indexOf(10);
+    const header = JSON.parse(file.decoded.toString("utf8", 0, end));
+    options.patchSources(header.sources);
+    file.decoded = Buffer.concat([Buffer.from(JSON.stringify(header)), file.decoded.subarray(end)]);
   }
 
   // The stored files, sorted by stored name: the version hashes these lines, as the compiler does.

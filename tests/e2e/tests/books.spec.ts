@@ -5,6 +5,7 @@ import {
   bookReadingOrder,
   bookStrip,
   bookTrees,
+  buildUpdatedLibrary,
   chapterIds,
   chapterLinks,
   installLibrary,
@@ -361,6 +362,41 @@ installedTest("A book row is one link to its book page, with no checkbox, no inl
   await expect(page).toHaveURL(new RegExp(`#/browse/book/${escape(book.source)}`));
   await expect(page.getByRole("heading", { level: 1, name: book.title, exact: true })).toBeVisible();
   await expect(chapterLinks(page).first()).toBeVisible();
+});
+
+installedTest("Only a book with a verified printing shows it below the count offline", async ({ page, context, server }) => {
+  installedTest.setTimeout(300_000);
+  const other = paizo.find((book) => book.id !== core.id && book.publication_date);
+  expect(other, "another dated book").toBeTruthy();
+  // Synthetic publication metadata, independent of which printings the pinned corpus verifies.
+  const next = buildUpdatedLibrary("PRINTING-FIXTURE", {
+    patchSources(books) {
+      const checked = books.find((book) => book.id === core.id)!;
+      checked.title = "Example Rulebook";
+      checked.printing = 21;
+      delete books.find((book) => book.id === other.id)!.printing;
+    },
+  });
+  try {
+    await server.overlay(next.dir);
+    await page.goto("#/settings/about");
+    await page.getByRole("button", { name: "Check now", exact: true }).click();
+    await page.getByRole("button", { name: "Download library update" }).click();
+    await expect(page.getByTestId("library-version")).toHaveAttribute("data-build", next.version, { timeout: 120_000 });
+    await waitControlled(page);
+    await context.setOffline(true);
+    await page.goto(`#/browse/book/${core.id}`);
+    await page.reload();
+    await expect(page.locator(".book h1")).toHaveText("Example Rulebook");
+    await expect(page.locator('[data-testid="source-count"] + [data-testid="book-printing"]')).toHaveText(
+      "Checked against the 21st printing",
+    );
+    await page.goto(`#/browse/book/${other.id}`);
+    await expect(page.locator(".book h1")).toHaveText(other.title);
+    await expect(page.getByTestId("book-printing")).toHaveCount(0);
+  } finally {
+    next.cleanup();
+  }
 });
 
 installedTest("A book page opens with its title, a meta line and its chapters, with no breadcrumb or toggle", async ({ page }) => {

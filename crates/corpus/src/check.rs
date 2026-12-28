@@ -5169,6 +5169,7 @@ mod tests {
             copyright: Some("Core Rulebook, (c) Paizo Inc.".into()),
             category: None,
             publication_date: None,
+            printing: None,
             series_kind: None,
             series: None,
             series_number: None,

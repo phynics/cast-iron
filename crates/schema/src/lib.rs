@@ -1939,6 +1939,9 @@ pub struct SourceInfo {
     /// text, so no timestamp or locale parsing is needed.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub publication_date: Option<String>,
+    /// Number of the printing checked against the book's front matter, when verified.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub printing: Option<std::num::NonZeroU16>,
     /// The optional series line, from `series_kind` in `publications.toml`.
     ///
     /// Optional and additive, like [`Self::category`]. The three kinds are the only ones the
@@ -2914,6 +2917,7 @@ mod tests {
         let catalog: Catalog = serde_json::from_str(old).unwrap();
         assert_eq!(catalog.sources[0].category, None);
         assert_eq!(catalog.sources[0].publication_date, None);
+        assert_eq!(catalog.sources[0].printing, None);
         assert_eq!(catalog.sources[0].series_kind, None);
         assert_eq!(catalog.sources[0].series, None);
         assert_eq!(catalog.sources[0].series_number, None);
@@ -2945,6 +2949,7 @@ mod tests {
             copyright: None,
             category: None,
             publication_date: None,
+            printing: None,
             series_kind: None,
             series: None,
             series_number: None,
@@ -2954,6 +2959,7 @@ mod tests {
         let json = serde_json::to_string(&empty).unwrap();
         assert!(!json.contains("category"));
         assert!(!json.contains("publication_date"));
+        assert!(!json.contains("printing"));
         assert!(!json.contains("series_kind"), "{json}");
         assert!(!json.contains("series_number"), "{json}");
         assert!(!json.contains("season"), "{json}");

@@ -215,6 +215,19 @@ pub fn book_line(date: Option<&str>, count: &str) -> String {
     }
 }
 
+/// The printing of the copy used for the text check, independent of the publication date.
+pub fn printing_line(printing: std::num::NonZeroU16) -> String {
+    let n = printing.get();
+    let suffix = match (n % 100, n % 10) {
+        (11..=13, _) => "th",
+        (_, 1) => "st",
+        (_, 2) => "nd",
+        (_, 3) => "rd",
+        _ => "th",
+    };
+    format!("Checked against the {n}{suffix} printing")
+}
+
 /// A copyright text as the separate notices it holds, each printed once.
 ///
 /// The corpus joins the Section 15 notices of a publication with `; `, and the import repeated
@@ -389,6 +402,26 @@ mod tests {
             "26-11-07",
         ] {
             assert_eq!(day_month_year(bad), None, "{bad:?}");
+        }
+    }
+
+    #[test]
+    fn printing_numbers_take_english_ordinal_endings() {
+        for (n, ordinal) in [
+            (1, "1st"),
+            (2, "2nd"),
+            (3, "3rd"),
+            (4, "4th"),
+            (11, "11th"),
+            (12, "12th"),
+            (13, "13th"),
+            (21, "21st"),
+            (112, "112th"),
+        ] {
+            assert_eq!(
+                printing_line(std::num::NonZeroU16::new(n).unwrap()),
+                format!("Checked against the {ordinal} printing")
+            );
         }
     }
 

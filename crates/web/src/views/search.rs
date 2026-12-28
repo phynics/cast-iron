@@ -3247,6 +3247,7 @@ mod tests {
             copyright: None,
             category: None,
             publication_date: None,
+            printing: None,
             series_kind: None,
             series: None,
             series_number: None,
@@ -3594,6 +3595,7 @@ mod tests {
                 // The marker wins over a Paizo category.
                 category: Some("RPG".into()),
                 publication_date: None,
+                printing: None,
                 series_kind: None,
                 series: None,
                 series_number: None,
