@@ -1404,6 +1404,10 @@ pub(crate) fn AzList(
 ) -> impl IntoView {
     let groups = Shared::new(groups);
     let stubs = Shared::new(stubs);
+    let selected_book = match &base {
+        Route::BrowseKind { source, .. } => source.clone(),
+        _ => None,
+    };
     let companions = match &base {
         Route::BrowseKind { facets, .. } => animal_companion::is_list(kind, facets),
         _ => false,
@@ -1503,9 +1507,28 @@ pub(crate) fn AzList(
                     order: library.printing_order(stub),
                 }
             };
+            // Only compare rows remaining after book and list filters. A namesake
+            // outside a family must stay a separate, directly reachable row.
+            let version =
+                |i: usize| library.printing_version(stubs[i].id.as_str(), selected_book.as_slice());
+            let mut preferred = HashMap::new();
+            for &i in &order {
+                if let Some(v) = version(i) {
+                    let rank = preferred.entry(v.family).or_insert(v.rank);
+                    *rank = (*rank).min(v.rank);
+                }
+            }
+            order.retain(|&i| version(i).is_none_or(|v| preferred[&v.family] == v.rank));
             let presentation_groups: Vec<_> = order
                 .chunk_by(|&a, &b| note_of(a) == note_of(b))
-                .flat_map(|run| group_variants(run.iter().map(variant).collect()))
+                .flat_map(|run| {
+                    group_variants(
+                        run.iter()
+                            .filter(|&&i| version(i).is_none())
+                            .map(variant)
+                            .collect(),
+                    )
+                })
                 .collect();
             let variant_group_by_id = presentation_groups
                 .iter()

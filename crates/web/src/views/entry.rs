@@ -393,7 +393,7 @@ async fn other_printings(
                 .source(&other.source)
                 .map_or_else(|| other.source.clone(), |source| source.title.clone()),
             order: library.printing_order(other),
-            active: library.is_stub_active(other),
+            active: library.book_active(&other.source),
         },
     )
 }
@@ -1561,7 +1561,7 @@ fn EntryView(
         <RichBody feat=kind == EntryKind::Feat body=rendered_body class_page anchor=live_anchor changed=changed_labels marks=section_marks features_lead named stat_lines entry=entry.id.clone() book=live_book power_title archetype_list=archetype_slot features inserts=body_inserts companion_sheet />
         {source_line(&body_sources, &library, None)}
         {expanded_line(&entry.expanded_in, &library)}
-        {printings_line(&indexes.printings)}
+        {printings_line(&library, &entry.id, &indexes.printings)}
         {aon_line(entry.aon.as_deref())}
         <div id=RELATED_ANCHOR><Related library=library.clone() entry=entry.clone() indexes replaced=hide_body /></div>
         <BookPosition library=library.clone() id=entry.id.clone() book=book.clone() />

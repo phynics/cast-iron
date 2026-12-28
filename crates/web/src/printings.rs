@@ -18,6 +18,16 @@ use crate::views::source_variants::{
 };
 use cast_iron_schema::{EntryId, EntryKind, EntryStub, OptionGroupIndex};
 
+/// The compiler has compared the full bodies. Only these ordinals travel to the client.
+/// A lower rank means a newer publication within the same family.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Version {
+    pub index: usize,
+    pub family: usize,
+    pub text: usize,
+    pub rank: usize,
+}
+
 /// One link of the line.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Printing {

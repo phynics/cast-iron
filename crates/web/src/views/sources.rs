@@ -347,11 +347,69 @@ pub fn expanded_line(expanded: &[Expansion], library: &Library) -> AnyView {
         .into_any()
 }
 
-/// The muted `Other printings:` line under the `Expanded in:` line (#650). Nothing when no
-/// other book prints the rule. Each link names its book and opens that printing; one in a book
-/// the reader turned off is dimmed like an inactive `Expanded in` credit and says `Inactive`.
-/// Typed nodes only (AGENTS.md rule 2).
-pub fn printings_line(printings: &[Printing]) -> AnyView {
+/// A specific entry address always wins. The menu replaces this history item so that
+/// Back leaves the entry even after several switches.
+pub fn printings_line(library: &Library, id: &EntryId, printings: &[Printing]) -> AnyView {
+    if printings.is_empty() {
+        return ().into_any();
+    }
+    let current = library.printing_version(id.as_str(), &[]);
+    let mut choices = Vec::new();
+    let mut others = Vec::new();
+    let mut namesakes = Vec::new();
+    let book = library
+        .stub(id)
+        .filter(|s| library.book_active(&s.source))
+        .and_then(|s| library.source(&s.source));
+    if let (Some(v), Some(source)) = (current, book) {
+        choices.push((v, id, source.title.as_str()));
+    }
+    let version = |p: &Printing| library.printing_version(p.id.as_str(), &[]);
+    let mut ordered: Vec<_> = printings.iter().collect();
+    cast_iron_sort::sort_by(&mut ordered, |a, b| {
+        version(a).map(|v| v.rank).cmp(&version(b).map(|v| v.rank))
+    });
+    // The open copy represents its wording. Offer the newest active copy of each other text.
+    for p in ordered {
+        match (current, version(p)) {
+            (Some(a), Some(b)) if a.family != b.family => namesakes.push(p),
+            (Some(_), Some(v))
+                if book.is_some()
+                    && p.active
+                    && choices.iter().all(|(other, _, _)| other.text != v.text) =>
+            {
+                choices.push((v, &p.id, p.label.as_str()));
+            }
+            _ => others.push(p),
+        }
+    }
+    let menu = (choices.len() > 1).then(|| {
+        cast_iron_sort::sort_by(&mut choices, |a, b| a.0.rank.cmp(&b.0.rank));
+        let options = choices.into_iter().map(|(_,other,title)| {
+            let selected=other==id;
+            view! { <option value=other.to_string() selected=selected>{title.to_owned()}</option> }
+        }).collect_view();
+        view! {
+            <label class="select-field printing-book">"Book"
+                <select on:change=move |ev| {
+                    if let Ok(chosen) = EntryId::parse(event_target_value(&ev)) {
+                        crate::route::replace_as_new_page(&Route::entry(chosen));
+                    }
+                }>{options}</select>
+            </label>
+        }
+    });
+    view! {
+        <div class="printings-line" data-testid="printings-line">
+            {menu}
+            {printing_links("Other printings", &others)}
+            {printing_links("Same name, different text", &namesakes)}
+        </div>
+    }
+    .into_any()
+}
+
+fn printing_links(title: &'static str, printings: &[&Printing]) -> AnyView {
     if printings.is_empty() {
         return ().into_any();
     }
@@ -372,8 +430,7 @@ pub fn printings_line(printings: &[Printing]) -> AnyView {
             .into_any()
         })
         .collect_view();
-    view! { <p class="printings-line" data-testid="printings-line">"Other printings: "{parts}</p> }
-        .into_any()
+    view! { <div>{title}": "{parts}</div> }.into_any()
 }
 
 #[cfg(test)]

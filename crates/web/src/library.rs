@@ -132,6 +132,7 @@ struct Inner {
     active: ActiveLibrary,
     manifest: ContentManifest,
     catalog: Catalog,
+    versions: std::collections::HashMap<String, crate::printings::Version>,
     cache: Cache,
     shards: RefCell<Lru<String, Rc<Vec<RuleEntry>>>>,
     /// What results pages keep of the rule files that they read (#1133).
@@ -320,6 +321,29 @@ impl Library {
                 })?;
             catalog
         };
+        // Optional on older installed libraries, which retain the original title folds.
+        let mut versions = std::collections::HashMap::new();
+        if manifest_has_file(&manifest, "printings.json") {
+            let rows: Vec<[usize; 3]> = read_json(&cache, &manifest, "printings.json").await?;
+            for (rank, [index, family, text]) in rows.into_iter().enumerate() {
+                let stub = catalog
+                    .entries
+                    .get(index)
+                    .ok_or_else(|| LibraryError::Corrupt {
+                        path: "printings.json".into(),
+                        message: "Missing catalog entry".into(),
+                    })?;
+                versions.insert(
+                    stub.id.to_string(),
+                    crate::printings::Version {
+                        index,
+                        family,
+                        text,
+                        rank,
+                    },
+                );
+            }
+        }
         diagnostics::mark_catalog(diagnostics::now() - catalog_started);
         let boot_meta = if SINGLE_FILE && storage_off() {
             store::BootMeta::new_profile()
@@ -371,6 +395,7 @@ impl Library {
             active: active.clone(),
             manifest,
             catalog,
+            versions,
             cache,
             shards: RefCell::new(Lru::new(SHARD_CACHE)),
             rule_texts: RefCell::new(RuleTexts::new(rule_texts::LIMIT_BYTES)),
@@ -838,7 +863,21 @@ impl Library {
         self.printing_orders().of(stub)
     }
 
-    /// The catalog stub for an id. Needs no file read.
+    /// An entry credited to several books can still match when its primary book is
+    /// excluded. Prefer a printing actually from a selected book in that case.
+    pub(crate) fn printing_version(
+        &self,
+        id: &str,
+        sources: &[String],
+    ) -> Option<crate::printings::Version> {
+        let mut v = *self.0.versions.get(id)?;
+        let primary = &self.0.catalog.entries[v.index].source;
+        if !self.book_active(primary) || (!sources.is_empty() && !sources.contains(primary)) {
+            v.rank += self.0.versions.len();
+        }
+        Some(v)
+    }
+
     pub fn stub(&self, id: &EntryId) -> Option<&EntryStub> {
         catalog_stub(self.catalog(), id)
     }

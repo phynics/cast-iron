@@ -5652,6 +5652,13 @@ main,
   font-size: var(--step--1);
 }
 
+.printing-book {
+  max-width: 30rem;
+  margin-block: var(--space-2);
+  font-size: 1rem;
+  color: var(--ink);
+}
+
 .printing[data-inactive="true"],
 .printing[data-inactive="true"] a,
 .printing[data-inactive="true"] .tag {

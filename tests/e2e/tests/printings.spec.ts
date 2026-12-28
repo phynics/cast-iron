@@ -1,86 +1,136 @@
-import { installedTest as test, expect, loadCorpus } from "./fixtures";
-import { latestPrintingGroups, memberBooks, waitHomeIdle, waitReady, writeMeta } from "./helpers";
+import { installedTest as test, expect, goOffline, loadCorpus } from "./fixtures";
+import { homeStars, waitHomeIdle, waitReady, waitResults, writeMeta } from "./helpers";
 import type { Page } from "@playwright/test";
-
-// The `Other printings:` line of an entry page (#650). Every fixture comes from the compiled
-// catalog, so the spec follows the pinned corpus: an item that several books print, a revised
-// feat, and a creature name that two books use for different stat blocks.
 
 const corpus = loadCorpus();
 type Stub = (typeof corpus.catalog.entries)[number];
 const sources: any[] = corpus.catalog.sources;
 const bookTitle = (stub: Stub) => sources.find((source) => source.id === stub.source)!.title as string;
 const norm = (title: string) => title.trim().replace(/\s+/g, " ").toLowerCase();
-const thirdParty = new Set<string>(sources.filter((source) => source.third_party).map((source) => source.id as string));
-
-/**
- * Items of one name in several books of one product line, with distinct dates, newest first (the
- * order that search and the list folds give). Each printing is in one book alone, and the books
- * differ, so turning one off hides only that printing.
- */
-const itemGroup = latestPrintingGroups(corpus, thirdParty, { kind: "item", sameText: false }).find(
-  ({ stubs }) =>
-    stubs.length >= 3 &&
-    new Set(stubs.map((stub: Stub) => stub.source)).size === stubs.length &&
-    stubs.every((stub: Stub) => memberBooks(stub).length === 1),
-);
-
+const printing = (title: string, source: string, kind = "item") => {
+  const stub = corpus.catalog.entries.find((e) =>
+    e.title.toLowerCase() === title.toLowerCase() && e.source === source && e.kind === kind);
+  if (!stub) throw new Error(`Missing ${title} in ${source}`);
+  return stub;
+};
 const line = (page: Page) => page.getByTestId("printings-line");
+const menu = (page: Page) => page.getByRole("combobox", { name: "Book", exact: true });
 const open = async (page: Page, id: string) => {
   await page.goto(`#/entry/${id}`);
   await expect(page.getByTestId("entry-title")).toBeVisible();
   await expect(page.locator(".entry > .rich").first()).toBeVisible();
 };
-const hrefs = (page: Page) => line(page).locator("a").evaluateAll((anchors) => anchors.map((a) => a.getAttribute("href")));
+const current = (page: Page, id: string) => expect(page).toHaveURL(url => url.hash === "#/entry/" + id);
+const shield = ["ultimate-equipment", "ultimate-combat", "adventurers-armory"].map(s => printing("Throwing Shield", s));
 
-test("An item printed in several books lists the others, newest first, under the credit lines", async ({ page }) => {
-  expect(itemGroup, "the library keeps an item in three books of one product line, with distinct dates").toBeTruthy();
-  const { stubs } = itemGroup!;
+test("Search opens the newest matching book and switching offline replaces only this visit", async ({ page, context, server }) => {
+  const [latest, older, oldest] = shield;
+  await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("#/");
-  await waitReady(page);
-
-  for (const viewed of [stubs[0], stubs[stubs.length - 1]]) {
-    const others: Stub[] = stubs.filter((stub: Stub) => stub.id !== viewed.id);
-    await open(page, viewed.id);
-    await expect(line(page)).toHaveCount(1);
-    await expect(line(page)).toHaveText(`Other printings: ${others.map(bookTitle).join("; ")}`);
-    expect(await hrefs(page)).toEqual(others.map((stub) => `#/entry/${stub.id}`));
-    // No `Latest` label and no year: the order alone says which printing is newest.
-    await expect(line(page)).not.toContainText(/Latest|\b(19|20)\d\d\b/);
-    // The line is its own row after the body and before the Archives of Nethys line.
-    const order = await page.evaluate(() =>
-      [...document.querySelectorAll(".entry > p")].map((p) => p.className).filter((c) => /sources-line|expanded-line|printings-line|aon-line/.test(c)),
-    );
-    expect(order.indexOf("printings-line")).toBeGreaterThanOrEqual(0);
-    const aon = order.indexOf("aon-line");
-    if (aon >= 0) expect(order.indexOf("printings-line")).toBeLessThan(aon);
-    // The links open the other printing.
-    await line(page).locator("a").first().click();
-    await expect(page.getByTestId("entry-title")).toHaveText(others[0].title);
-    await expect(page).toHaveURL(new RegExp(`#/entry/${others[0].id.replace(/[.*+?^${}()|[\]\\/]/g, "\\$&")}`));
-  }
+  await waitHomeIdle(page);
+  await goOffline(context, server);
+  await page.goto("#/search?q=Throwing%20Shield&kind=item");
+  await waitResults(page, "Throwing Shield");
+  const results = page.url();
+  for (const stub of [older, oldest]) await expect(page.locator(`.results a[href="#/entry/${stub.id}"]`)).toHaveCount(0);
+  await page.locator(`.results a[href="#/entry/${latest.id}"]`).click();
+  await expect(menu(page)).toHaveValue(latest.id);
+  await expect(menu(page).locator("option")).toHaveText(shield.map(bookTitle));
+  await expect(line(page).locator("a")).toHaveCount(0);
+  await menu(page).scrollIntoViewIfNeeded();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+  await expect(menu(page)).toBeInViewport();
+  await expect(page.locator(".entry > .rich ~ .printings-line")).toHaveCount(1);
+  await expect(page.locator(".entry > .rich")).toContainText(/disarm/i);
+  await menu(page).selectOption(older.id);
+  await current(page, older.id);
+  await expect(menu(page)).toHaveValue(older.id);
+  await expect(page.locator(".entry > .rich")).not.toContainText(/disarm/i);
+  await expect(page.locator(".entry-head .entry-meta")).toContainText(bookTitle(older));
+  await page.locator(".bookmark-toggle").first().click();
+  await menu(page).selectOption(oldest.id);
+  await current(page, oldest.id);
+  await expect(page.locator(".entry > .sources-line")).toContainText("19");
+  await page.goBack();
+  await expect(page).toHaveURL(results);
+  await page.goForward();
+  await current(page, oldest.id);
+  await expect(menu(page)).toHaveValue(oldest.id);
+  await page.goto("#/");
+  await homeStars(page).locator(`a[href="#/entry/${older.id}"]`).click();
+  await expect(menu(page)).toHaveValue(older.id);
+  await page.reload();
+  await expect(menu(page)).toHaveValue(older.id);
 });
 
-test("A printing in a book that is turned off stays in the line, dimmed and labelled Inactive", async ({ page }) => {
-  expect(itemGroup).toBeTruthy();
-  const { stubs } = itemGroup!;
-  const viewed = stubs[0];
-  const off = stubs[stubs.length - 1];
+test("The item list separates the cursed nets from the weapon and respects a book filter", async ({ page }) => {
+  const core = printing("Net of Snaring", "core-rulebook");
+  const newer = printing("Net of Snaring", "ultimate-equipment");
+  const weapon = printing("Net of Snaring", "dragonslayers-handbook");
+  await page.goto("#/browse/kind/item?l=N");
+  const link = (e: Stub) => page.locator(`.entry-list a[href="#/entry/${e.id}"]`);
+  await expect(link(weapon)).toBeVisible();
+  await expect(link(core)).toHaveCount(0);
+  await link(newer).click();
+  await expect(menu(page).locator("option")).toHaveText([newer, core].map(bookTitle));
+  await expect(line(page)).toContainText("Same name, different text");
+  await page.emulateMedia({ colorScheme: "dark" });
+  await page.setViewportSize({ width: 1280, height: 840 });
+  await menu(page).scrollIntoViewIfNeeded();
+  await expect(line(page).locator("a")).toHaveAttribute("href", "#/entry/" + weapon.id);
+  await expect(page.locator(".entry > .rich")).toContainText(/1 lb/);
+  await menu(page).selectOption(core.id);
+  await expect(page.locator(".entry > .rich")).toContainText(/6 lbs/);
+  await page.goto("#/browse/kind/item?l=N&source=core-rulebook");
+  await link(core).click();
+  await expect(menu(page)).toHaveValue(core.id);
+  await page.goto("#/search?q=Net%20of%20Snaring&kind=item&source=core-rulebook");
+  await waitResults(page, "Net of Snaring");
+  await page.locator(`.results a[href="#/entry/${core.id}"]`).click();
+  await expect(menu(page)).toHaveValue(core.id);
+});
+
+test("Turning off a newer book changes the default and keeps its direct link", async ({ page }) => {
+  const [off, viewed, other] = shield;
   await page.goto("#/");
   await waitHomeIdle(page);
   await writeMeta(page, "disabled_books", [off.source]);
   await page.reload();
-  await waitReady(page);
   await waitHomeIdle(page);
-  await open(page, viewed.id);
-  const others: Stub[] = stubs.filter((stub: Stub) => stub.id !== viewed.id);
-  await expect(line(page)).toHaveText(
-    `Other printings: ${others.map((stub) => (stub.id === off.id ? `${bookTitle(stub)} · Inactive` : bookTitle(stub))).join("; ")}`,
-  );
+  await page.goto("#/search?q=Throwing%20Shield&kind=item");
+  await waitResults(page, "Throwing Shield");
+  await page.locator(`.results a[href="#/entry/${viewed.id}"]`).click();
+  await expect(menu(page).locator("option")).toHaveText([viewed, other].map(bookTitle));
   const dimmed = line(page).locator(".printing[data-inactive='true']");
-  await expect(dimmed).toHaveCount(1);
   await expect(dimmed.locator(".tag")).toHaveText("Inactive");
-  await expect(dimmed.locator("a")).toHaveAttribute("href", `#/entry/${off.id}`);
+  await expect(dimmed.locator("a")).toHaveAttribute("href", "#/entry/" + off.id);
+  await dimmed.locator("a").click();
+  await current(page, off.id);
+  await expect(page.locator(".disabled-book-notice")).toBeVisible();
+  await expect(menu(page)).toHaveCount(0);
+  await open(page, printing("Net of Snaring", "core-rulebook").id);
+  await expect(line(page)).toContainText("Inactive");
+  await expect(menu(page)).toHaveCount(0);
+});
+
+test("Standalone rules can switch books but identical printings, indexes and rewrites keep links", async ({ page }) => {
+  await page.goto("#/");
+  await waitReady(page);
+  const scent = printing("Scent", "core-rulebook", "rule");
+  await open(page, scent.id);
+  await expect(menu(page)).toHaveValue(scent.id);
+  await expect(menu(page).locator("option")).toHaveText(["Bestiary 5", "Bestiary", "Core Rulebook"]);
+  for (const stub of [
+    printing("Sociable", "advanced-race-guide", "racial_trait"),
+    printing("Horse", "ultimate-equipment"),
+    printing("Rings", "ultimate-equipment", "rule"),
+    printing("Feat Descriptions", "ultimate-combat", "rule"),
+    printing("Equipment", "core-rulebook", "rule"),
+  ]) {
+    await open(page, stub.id);
+    await expect(line(page).locator("a").first()).toBeVisible();
+    await expect(menu(page)).toHaveCount(0);
+  }
 });
 
 test("A revised feat shows no line on the base page or the revision's page", async ({ page }) => {

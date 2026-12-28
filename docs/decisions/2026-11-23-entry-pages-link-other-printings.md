@@ -1,8 +1,8 @@
 ---
 title: "Entry pages link the other printings of the same rule"
 date: 2026-11-23
-status: current
-superseded_by: []
+status: partly-superseded
+superseded_by: ["2026-12-28-book-versions"]
 issues: [650]
 prs: []
 area: ui
