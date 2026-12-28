@@ -1021,6 +1021,11 @@ installedTest("Core Races distinguishes the Attributes links by race", async ({ 
   await expect(group.getByRole("link", { name: /^Attributes / })).toHaveText(names.map(name => `Attributes (${name})`));
   await expect(group.getByRole("link", { name: "Attributes (Elves)" }))
     .toHaveAttribute("href", "#/entry/ref/racial-trait/elf/attributes?book=advanced-race-guide");
+  // Hold the widest point of the turn, even on browsers that finish it before the assertion.
+  await group.locator("summary .disclosure-chevron").evaluate((icon: SVGElement) => {
+    icon.style.transition = "none";
+    icon.style.transform = "rotate(45deg)";
+  });
   expect(await page.locator(".book-kinds").evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0);
 });
 
