@@ -196,4 +196,6 @@ largest_file_bytes = 30860000
 # Measured 5,584,424 bytes. Keep about 4 KB of room.
 # Choosing active book versions in Search, lists and the entry menu (#1329)
 # brings the reader to 5,602,846 bytes. Keep about 4 KB of room.
-wasm_bytes = 5606900
+# Book navigation (#1344) and verified printing labels (#695) together
+# bring the reader to 5,607,351 bytes, up 4,505 since #1329. Keep about 4 KB of room.
+wasm_bytes = 5611400
