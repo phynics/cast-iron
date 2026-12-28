@@ -1651,7 +1651,7 @@ pub(super) async fn has_heading(
     }
     let body = match entry.kind {
         EntryKind::Race => {
-            let listed = race_traits::read_listed(library, &entry).await;
+            let listed = race_traits::listed_in(library.catalog(), &entry.body);
             let layout = race_sections::lay_out(&entry.body, listed.as_ref());
             if let Some(session) = session
                 && let Some(facts) = library.race_facts().await?

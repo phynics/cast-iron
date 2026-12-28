@@ -274,7 +274,7 @@ installedTest("A list opened from a book saves and shares an editable active-boo
   await expect(book).toHaveAttribute("aria-pressed", "false");
 });
 
-installedTest("Share and Star offer rendered headings and only Star includes personal picks", async ({ page, baseURL }) => {
+installedTest("Share and Star offer rendered headings and only Star includes personal picks", async ({ page, baseURL, openProfile, server }) => {
   await installLibrary(page);
   await writeMeta(page, "disabled_books", []);
   await page.reload();
@@ -305,6 +305,14 @@ installedTest("Share and Star offer rendered headings and only Star includes per
   await share.selectOption("trait-keen-senses");
   const target = elf + "?a=trait-keen-senses";
   await expect(page.getByLabel("Cast Iron link", { exact: true })).toHaveValue(baseURL + target);
+  // An uninstalled visitor can reach this trait without fetching its separate entry.
+  const visitor = await (await openProfile()).newPage();
+  await server.clearLog();
+  await visitor.goto(await page.getByLabel("Cast Iron link", { exact: true }).inputValue());
+  await expect(visitor.locator("#h-trait-keen-senses")).toBeInViewport();
+  await expect(visitor.locator("#h-trait-keen-senses a")).toContainText("Keen Senses");
+  await expect(visitor.getByText(/linked heading is missing/)).toHaveCount(0);
+  expect((await server.requests()).filter(path => path.includes("/entries/"))).toHaveLength(1);
   const personal = await keys(star);
   expect(personal).toContain("pick-darkvision");
   expect(await keys(share)).toEqual(personal.filter(key => !key.startsWith("pick-")));

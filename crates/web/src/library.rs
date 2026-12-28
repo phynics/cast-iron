@@ -840,12 +840,7 @@ impl Library {
 
     /// The catalog stub for an id. Needs no file read.
     pub fn stub(&self, id: &EntryId) -> Option<&EntryStub> {
-        let entries = &self.0.catalog.entries;
-        match entries.binary_search_by(|stub| stub.id.cmp(id)) {
-            Ok(i) => Some(&entries[i]),
-            // The catalog promises sorted ids; a scan keeps lookups right if that ever slips.
-            Err(_) => entries.iter().find(|stub| stub.id == *id),
-        }
+        catalog_stub(self.catalog(), id)
     }
 
     pub fn entries_of_kind(&self, kind: EntryKind) -> impl Iterator<Item = &EntryStub> {
@@ -1449,6 +1444,15 @@ impl Library {
 /// counts; `Ok(false)` means the alias hash already matched and nothing waits for storage.
 fn conversion_is_pending(result: &Result<bool, store::StoreError>) -> bool {
     result.is_err()
+}
+
+pub(crate) fn catalog_stub<'a>(catalog: &'a Catalog, id: &EntryId) -> Option<&'a EntryStub> {
+    let entries = &catalog.entries;
+    match entries.binary_search_by(|stub| stub.id.cmp(id)) {
+        Ok(i) => Some(&entries[i]),
+        // The catalog promises sorted ids; a scan keeps lookups right if that ever slips.
+        Err(_) => entries.iter().find(|stub| stub.id == *id),
+    }
 }
 
 fn catalog_has(catalog: &Catalog, id: &EntryId) -> bool {

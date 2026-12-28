@@ -1791,6 +1791,12 @@ pub(crate) fn list_parameters(route: &Route, hash: &str) -> ListParameters {
             (Route::Search { .. } | Route::BrowseKind { .. }, "facet") => {
                 parse_facet(raw).is_none() && !raw.ends_with(':')
             }
+            (Route::SpellList { .. }, key) if SPELL_FILTERS.contains(&key) => {
+                percent_decode(raw).is_none()
+            }
+            (Route::Search { .. } | Route::BrowseKind { .. }, "source") => {
+                percent_decode(raw).is_none()
+            }
             (Route::Search { .. }, "kind") => percent_decode(raw)
                 .and_then(|v| EntryKind::from_slug(&v))
                 .is_none(),
@@ -3656,6 +3662,8 @@ mod tests {
     fn list_warnings_distinguish_lost_choices_from_normalization() {
         for (hash, dropped) in [
             ("#/search?q=&sections=0&kind=spell&tracking=yes", false),
+            ("#/spells/Wizard?school=evoc%2", true),
+            ("#/search?source=legacy%XX", true),
             ("#/search?kind=spell&kind=obsolete", true),
             ("#/browse/kind/creature?name=&sort=name&pick=private", false),
             (

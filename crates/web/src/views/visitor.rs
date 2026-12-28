@@ -3,13 +3,13 @@
 
 use super::fresh::IntoFresh as _;
 use super::util::{Shared, effect, local_resource, recovery_details, set_title};
-use super::{entry, entry_contents, legal, rich, share_entry, sources};
+use super::{entry, entry_contents, legal, race_traits, rich, share_entry, sources};
 use crate::app::{Boot, boot_check, use_app};
 use crate::focus_guard::focus_main;
 use crate::load_once::LoadOnce;
 use crate::route::{self, Route};
 use crate::visitor::Visit;
-use cast_iron_schema::{EntryId, RuleEntry};
+use cast_iron_schema::{EntryId, EntryKind, RuleEntry};
 use leptos::prelude::*;
 use std::rc::Rc;
 
@@ -131,7 +131,12 @@ fn article(data: &Visit, entry: &RuleEntry) -> AnyView {
         .collect_view();
     let route = route::use_route();
     let missing = RwSignal::new(false);
-    let headings = Shared::new(entry_contents::destinations(&entry.body));
+    let layout = (entry.kind == EntryKind::Race).then(|| {
+        let listed = race_traits::listed_in(&data.catalog, &entry.body);
+        crate::race_sections::lay_out(&entry.body, listed.as_ref())
+    });
+    let body = layout.as_ref().map_or(&entry.body, |race| &race.body);
+    let headings = Shared::new(entry_contents::destinations(body));
     let share = share_entry::control(entry, false, headings.clone());
     effect(move || {
         let anchor = route.with(|r| r.anchor().map(|a| a.into_owned()));
@@ -170,7 +175,7 @@ fn article(data: &Visit, entry: &RuleEntry) -> AnyView {
         {move || missing.get().then(|| view! {
             <p class="notice" role="status">"The linked heading is missing. Showing the whole entry."</p>
         })}
-        <div class="rich">{rich::blocks(&entry.body)}</div>
+        <div class="rich">{rich::blocks(body)}</div>
         <footer class="entry-foot">
             {copyrights}
             <p class="muted">{entry::licence_line(&entry.license_refs)}</p>
