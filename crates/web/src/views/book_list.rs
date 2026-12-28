@@ -486,6 +486,7 @@ fn row_maker(
             id: stub.id.clone(),
             anchor: None,
             book: Some(source.clone()),
+            chain: None,
             section: None,
             arch: Default::default(),
         }

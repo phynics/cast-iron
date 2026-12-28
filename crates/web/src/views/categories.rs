@@ -74,228 +74,114 @@ pub enum Lens {
     Link { label: &'static str, route: Route },
 }
 
-/// The feat type menu. About 40 types, so it has a find field.
-pub const FEAT_TYPE_MENU: MenuSpec = MenuSpec {
-    field: "feat_type",
-    group: "Type",
-    all_label: "All types",
-    find_label: "Find a type",
-    list_label: "Feat type",
-    singular: "type",
-    plural: "types",
-};
+// Most menus name the same choice on their button, in Find and in the count.
+// Keep the exceptions (such as "All creatures" for group) explicit below.
+macro_rules! menus {
+    ($($(#[$doc:meta])* $name:ident: $field:expr, $group:literal, $list:literal,
+        $article:literal, $one:literal, $many:literal;)*) => {
+        $(
+            $(#[$doc])*
+            pub const $name: MenuSpec = MenuSpec {
+                field: $field,
+                group: $group,
+                all_label: concat!("All ", $many),
+                find_label: concat!("Find ", $article, " ", $one),
+                list_label: $list,
+                singular: $one,
+                plural: $many,
+            };
+        )*
+    };
+}
 
-/// The spell school menu. Nine schools, so it has no find field.
-pub const SCHOOL_MENU: MenuSpec = MenuSpec {
-    field: "school",
-    group: "School",
-    all_label: "All schools",
-    find_label: "Find a school",
-    list_label: "Spell school",
-    singular: "school",
-    plural: "schools",
-};
+menus! {
+    // Field, group label, list label, article, singular and plural.
+    SPELL_CLASS_MENU: "class", "Spell class", "Spell class", "a", "class", "classes";
+    SPELL_LEVEL_MENU: "spell_level", "Spell level", "Spell level", "a", "level", "levels";
+    SEARCH_CLASS_TYPE_MENU: "class_type", "Class type", "Class type", "a", "class type", "class types";
 
-/// The saving throw of a spell. The values are those of `spell_row::saves`.
-pub const SPELL_SAVE_MENU: MenuSpec = MenuSpec {
-    field: "save",
-    group: "Save",
-    all_label: "All saves",
-    find_label: "Find a save",
-    list_label: "Saving throw",
-    singular: "save",
-    plural: "saves",
-};
+    /// The feat type menu. About 40 types, so it has a find field.
+    FEAT_TYPE_MENU: "feat_type", "Type", "Feat type", "a", "type", "types";
 
-/// The casting time of a spell, in the groups of `spell_row::cast_groups`.
-pub const SPELL_CAST_MENU: MenuSpec = MenuSpec {
-    field: "cast",
-    group: "Casting time",
-    all_label: "All casting times",
-    find_label: "Find a casting time",
-    list_label: "Casting time",
-    singular: "casting time",
-    plural: "casting times",
-};
+    /// The spell school menu. Nine schools, so it has no find field.
+    SCHOOL_MENU: "school", "School", "Spell school", "a", "school", "schools";
 
-/// The trait category menu: Combat, Faith, Regional and the rest.
-pub const TRAIT_CATEGORY_MENU: MenuSpec = MenuSpec {
-    field: "trait_category",
-    group: "Category",
-    all_label: "All categories",
-    find_label: "Find a category",
-    list_label: "Trait category",
-    singular: "category",
-    plural: "categories",
-};
+    /// The saving throw of a spell. The values are those of `spell_row::saves`.
+    SPELL_SAVE_MENU: "save", "Save", "Saving throw", "a", "save", "saves";
 
-/// The item category menu. About 57 categories, so the find field matters.
-pub const ITEM_CATEGORY_MENU: MenuSpec = MenuSpec {
-    field: "item_category",
-    group: "Category",
-    all_label: "All categories",
-    find_label: "Find a category",
-    list_label: "Item category",
-    singular: "category",
-    plural: "categories",
-};
+    /// The casting time of a spell, in the groups of `spell_row::cast_groups`.
+    SPELL_CAST_MENU: "cast", "Casting time", "Casting time", "a", "casting time", "casting times";
 
-/// The item price menu. The values are the bands of `cast_iron_schema::price`.
-pub const ITEM_PRICE_MENU: MenuSpec = MenuSpec {
-    field: "price_band",
-    group: "Price",
-    all_label: "All prices",
-    find_label: "Find a price",
-    list_label: "Item price",
-    singular: "price",
-    plural: "prices",
-};
+    /// The trait category menu: Combat, Faith, Regional and the rest.
+    TRAIT_CATEGORY_MENU: "trait_category", "Category", "Trait category", "a", "category", "categories";
 
-/// The item slot menu: the common slots, then `Other slots` (`cast_iron_schema::item_slots`).
-pub const ITEM_SLOT_MENU: MenuSpec = MenuSpec {
-    field: "slot",
-    group: "Slot",
-    all_label: "All slots",
-    find_label: "Find a slot",
-    list_label: "Item slot",
-    singular: "slot",
-    plural: "slots",
-};
+    /// The item category menu. About 57 categories, so the find field matters.
+    ITEM_CATEGORY_MENU: "item_category", "Category", "Item category", "a", "category", "categories";
 
-/// The class-option group menu. The labels come from `option-groups.json`, not from the facet
-/// value, because a slug such as `arcane-discovery` does not print as `Arcane discoveries`.
-pub const CLASS_OPTION_GROUP_MENU: MenuSpec = MenuSpec {
-    field: "group",
-    group: "Group",
-    all_label: "All groups",
-    find_label: "Find a group",
-    list_label: "Class option group",
-    singular: "group",
-    plural: "groups",
-};
+    /// The item price menu. The values are the bands of `cast_iron_schema::price`.
+    ITEM_PRICE_MENU: "price_band", "Price", "Item price", "a", "price", "prices";
 
-/// The class type: core, base, hybrid and the rest, in the order of [`order_groups`].
-pub const CLASS_TYPE_MENU: MenuSpec = MenuSpec {
-    field: CLASS_GROUP_FIELD,
-    group: "Type",
-    all_label: "All types",
-    find_label: "Find a type",
-    list_label: "Class type",
-    singular: "type",
-    plural: "types",
-};
+    /// The item slot menu: the common slots, then `Other slots` (`cast_iron_schema::item_slots`).
+    ITEM_SLOT_MENU: "slot", "Slot", "Item slot", "a", "slot", "slots";
 
-/// The race group: the printed race chapters.
-pub const RACE_GROUP_MENU: MenuSpec = MenuSpec {
-    field: RACE_GROUP_FIELD,
-    group: "Group",
-    all_label: "All groups",
-    find_label: "Find a group",
-    list_label: "Race group",
-    singular: "group",
-    plural: "groups",
-};
+    /// The class-option group menu. The labels come from `option-groups.json`, not from the facet
+    /// value, because a slug such as `arcane-discovery` does not print as `Arcane discoveries`.
+    CLASS_OPTION_GROUP_MENU: "group", "Group", "Class option group", "a", "group", "groups";
 
-/// The books that print an entry. No index holds the field: the list reads it from the catalog, and
-/// search has a filter for books of its own.
-pub const BOOK_MENU: MenuSpec = MenuSpec {
-    field: "book",
-    group: "Book",
-    all_label: "All books",
-    find_label: "Find a book",
-    list_label: "Book",
-    singular: "book",
-    plural: "books",
-};
+    /// The class type: core, base, hybrid and the rest, in the order of [`order_groups`].
+    CLASS_TYPE_MENU: CLASS_GROUP_FIELD, "Type", "Class type", "a", "type", "types";
 
-/// The archetype menu by the class it changes.
-pub const ARCHETYPE_CLASS_MENU: MenuSpec = MenuSpec {
-    field: "archetype_class",
-    group: "Class",
-    all_label: "All classes",
-    find_label: "Find a class",
-    list_label: "Archetype class",
-    singular: "class",
-    plural: "classes",
-};
+    /// The race group: the printed race chapters.
+    RACE_GROUP_MENU: RACE_GROUP_FIELD, "Group", "Race group", "a", "group", "groups";
 
-/// The racial-trait menu by the race the trait is part of. The labels are the race titles from
-/// the catalog, registered with the facet labels.
-pub const RACIAL_TRAIT_RACE_MENU: MenuSpec = MenuSpec {
-    field: "racial_trait_race",
-    group: "Race",
-    all_label: "All races",
-    find_label: "Find a race",
-    list_label: "Racial trait race",
-    singular: "race",
-    plural: "races",
-};
+    /// The books that print an entry. No index holds the field: the list reads it from the catalog, and
+    /// search has a filter for books of its own.
+    BOOK_MENU: "book", "Book", "Book", "a", "book", "books";
 
-/// The deity alignment menu, in the order of the alignment grid.
-pub const DEITY_ALIGNMENT_MENU: MenuSpec = MenuSpec {
-    field: "deity_alignment",
-    group: "Alignment",
-    all_label: "All alignments",
-    find_label: "Find an alignment",
-    list_label: "Deity alignment",
-    singular: "alignment",
-    plural: "alignments",
-};
+    /// The archetype menu by the class it changes.
+    ARCHETYPE_CLASS_MENU: "archetype_class", "Class", "Archetype class", "a", "class", "classes";
 
-/// The deity domain menu. 35 domains, so it has a find field.
-pub const DEITY_DOMAIN_MENU: MenuSpec = MenuSpec {
-    field: "domain",
-    group: "Domain",
-    all_label: "All domains",
-    find_label: "Find a domain",
-    list_label: "Deity domain",
-    singular: "domain",
-    plural: "domains",
-};
+    /// The racial-trait menu by the race the trait is part of. The labels are the race titles from
+    /// the catalog, registered with the facet labels.
+    RACIAL_TRAIT_RACE_MENU: "racial_trait_race", "Race", "Racial trait race", "a", "race", "races";
 
-/// The deity pantheon menu, by the pantheon a deity prints.
-pub const PANTHEON_MENU: MenuSpec = MenuSpec {
-    field: "pantheon",
-    group: "Pantheon",
-    all_label: "All pantheons",
-    find_label: "Find a pantheon",
-    list_label: "Pantheon",
-    singular: "pantheon",
-    plural: "pantheons",
-};
+    /// The deity alignment menu, in the order of the alignment grid.
+    DEITY_ALIGNMENT_MENU: "deity_alignment", "Alignment", "Deity alignment", "an", "alignment", "alignments";
 
-/// Whether a template is acquired, inherited or simple.
-pub const TEMPLATE_TYPE_MENU: MenuSpec = MenuSpec {
-    field: "template_type",
-    group: "Type",
-    all_label: "All types",
-    find_label: "Find a type",
-    list_label: "Template type",
-    singular: "type",
-    plural: "types",
-};
+    /// The deity domain menu. 35 domains, so it has a find field.
+    DEITY_DOMAIN_MENU: "domain", "Domain", "Deity domain", "a", "domain", "domains";
 
-/// What a template adds to the CR of a creature. A template that prints a choice is under each.
-pub const TEMPLATE_CR_MENU: MenuSpec = MenuSpec {
-    field: "template_cr",
-    group: "CR",
-    all_label: "All changes",
-    find_label: "Find a change",
-    list_label: "CR change",
-    singular: "change",
-    plural: "changes",
-};
+    /// The deity pantheon menu, by the pantheon a deity prints.
+    PANTHEON_MENU: "pantheon", "Pantheon", "Pantheon", "a", "pantheon", "pantheons";
 
-/// The creature type menu. Thirteen types, so it has a find field.
-pub const CREATURE_TYPE_MENU: MenuSpec = MenuSpec {
-    field: "creature_type",
-    group: "Type",
-    all_label: "All types",
-    find_label: "Find a type",
-    list_label: "Creature type",
-    singular: "type",
-    plural: "types",
-};
+    /// Whether a template is acquired, inherited or simple.
+    TEMPLATE_TYPE_MENU: "template_type", "Type", "Template type", "a", "type", "types";
+
+    /// What a template adds to the CR of a creature. A template that prints a choice is under each.
+    TEMPLATE_CR_MENU: "template_cr", "CR", "CR change", "a", "change", "changes";
+
+    /// The creature type menu. Thirteen types, so it has a find field.
+    CREATURE_TYPE_MENU: "creature_type", "Type", "Creature type", "a", "type", "types";
+
+    /// The creature size menu, Fine to Colossal.
+    CREATURE_SIZE_MENU: "size", "Size", "Creature size", "a", "size", "sizes";
+
+    /// The creature alignment menu, in the order of the alignment grid.
+    CREATURE_ALIGNMENT_MENU: "alignment", "Alignment", "Creature alignment", "an", "alignment", "alignments";
+
+    /// The creature subtype menu. About 100 values, so the find field matters.
+    CREATURE_SUBTYPE_MENU: "creature_subtype", "Subtype", "Creature subtype", "a", "subtype", "subtypes";
+
+    /// The affliction type menu: poison, disease, curse and the other three. Six values, so it has
+    /// no find field.
+    AFFLICTION_TYPE_MENU: "affliction_type", "Type", "Affliction type", "a", "type", "types";
+
+    /// The affliction save menu: the saving throw that the printed save names.
+    AFFLICTION_SAVE_MENU: "affliction_save", "Save", "Save", "a", "save", "saves";
+
+    /// The trap type menu: magic, mechanical and technological.
+    TRAP_TYPE_MENU: "trap_type", "Type", "Trap type", "a", "type", "types";
+}
 
 /// The challenge rating menu of creatures, traps and haunts. About 35 values, shown in numeric order by
 /// `sort_facet_pairs`, with a range in place of a find field.
@@ -318,73 +204,6 @@ pub const CREATURE_GROUP_MENU: MenuSpec = MenuSpec {
     list_label: "Monster or NPC",
     singular: "group",
     plural: "groups",
-};
-
-/// The creature size menu, Fine to Colossal.
-pub const CREATURE_SIZE_MENU: MenuSpec = MenuSpec {
-    field: "size",
-    group: "Size",
-    all_label: "All sizes",
-    find_label: "Find a size",
-    list_label: "Creature size",
-    singular: "size",
-    plural: "sizes",
-};
-
-/// The creature alignment menu, in the order of the alignment grid.
-pub const CREATURE_ALIGNMENT_MENU: MenuSpec = MenuSpec {
-    field: "alignment",
-    group: "Alignment",
-    all_label: "All alignments",
-    find_label: "Find an alignment",
-    list_label: "Creature alignment",
-    singular: "alignment",
-    plural: "alignments",
-};
-
-/// The creature subtype menu. About 100 values, so the find field matters.
-pub const CREATURE_SUBTYPE_MENU: MenuSpec = MenuSpec {
-    field: "creature_subtype",
-    group: "Subtype",
-    all_label: "All subtypes",
-    find_label: "Find a subtype",
-    list_label: "Creature subtype",
-    singular: "subtype",
-    plural: "subtypes",
-};
-
-/// The affliction type menu: poison, disease, curse and the other three. Six values, so it has
-/// no find field.
-pub const AFFLICTION_TYPE_MENU: MenuSpec = MenuSpec {
-    field: "affliction_type",
-    group: "Type",
-    all_label: "All types",
-    find_label: "Find a type",
-    list_label: "Affliction type",
-    singular: "type",
-    plural: "types",
-};
-
-/// The affliction save menu: the saving throw that the printed save names.
-pub const AFFLICTION_SAVE_MENU: MenuSpec = MenuSpec {
-    field: "affliction_save",
-    group: "Save",
-    all_label: "All saves",
-    find_label: "Find a save",
-    list_label: "Save",
-    singular: "save",
-    plural: "saves",
-};
-
-/// The trap type menu: magic, mechanical and technological.
-pub const TRAP_TYPE_MENU: MenuSpec = MenuSpec {
-    field: "trap_type",
-    group: "Type",
-    all_label: "All types",
-    find_label: "Find a type",
-    list_label: "Trap type",
-    singular: "type",
-    plural: "types",
 };
 
 /// The facet that sorts the Classes list into headed sections instead of A to Z. A short list

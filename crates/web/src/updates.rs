@@ -264,9 +264,9 @@ pub(crate) fn start_download(
             }
             Err(failure)
                 if failure.kind == FailureKind::Busy
-                    && app
-                        .boot
-                        .with_untracked(|boot| matches!(boot, Boot::Install { .. })) =>
+                    && app.boot.with_untracked(|boot| {
+                        matches!(boot, Boot::Install { .. } | Boot::Visitor)
+                    }) =>
             {
                 app.show_other_tab();
             }

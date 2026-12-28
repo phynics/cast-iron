@@ -1,6 +1,6 @@
 import type { Page } from "@playwright/test";
 import { installedTest as test, expect, loadCorpus } from "./fixtures";
-import { allSpellRows, count, expectOnStrip, installLibrary, levelHead, listStrip, openSearch, stripLink, waitResults, visibleWithout } from "./helpers";
+import { allSpellRows, count, expectOnStrip, installLibrary, levelHead, listStrip, openSearch, stripLink, waitResults, visibleWithout, spellChoices } from "./helpers";
 
 // The lists of one kind (#1182) and the spell lists (#1041): the strip, the row of controls under
 // it, the sheets of a phone, and the levels of a class as one list.
@@ -18,7 +18,8 @@ const hasCr = (entry: any, low: number, high: number) =>
   [entry.fields?.cr, ...(entry.stat_sets ?? []).map((set: any) => set.cr)]
     .some((cr) => cr && cr.twenty_fourths >= low * 24 && cr.twenty_fourths <= high * 24);
 const wizard = (level: number) =>
-  active("spell").filter((entry) => entry.fields?.levels?.some((l: any) => l.class === "Wizard" && l.level === level));
+  spellChoices(active("spell").filter((entry) =>
+    entry.fields?.levels?.some((l: any) => l.class === "Wizard" && l.level === level)), (entry) => entry.id);
 
 const PHONE = { width: 390, height: 844 };
 const WIDE = { width: 1280, height: 800 };

@@ -1,9 +1,11 @@
 //! One transient, offline rule preview for the entry body.
 
 use super::sources::{SourceRow, citation_text};
+use super::stat_note;
 use super::util::{kind_and_book, kind_name};
 use crate::library::{Library, Resolution};
 use crate::route::Route;
+use crate::spell_row;
 use cast_iron_schema::headings::plain_text;
 use cast_iron_schema::stat_terms::first_sentence;
 use cast_iron_schema::{Block, EntryId, EntryKind, Inline, ParagraphStyle, RuleEntry};
@@ -23,12 +25,38 @@ struct Note {
     title: String,
     credit: String,
     excerpt: String,
+    open: Option<String>,
 }
 
 impl Note {
+    fn stat(library: &Library, id: &EntryId, open: Option<String>) -> Option<Self> {
+        let (title, place, excerpt) = stat_note::ready(library, id)?;
+        let kind = if id.as_str().starts_with("ref/umr/") {
+            "Monster rule"
+        } else {
+            kind_name(library.stub(id)?.kind)
+        };
+        Some(Self {
+            title,
+            credit: kind_and_book(kind, (!place.is_empty()).then_some(&place)),
+            excerpt,
+            open,
+        })
+    }
+
     async fn read(library: Library, id: &EntryId) -> Option<Self> {
         let entry = library.entry(id).await.ok()?;
-        let excerpt = opening_sentence(&entry)?;
+        let line = if spell_row::is_spell(entry.kind.slug(), id.as_str()) {
+            library
+                .spell_lists()
+                .await
+                .ok()
+                .flatten()
+                .and_then(|lists| spell_row::line(&lists, id.as_str()).map(spell_row::punctuated))
+        } else {
+            None
+        };
+        let excerpt = line.or_else(|| opening_sentence(&entry))?;
         let source = match entry.source_ids.first() {
             Some(publication) => {
                 let title = library.source(publication)?.title.clone();
@@ -50,6 +78,7 @@ impl Note {
             title: entry.title,
             credit: kind_and_book(kind_name(entry.kind), source.as_deref()),
             excerpt,
+            open: None,
         })
     }
 }
@@ -63,6 +92,8 @@ fn opening_block(entry: &RuleEntry) -> Option<&Block> {
             if !matches!(content.first(), Some(Inline::Strong { .. })))
     };
     match entry.kind {
+        // Spell entries start with statistics and sometimes a flavour quote.
+        EntryKind::Spell => entry.body.iter().find(unlabelled),
         EntryKind::Deity | EntryKind::Template => {
             let description = entry
                 .body
@@ -102,12 +133,15 @@ struct State {
     serial: u32,
     active: Option<Trigger>,
     timer: Option<TimeoutHandle>,
+    // A real finger went down here. Keyboard and assistive clicks need no second press.
+    finger: Option<Element>,
 }
 
 struct Trigger {
     link: Element,
     focused: bool,
     positioning_focus: bool,
+    touch: bool,
 }
 
 #[derive(Clone, Copy)]
@@ -126,6 +160,7 @@ impl State {
 
     fn reset(&mut self) {
         self.clear_timer();
+        self.finger = None;
         self.serial = self.serial.wrapping_add(1);
         if let Some(trigger) = self.active.take()
             && trigger.link.get_attribute("aria-describedby").as_deref() == Some(NOTE_ID)
@@ -144,8 +179,30 @@ impl Preview {
         self.state.update_value(State::reset);
         if let Some(note) = self.note.try_get_untracked().flatten() {
             let _ = note.remove_attribute("data-side");
+            let _ = HtmlElement::style(&note).remove_property("max-height");
         }
         self.content.set(None);
+    }
+
+    fn escape(self) {
+        // Return only focus that would otherwise disappear with Open. While the
+        // note is still visible, focusin recognises its trigger and won't reopen it.
+        if document()
+            .active_element()
+            .is_some_and(|el| el.id() == "open-stat-rule")
+            && let Some(link) = self.state.with_value(|state| {
+                let trigger = state.active.as_ref()?;
+                trigger.touch.then(|| trigger.link.clone())
+            })
+            && link.is_connected()
+        {
+            let options = web_sys::FocusOptions::new();
+            options.set_prevent_scroll(true);
+            let _ = link
+                .unchecked_ref::<HtmlElement>()
+                .focus_with_options(&options);
+        }
+        self.dismiss();
     }
 
     fn trigger(self, link: Element, focused: bool, library: &Library) {
@@ -165,7 +222,8 @@ impl Preview {
         if keep_current != Some(false) {
             return;
         }
-        let Some(id) = rule_target(&link, library) else {
+        let stat = is_stat(&link);
+        let Some(id) = rule_target(&link, library, stat) else {
             return;
         };
         self.dismiss();
@@ -174,6 +232,7 @@ impl Preview {
                 link,
                 focused,
                 positioning_focus: focused,
+                touch: false,
             });
             state.serial
         }) else {
@@ -185,7 +244,11 @@ impl Preview {
                 if self.link_at(serial).is_none() {
                     return;
                 }
-                let note = Note::read(library, &id).await;
+                let note = if stat {
+                    Note::stat(&library, &id, None)
+                } else {
+                    Note::read(library, &id).await
+                };
                 if self.link_at(serial).is_none() {
                     return;
                 }
@@ -231,10 +294,76 @@ impl Preview {
         let Some(note) = self.note.try_get_untracked().flatten() else {
             return;
         };
-        if position(&link, &note) {
+        if self
+            .state
+            .with_value(|state| state.active.as_ref().is_some_and(|t| t.touch))
+        {
+            let _ = note.set_attribute("data-side", "touch");
+            stat_note::place_at(&note, &link, true);
+            let _ = link.set_attribute("aria-describedby", NOTE_ID);
+            super::filter_menu::focus_without_scroll("open-stat-rule");
+        } else if position(&link, &note) {
             let _ = link.set_attribute("aria-describedby", NOTE_ID);
         } else {
             self.dismiss();
+        }
+    }
+
+    fn down(self, event: &PointerEvent) {
+        let target = element(event.target());
+        if inside_note(target.as_ref()) {
+            return;
+        }
+        let finger = target
+            .filter(|_| event.pointer_type() == "touch")
+            .and_then(|el| el.closest(STAT_LINK).ok().flatten());
+        let same = self.state.with_value(|state| {
+            state
+                .active
+                .as_ref()
+                .is_some_and(|t| t.touch && Some(&t.link) == finger.as_ref())
+        });
+        if !same {
+            self.dismiss();
+            self.state.update_value(|state| state.finger = finger);
+        }
+    }
+
+    // Only cancel the default action of the first, completed tap with a ready text.
+    // No pointer event is cancelled, so long press still belongs to the browser.
+    fn click(self, event: web_sys::MouseEvent, library: &Library) {
+        let Some(link) = self.state.try_update_value(|s| s.finger.take()).flatten() else {
+            return;
+        };
+        if event.detail() == 0
+            || event.button() != 0
+            || event.ctrl_key()
+            || event.meta_key()
+            || event.alt_key()
+            || event.shift_key()
+            || !is_within(&link, element(event.target()).as_ref())
+        {
+            return;
+        }
+        let Some(id) = rule_target(&link, library, true) else {
+            return;
+        };
+        let Some(note) = Note::stat(library, &id, link.get_attribute("href")) else {
+            return;
+        };
+        event.prevent_default();
+        let serial = self.state.try_update_value(|state| {
+            state.active = Some(Trigger {
+                link,
+                focused: false,
+                positioning_focus: false,
+                touch: true,
+            });
+            state.serial
+        });
+        if let Some(serial) = serial {
+            self.content.set(Some(note));
+            request_animation_frame(move || self.place(serial));
         }
     }
 
@@ -242,7 +371,7 @@ impl Preview {
         if event.pointer_type() != "mouse" {
             return;
         }
-        if let Some(link) = prose_link(element(event.target()))
+        if let Some(link) = preview_link(element(event.target()))
             && !is_within(&link, element(event.related_target()).as_ref())
         {
             self.trigger(link, false, library);
@@ -288,6 +417,8 @@ impl Preview {
         let events = [
             "keydown",
             "pointerdown",
+            "pointercancel",
+            "contextmenu",
             "scroll",
             "resize",
             "hashchange",
@@ -296,10 +427,12 @@ impl Preview {
         let listener =
             Closure::<dyn FnMut(Event)>::new(move |event: Event| match event.type_().as_str() {
                 "keydown" if event.unchecked_ref::<KeyboardEvent>().key() == "Escape" => {
-                    self.dismiss()
+                    self.escape()
                 }
-                "pointerdown" if !inside_note(element(event.target()).as_ref()) => self.dismiss(),
-                "scroll" => {
+                "pointerdown" => self.down(event.unchecked_ref()),
+                "contextmenu" | "pointercancel" => self.state.update_value(|s| s.finger = None),
+                "scroll" if !inside_note(element(event.target()).as_ref()) => {
+                    self.state.update_value(|s| s.finger = None);
                     let focusing = self.state.try_with_value(|state| {
                         state
                             .active
@@ -339,8 +472,15 @@ fn element(target: Option<EventTarget>) -> Option<Element> {
     target?.dyn_into().ok()
 }
 
-fn prose_link(target: Option<Element>) -> Option<Element> {
-    target?.closest("p[data-rule-prose] a.xref").ok().flatten()
+const STAT_LINK: &str = ".creature-stats .stat-block dd a.xref";
+
+fn is_stat(link: &Element) -> bool {
+    link.matches(STAT_LINK).unwrap_or(false)
+}
+
+fn preview_link(target: Option<Element>) -> Option<Element> {
+    let link = target?.closest("a.xref").ok()??;
+    (is_stat(&link) || link.matches("p[data-rule-prose] a.xref").unwrap_or(false)).then_some(link)
 }
 
 fn inside_note(target: Option<&Element>) -> bool {
@@ -357,7 +497,7 @@ fn is_within(link: &Element, target: Option<&Element>) -> bool {
     target.is_some_and(|target| link.contains(Some(target)))
 }
 
-fn rule_target(link: &Element, library: &Library) -> Option<EntryId> {
+fn rule_target(link: &Element, library: &Library, stat: bool) -> Option<EntryId> {
     if link.has_attribute("aria-describedby") || link.closest("sup, sub").ok().flatten().is_some() {
         return None;
     }
@@ -371,9 +511,12 @@ fn rule_target(link: &Element, library: &Library) -> Option<EntryId> {
         Resolution::Canonical(id) | Resolution::Aliased { canonical: id, .. } => id,
         _ => return None,
     };
+    if stat {
+        return Some(id);
+    }
     if !matches!(
         library.stub(&id)?.kind,
-        EntryKind::Rule | EntryKind::Deity | EntryKind::Template
+        EntryKind::Rule | EntryKind::Deity | EntryKind::Template | EntryKind::Spell
     ) {
         return None;
     }
@@ -455,7 +598,7 @@ fn position(link: &Element, note: &HtmlElement) -> bool {
     true
 }
 
-pub(super) fn prose(content: Vec<AnyView>, companion_sheet: bool) -> AnyView {
+pub(super) fn prose(content: Vec<AnyView>, companion_sheet: bool, creature: bool) -> AnyView {
     let Some(library) = use_context::<Library>() else {
         return view! { <div class="rich" class:companion-sheet=companion_sheet>{content}</div> }
             .into_any();
@@ -468,12 +611,15 @@ pub(super) fn prose(content: Vec<AnyView>, companion_sheet: bool) -> AnyView {
     preview.global_events();
     // Keep the floating note outside the rules body so its final Notes group stays last.
     let hover_library = library.clone();
+    let tap_library = library.clone();
     view! {
         <div class="rich" class:companion-sheet=companion_sheet
+            class:creature-stats=creature
+            on:click=move |event| preview.click(event, &tap_library)
             on:pointerover=move |event| preview.pointer_over(event, &hover_library)
             on:pointerout=move |event| preview.pointer_out(event)
             on:focusin=move |event: web_sys::FocusEvent| {
-                if let Some(link) = prose_link(element(event.target()))
+                if let Some(link) = preview_link(element(event.target()))
                     && link.matches(":focus-visible").unwrap_or(false)
                     // Back returned the focus to the link. The reader has not asked for its text.
                     && !crate::route::holds_offset()
@@ -494,7 +640,8 @@ pub(super) fn prose(content: Vec<AnyView>, companion_sheet: bool) -> AnyView {
         >
             {content}
         </div>
-        <span id=NOTE_ID class="link-preview" role="tooltip" node_ref=preview.note
+        <span id=NOTE_ID class="link-preview" node_ref=preview.note
+            role=move || preview.content.with(|note| if note.as_ref().is_some_and(|n| n.open.is_some()) {"group"} else {"tooltip"})
             on:pointerover=move |event: PointerEvent| {
                 if event.pointer_type() == "mouse" {
                     preview.state.update_value(State::clear_timer);
@@ -506,7 +653,10 @@ pub(super) fn prose(content: Vec<AnyView>, companion_sheet: bool) -> AnyView {
             {move || preview.content.with(|content| content.as_ref().map(|note| view! {
                 <strong>{note.title.clone()}</strong>
                 <small>{note.credit.clone()}</small>
-                <span>{note.excerpt.clone()}</span>
+                <span id="preview-text">{note.excerpt.clone()}</span>
+                {note.open.clone().map(|href| view! {
+                    <a id="open-stat-rule" aria-describedby="preview-text" href=href>{format!("Open {}", note.title)}</a>
+                })}
             }))}
         </span>
     }.into_any()

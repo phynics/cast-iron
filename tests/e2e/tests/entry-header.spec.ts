@@ -163,18 +163,18 @@ test("A short item entry has no blank band between the header and its text at de
 // that classify it. No end panel repeats either.
 const factTexts = (page: any) => page.locator(".entry-head > .entry-facts span:not(.meta-sep):not(.sr-only)").allInnerTexts();
 
-test("A feat names its types in the facts line, and a feat without types has none", async ({ page }) => {
+test("A feat names its types in the metadata link and omits missing types", async ({ page }) => {
   const typed = firstEntry("a feat with two types", (entry) => entry.kind === "feat" && (entry.fields?.feat_types ?? []).length >= 2);
   await page.goto(`#/entry/${typed.id}`);
   await expect(page.getByTestId("entry-title")).toHaveText(typed.title);
-  expect(await factTexts(page)).toEqual(typed.fields.feat_types);
-  await expect(page.locator(".entry-meta").getByRole("link").first()).toHaveText("Feat");
+  await expect(page.locator(".entry-meta a").first()).toHaveText(typed.fields.feat_types.join(", ") + " feat");
+  await expect(page.locator(".entry-head > .entry-facts")).toHaveCount(0);
 
   const power = corpus.entries.get("ref/feat/power-attack");
   expect(power, "Power Attack is in the corpus").toBeTruthy();
   await page.goto("#/entry/ref/feat/power-attack");
-  await expect(page.locator(".entry-head > .entry-facts")).toHaveText("Combat");
-  // The type shows in the facts line only: the body repeats neither the title nor its type
+  await expect(page.locator(".entry-meta a").first()).toHaveText("Combat feat");
+  // The type shows in the metadata only: the body repeats neither the title nor its type
   // as a `Power Attack (Combat)` heading (phynics/cast-iron-data#168).
   await expect(page.getByRole("heading", { name: /^Power Attack \(Combat\)$/ })).toHaveCount(0);
   await expect(page.locator(".entry > .rich")).not.toContainText("Power Attack (Combat)");
@@ -182,6 +182,7 @@ test("A feat names its types in the facts line, and a feat without types has non
   const plain = firstEntry("a feat without types", (entry) => entry.kind === "feat" && (entry.fields?.feat_types ?? []).length === 0);
   await page.goto(`#/entry/${plain.id}`);
   await expect(page.getByTestId("entry-title")).toHaveText(plain.title);
+  await expect(page.locator(".entry-meta a").first()).toHaveText("Feat");
   await expect(page.locator(".entry-head > .entry-facts")).toHaveCount(0);
 });
 

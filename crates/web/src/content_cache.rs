@@ -206,8 +206,8 @@ impl std::fmt::Display for FetchError {
     }
 }
 
-/// Fetches `content/<path>` from the network, bypassing the HTTP cache. Only the installer
-/// and the update check call this.
+/// Fetches `content/<path>` from the network, bypassing the HTTP cache. The installer,
+/// update check and pre-install visitor view use this. The installed reader never falls back here.
 ///
 /// A request that gets no bytes for [`STALL_WINDOW_MS`] is aborted and fails as a network error,
 /// so the installer's retries take over (#768). The bridge streams the body so that this side can

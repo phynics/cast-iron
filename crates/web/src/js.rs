@@ -38,6 +38,10 @@ extern "C" {
     async fn read_piece_js(reader: &JsValue) -> Result<JsValue, JsValue>;
     #[wasm_bindgen(js_name = saveFile, catch)]
     async fn save_file_js(name: &str, text: &str, share: bool) -> Result<JsValue, JsValue>;
+    #[wasm_bindgen(js_name = canShareLink, catch)]
+    pub fn can_share_link(url: &str) -> Result<bool, JsValue>;
+    #[wasm_bindgen(js_name = shareLink, catch)]
+    pub async fn share_link(url: &str) -> Result<JsValue, JsValue>;
     #[wasm_bindgen(js_name = holdInstallLock, catch)]
     async fn hold_install_lock_js() -> Result<JsValue, JsValue>;
     #[wasm_bindgen(js_name = installLockHeld, catch)]

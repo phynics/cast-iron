@@ -44,6 +44,32 @@ pub(crate) fn headings(body: &[Block]) -> Vec<Heading> {
         .collect()
 }
 
+/// The share picker is flat. Give repeated names their nearest enclosing heading, and
+/// number any that still coincide (including siblings). Leave the route keys untouched.
+pub(super) fn share_labels(headings: &[Heading]) -> Vec<String> {
+    let mut labels = Vec::with_capacity(headings.len());
+    for (i, heading) in headings.iter().enumerate() {
+        let repeated = headings
+            .iter()
+            .any(|other| other.title == heading.title && other.anchor != heading.anchor);
+        let label = if repeated
+            && let Some(parent) = headings[..i].iter().rfind(|h| h.level < heading.level)
+        {
+            format!("{} › {}", parent.title, heading.title)
+        } else {
+            heading.title.clone()
+        };
+        labels.push(label);
+    }
+    for i in (0..labels.len()).rev() {
+        let n = labels[..i].iter().filter(|s| **s == labels[i]).count();
+        if n > 0 {
+            labels[i] = format!("{} ({})", labels[i], n + 1);
+        }
+    }
+    labels
+}
+
 /// A heading that names a publication repeats the entry's attribution, not a section.
 fn is_publication_heading(heading: &Heading, publication_titles: &[String]) -> bool {
     let title = heading.title.trim();
@@ -262,6 +288,7 @@ pub fn JumpLink(
         id,
         anchor: Some(anchor.clone()),
         book,
+        chain: current.with_untracked(Route::chain),
         section: None,
         arch: Default::default(),
     };
@@ -575,5 +602,28 @@ mod tests {
         assert_eq!(found[0].anchor, "sec-grapple");
         assert_eq!(found[2].anchor, "sec-grapple-2");
         assert_eq!(found[2].title, "Grapple");
+        assert_eq!(
+            share_labels(&found),
+            ["Grapple", "Other", "Other › Grapple"]
+        );
+    }
+
+    #[test]
+    fn repeated_siblings_in_the_share_picker_keep_their_order() {
+        let found = headings(&[
+            h(2, "Part", "part"),
+            h(4, "Bonus", "bonus"),
+            h(4, "Bonus", "bonus-2"),
+            h(4, "Bonus", "bonus-3"),
+        ]);
+        assert_eq!(
+            share_labels(&found),
+            [
+                "Part",
+                "Part › Bonus",
+                "Part › Bonus (2)",
+                "Part › Bonus (3)"
+            ]
+        );
     }
 }

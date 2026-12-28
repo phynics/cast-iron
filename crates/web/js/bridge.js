@@ -136,6 +136,19 @@ export async function readPiece(reader) {
   return done ? null : value;
 }
 
+// A link stays useful when the platform has no share sheet. Keep Copy available independently.
+export function canShareLink(url) {
+  return typeof navigator.share === "function" && (navigator.canShare?.({ url }) ?? true);
+}
+
+export async function shareLink(url) {
+  try {
+    await navigator.share({ url });
+  } catch (error) {
+    if (error?.name !== "AbortError") throw error;
+  }
+}
+
 // ---- One download at a time ----------------------------------------------------------------
 // The tabs of one browser share the library's cache, so only one of them may download into it.
 // The browser gives the lock back when its tab closes or crashes.

@@ -431,7 +431,7 @@ pub(super) fn chapter_body(
             <div id=TEXT_ID class="chapter-text">
                 {kinds}
                 {move || failed.get().map(unreadable_book)}
-                {super::link_preview::prose(sections, false)}
+                {super::link_preview::prose(sections, false, false)}
             </div>
         </div>
     }
@@ -452,6 +452,7 @@ fn section(chapter: &Shared<Chapter>, at: usize, of: &str) -> AnyView {
                     id: entry.clone(),
                     anchor: piece.anchor.clone(),
                     book: Some(chapter.source.clone()),
+                    chain: None,
                     section: None,
                     arch: Default::default(),
                 }
