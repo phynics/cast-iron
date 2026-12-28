@@ -608,6 +608,7 @@ fn EntryInner(id: EntryId, anchor: Option<String>, book: Option<String>) -> impl
     crate::views::util::effect(move || {
         if entry.with(|state| matches!(state, Some(Ok(_)))) && !sampled.get_value() {
             sampled.set_value(true);
+            route::entry_rendered();
             crate::diagnostics::sample_page(sample_title.clone(), opened);
         }
     });

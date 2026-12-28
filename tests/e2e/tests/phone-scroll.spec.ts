@@ -135,6 +135,21 @@ test("Primary tabs keep focus across the header breakpoint and work in Search (#
   await phoneBars(page, "header");
 });
 
+async function holdSpellText(page: Page) {
+  await page.evaluate(() => {
+    const match = Cache.prototype.match;
+    const wait = new Promise<void>(resolve => window.addEventListener("resume-entry", () => resolve(), { once: true }));
+    Cache.prototype.match = async function (request, options) {
+      const url = request instanceof Request ? request.url : String(request);
+      if (url.includes("/entries/spell-")) {
+        Cache.prototype.match = match;
+        await wait;
+      }
+      return match.call(this, request, options);
+    };
+  });
+}
+
 test("A deep spell result opens at the title and Back restores the filtered row (#1272)", async ({ page }) => {
   const search = "#/search?q=fire&kind=spell";
   await page.goto(search);
@@ -170,18 +185,7 @@ test("A deep spell result opens at the title and Back restores the filtered row 
   });
   // Hold the actual cached text until the short loading page has painted. This
   // makes the guard observable even where the browser never follows the footer.
-  await page.evaluate(() => {
-    const match = Cache.prototype.match;
-    const wait = new Promise<void>(resolve => window.addEventListener("resume-entry", () => resolve(), { once: true }));
-    Cache.prototype.match = async function (request, options) {
-      const url = request instanceof Request ? request.url : String(request);
-      if (url.includes("/entries/spell-")) {
-        Cache.prototype.match = match;
-        await wait;
-      }
-      return match.call(this, request, options);
-    };
-  });
+  await holdSpellText(page);
   await tap(page, link);
   await expect(page.locator("article.entry .status")).toHaveText("Loading entry…");
   await expect(page.locator("main")).toBeFocused();
@@ -313,3 +317,77 @@ test("Touch of Combustion returns to its row when the results arrive late (#1272
   await afterRouteFrame(page);
   expect(await offset(page)).toBe(0);
 });
+
+test("An iPhone replay of the Search offset leaves the entry at its title (#1320)", async ({ page }) => {
+  await checkSearchReplay(page, "scroll");
+});
+
+test("Safari can expose the Search offset only at scrollend before clamping it (#1320)", async ({ page }) => {
+  await checkSearchReplay(page, "scrollend");
+});
+
+async function checkSearchReplay(page: Page, event: "scroll" | "scrollend") {
+  await page.goto("#/books/manage");
+  await page.getByRole("button", { name: "Paizo Rulebooks", exact: true }).click();
+  await expect(page.getByRole("status").filter({ hasText: "Applied Paizo Rulebooks." })).toBeVisible();
+  await page.setViewportSize({ width: 402, height: 748 });
+  await page.evaluate(() => document.documentElement.style.fontSize = "135%");
+  const search = "#/search?q=fire&kind=spell";
+  await page.goto(search);
+  await waitResults(page, "fire");
+  const link = page.locator('.results a[href="#/entry/ref/spell/touch-of-combustion"]');
+  await link.evaluate(el => scrollBy(0, el.getBoundingClientRect().top - 365));
+  await afterRouteFrame(page);
+  const y = await offset(page);
+  const at = await top(link);
+  expect(y).toBeGreaterThan(1500);
+  // Keep the synthetic replay within the browser's correction window even on a slow runner.
+  const start = Date.now();
+  await page.clock.setFixedTime(start);
+  if (event === "scrollend") await holdSpellText(page);
+  await tap(page, link);
+  if (event === "scrollend") {
+    // Make the cold load take 2.5 seconds before the text mounts. Advancing
+    // time after mount would simulate a reader scrolling after the deadline.
+    await expect(page.locator("article.entry .status")).toHaveText("Loading entry…");
+    await afterRouteFrame(page);
+    await page.clock.setFixedTime(start + 2500);
+    await page.evaluate(() => window.dispatchEvent(new Event("resume-entry")));
+  }
+  const title = page.getByTestId("entry-title");
+  await expect(title).toHaveText("Touch of Combustion");
+  await afterRouteFrame(page);
+  await expect(title).toBeInViewport();
+
+  // iOS reported the old Search offset on the first unsolicited scroll,
+  // even beyond the bottom of this entry. Desktop engines clamp immediately.
+  const bottom = await page.evaluate(({ oldY, event }) => {
+    scrollTo(0, oldY);
+    const clamped = scrollY;
+    const original = Object.getOwnPropertyDescriptor(window, "scrollY");
+    Object.defineProperty(window, "scrollY", { configurable: true, value: oldY });
+    try {
+      document.dispatchEvent(new Event(event, { bubbles: true }));
+    } finally {
+      if (original) Object.defineProperty(window, "scrollY", original);
+      else Reflect.deleteProperty(window, "scrollY");
+    }
+    return clamped;
+  }, { oldY: y, event });
+  expect(bottom).toBeGreaterThan(0);
+  expect(bottom).toBeLessThan(y);
+  await afterRouteFrame(page);
+  expect(await offset(page)).toBe(0);
+  await expect(title).toBeInViewport();
+
+  await page.evaluate(() => scrollBy(0, 120));
+  await afterRouteFrame(page);
+  expect(await offset(page)).toBe(120);
+  await page.goBack();
+  await expect(page).toHaveURL(url => url.hash === search);
+  await expect(link).toBeFocused();
+  await expect.poll(async () => Math.abs(await top(link) - at)).toBeLessThan(2);
+  await page.goForward();
+  await expect(title).toHaveText("Touch of Combustion");
+  await expect.poll(() => offset(page)).toBe(120);
+}

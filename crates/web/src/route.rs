@@ -1888,6 +1888,12 @@ pub fn provide_route() {
     load_places(read);
     follow_disclosures();
     follow_reader();
+    // iPhone Safari can expose the old Search offset at scrollend and
+    // report only the clamped position on the next scroll (#1320).
+    let end = window_event_listener_untyped("scrollend", |_| {
+        correct_search_replay(browser_entry(), scrolled_to(), js::now_ms());
+    });
+    on_cleanup(move || end.remove());
     provide_context(RouteContext { read });
     // `replace` runs from async tasks that have no reactive owner, where `use_context` fails.
     ROUTE_WRITE.with(|cell| cell.set(Some(write)));
@@ -2270,10 +2276,35 @@ pub fn has_arrived() -> bool {
     browser_entry().is_some_and(|entry| restore(|restore| restore.has_arrived(entry)))
 }
 
+/// A cold load can leave only the loading message in the arrival frame.
+/// Check once with the real title mounted, even if Safari sent no scroll event.
+pub fn entry_rendered() {
+    let Some(entry) = restore(|state| state.search_hit_mounted(js::now_ms())) else {
+        return;
+    };
+    request_animation_frame(move || {
+        if browser_entry() == Some(entry) {
+            correct_search_replay(Some(entry), scrolled_to(), js::now_ms());
+        }
+    });
+}
+
+fn correct_search_replay(entry: Option<u32>, y: f64, now: f64) -> bool {
+    let replayed = restore(|restore| restore.replayed_search(entry, y, now));
+    if replayed {
+        scroll_to_top();
+    }
+    replayed
+}
+
 /// Records the offset of the entry on screen. Call it from a window `scroll` listener.
 pub fn remember_scroll() {
     let (entry, y) = (browser_entry(), scrolled_to());
-    if restore(|restore| restore.scrolled(entry, y, js::now_ms())) {
+    let now = js::now_ms();
+    if correct_search_replay(entry, y, now) {
+        return;
+    }
+    if restore(|restore| restore.scrolled(entry, y, now)) {
         if HELD_AT.get().is_some_and(|at| (y - at).abs() > 1.0) {
             hold_page(false);
         }
@@ -2287,13 +2318,18 @@ pub fn remember_scroll() {
 ///
 /// `route` is the page that was reached. A new entry for the page that [`continue_at`] asked for
 /// opens at the place it named (see [`open_at_start`]).
-pub fn arrive_at_entry(route: &Route) -> Option<f64> {
+pub fn arrive_at_entry(route: &Route, from_search: bool) -> Option<f64> {
     let entry = mark_current_entry(SCROLL_ID_FIELD);
     let names_place = route.anchor().is_some() || route.section().is_some();
     let asked = CONTINUE_AT.take().filter(|(to, _)| to == route);
     let opens_entry = matches!(route, Route::Entry { .. }) && !names_place && asked.is_none();
-    let offset =
-        restore(|restore| restore.arrive(entry, names_place, asked.map(|(_, place)| place)));
+    let offset = restore(|restore| {
+        let offset = restore.arrive(entry, names_place, asked.map(|(_, place)| place));
+        if from_search && opens_entry && offset.is_none() {
+            restore.watch_search_offset();
+        }
+        offset
+    });
     ARRIVALS.set(ARRIVALS.get().wrapping_add(1));
     // The ones of the page before can be gone without a report.
     drop(TOGGLING.take());
