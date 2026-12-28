@@ -93,13 +93,19 @@ enum Phase {
     Reading,
 }
 
+/// Safari can briefly report the Search position again as the entry loads.
+struct SearchReplay {
+    y: f64,
+    until: f64,
+    mounted: bool,
+}
+
 /// The history entry on screen.
 struct Page {
     entry: u32,
     to: Target,
     phase: Phase,
-    /// The previous Search offset and the end of the browser scroll interval.
-    search_replay: Option<(f64, f64)>,
+    search_replay: Option<SearchReplay>,
 }
 
 /// Every history entry of this session that the reader can come back to, and the one on screen.
@@ -316,8 +322,8 @@ impl Restore {
             return;
         };
         page.phase = Phase::Reading;
-        if let Some((_, until)) = &mut page.search_replay {
-            *until = now + BROWSER_SCROLLS;
+        if let Some(replay) = &mut page.search_replay {
+            replay.until = now + BROWSER_SCROLLS;
         }
         // A page that has yet to draw the place in its address is not at that place.
         if !named {
@@ -347,6 +353,7 @@ impl Restore {
         else {
             return false;
         };
+        page.search_replay = None;
         page.to = Target::Offset(y);
         page.phase = Phase::Holding {
             at: y,
@@ -400,29 +407,28 @@ impl Restore {
     /// Only for a new, untargeted entry reached from Search. On iPhone the two
     /// scrolls to the top can both succeed, then the exact Search offset returns
     /// for one event before WebKit clamps it to the end of the entry (#1320).
-    pub fn watch_search_offset(&mut self, now: f64) {
+    pub fn watch_search_offset(&mut self) {
         let y = self.before.and_then(|id| self.known(id)?.y);
         if let Some(page) = &mut self.page {
-            page.search_replay = y.filter(|y| *y > 1.0).map(|y| (y, now + BROWSER_SCROLLS));
+            page.search_replay = y.filter(|y| *y > 1.0).map(|y| SearchReplay {
+                y,
+                until: 0.0, // The arrival frame starts the interval.
+                mounted: false,
+            });
         }
     }
 
-    pub fn pending_search_hit(&self) -> Option<u32> {
-        let page = self.page.as_ref()?;
-        page.search_replay.map(|_| page.entry)
-    }
-
-    /// The arrival may have painted only the loading message. Give the actual
-    /// entry the same interval, but never restart a consumed or cancelled check.
-    pub fn search_hit_painted(&mut self, entry: u32, now: f64) -> bool {
-        let Some(page) = self.page.as_mut().filter(|page| page.entry == entry) else {
-            return false;
-        };
-        let Some((_, until)) = &mut page.search_replay else {
-            return false;
-        };
-        *until = now + BROWSER_SCROLLS;
-        page.phase == Phase::Reading
+    /// The arrival frame may have shown only the loading message. Start the
+    /// interval for the actual text before Safari can deliver a queued scroll.
+    pub fn search_hit_mounted(&mut self, now: f64) -> Option<u32> {
+        let page = self.page.as_mut()?;
+        let replay = page.search_replay.as_mut()?;
+        if replay.mounted {
+            return None;
+        }
+        replay.mounted = true;
+        replay.until = now + BROWSER_SCROLLS;
+        Some(page.entry)
     }
 
     /// Ignore notifications of the initial move to zero. The first movement
@@ -436,7 +442,7 @@ impl Restore {
         }
         page.search_replay
             .take()
-            .is_some_and(|(old, until)| now <= until && (old - y).abs() <= 1.0)
+            .is_some_and(|replay| now <= replay.until && (replay.y - y).abs() <= 1.0)
     }
 
     /// The page has scrolled to `y`, and the browser is on the history entry `entry`. Returns
@@ -564,7 +570,7 @@ mod tests {
         let mut restore = Restore::default();
         read(&mut restore, A, 5041.0);
         assert_eq!(restore.arrive(B, false, None), None);
-        restore.watch_search_offset(375.0);
+        restore.watch_search_offset();
         restore.framed(0.0, 669.0);
         restore
     }
@@ -580,23 +586,32 @@ mod tests {
     }
 
     #[test]
-    fn the_search_replay_interval_covers_the_first_frame_with_entry_text() {
+    fn a_cold_search_hit_accepts_a_replay_between_mount_and_the_first_frame() {
         let mut restore = fresh_search_hit();
-        assert!(restore.search_hit_painted(B, 4097.0));
-        assert!(restore.replayed_search(Some(B), 5041.0, 4300.0));
-        assert!(!restore.search_hit_painted(B, 4500.0));
+        assert_eq!(restore.search_hit_mounted(4097.0), Some(B));
+        assert!(restore.replayed_search(Some(B), 5041.0, 4098.0));
+        assert!(!restore.replayed_search(Some(B), 5041.0, 4114.0));
 
         let mut restore = fresh_search_hit();
+        assert_eq!(restore.search_hit_mounted(4097.0), Some(B));
+        assert_eq!(restore.search_hit_mounted(6000.0), None);
+        assert!(!restore.replayed_search(Some(B), 5041.0, 6001.0));
+    }
+
+    #[test]
+    fn mounting_the_entry_cannot_revive_a_cancelled_replay_check() {
+        let mut restore = fresh_search_hit();
         restore.reader_acts(None);
-        assert!(!restore.search_hit_painted(B, 4097.0));
-        assert!(!restore.replayed_search(Some(B), 5041.0, 4300.0));
+        assert_eq!(restore.search_hit_mounted(4097.0), None);
 
         let mut restore = fresh_search_hit();
         assert!(!restore.replayed_search(Some(B), 120.0, 800.0));
-        assert!(!restore.search_hit_painted(B, 4097.0));
+        assert_eq!(restore.search_hit_mounted(4097.0), None);
 
         let mut restore = fresh_search_hit();
-        assert!(!restore.search_hit_painted(A, 4097.0));
+        assert!(restore.hold(0.0, None, 4000.0));
+        restore.settled(0.0);
+        assert_eq!(restore.search_hit_mounted(4097.0), None);
         assert!(!restore.replayed_search(Some(B), 5041.0, 4300.0));
     }
 

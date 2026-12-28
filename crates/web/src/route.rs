@@ -2279,13 +2279,12 @@ pub fn has_arrived() -> bool {
 /// A cold load can leave only the loading message in the arrival frame.
 /// Check once with the real title mounted, even if Safari sent no scroll event.
 pub fn entry_rendered() {
-    let Some(entry) = restore(|state| state.pending_search_hit()) else {
+    let Some(entry) = restore(|state| state.search_hit_mounted(js::now_ms())) else {
         return;
     };
     request_animation_frame(move || {
-        let now = js::now_ms();
-        if restore(|state| state.search_hit_painted(entry, now)) && browser_entry() == Some(entry) {
-            correct_search_replay(Some(entry), scrolled_to(), now);
+        if browser_entry() == Some(entry) {
+            correct_search_replay(Some(entry), scrolled_to(), js::now_ms());
         }
     });
 }
@@ -2327,7 +2326,7 @@ pub fn arrive_at_entry(route: &Route, from_search: bool) -> Option<f64> {
     let offset = restore(|restore| {
         let offset = restore.arrive(entry, names_place, asked.map(|(_, place)| place));
         if from_search && opens_entry && offset.is_none() {
-            restore.watch_search_offset(js::now_ms());
+            restore.watch_search_offset();
         }
         offset
     });
