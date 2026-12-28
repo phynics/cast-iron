@@ -19,27 +19,21 @@
 
 [[release]]
 version = "1.8.0"
+date = "2026-12-28"
 corpus = "v1.2.0"
 app = [
-  "Class cards group Knowledge skills together to leave more room for the section menu on phones.",
-  "Turn to the previous or next entry from a book, including short books such as Bonus Bestiary.",
-  "Find a book with short words such as “ult comb” for Ultimate Combat.",
-  "Leaving a chapter through the top bar keeps your reading position, and more table columns fit on a phone.",
+  "Star a heading to return to it from Home, even offline.",
+  "Save a search or filtered list by name and reopen it offline from Search.",
+  "Share a filtered list that opens with the other reader’s book choices.",
   "After updating the library, open the newest matching version and switch books below the text.",
-  "Share a heading from the page you see, including standard racial traits.",
-  "Extra details in a shared link no longer trigger a missing filter warning.",
-  "Filter a class’s spells by level to see just the levels you choose.",
-  "Name a search or filtered list and reopen it offline from Search.",
-  "Share a filtered list with a link that opens using the other reader’s books.",
-  "On iPhone, opening a Search result is less likely to skip past the title.",
-  "On wide screens, Sort fits beside the item filters more often.",
-  "In Mentioned in and Refers to, shared titles now show only the entries counted.",
+  "Turn between entries in a book and resume reading where you left off.",
+  "Find books with short searches like “ult comb” for Ultimate Combat.",
   "Open Rituals from Spells and Monster rules from Creatures.",
-  "Star a heading in an entry to open it directly from Home, even offline.",
+  "On iPhone, opening a search result is less likely to skip past the title.",
 ]
 library = [
-  "Ultimate Magic now shows that its text was checked against the second printing.",
   "Equipment entries have corrected prices, statistics and Archives of Nethys links.",
+  "Ultimate Magic now shows that its text was checked against the second printing.",
   "Shared abilities have short explanations.",
   "Fetchling traits now say which spell each one replaces.",
   "Find weapon descriptions in Core Rulebook order and alternate racial traits in the Monster Codex.",
