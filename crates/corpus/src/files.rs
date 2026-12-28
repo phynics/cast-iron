@@ -27,6 +27,9 @@ pub struct Publication {
     pub category: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub publication_date: Option<String>,
+    /// Number of the printing checked against the book's front matter, when verified.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub printing: Option<std::num::NonZeroU16>,
     /// The optional series line (#159). The three kinds are `adventure-path`, `module` and
     /// `society`; `corpus-check` holds the required fields for each.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -63,6 +66,7 @@ impl Publication {
             copyright: source.copyright.clone(),
             category: source.category.clone(),
             publication_date: source.publication_date.clone(),
+            printing: source.printing,
             series_kind: source.series_kind,
             series: source.series.clone(),
             series_number: source.series_number.clone(),
@@ -82,6 +86,7 @@ impl Publication {
             copyright: self.copyright.clone(),
             category: self.category.clone(),
             publication_date: self.publication_date.clone(),
+            printing: self.printing,
             series_kind: self.series_kind,
             series: self.series.clone(),
             series_number: self.series_number.clone(),
@@ -650,6 +655,7 @@ mod tests {
             copyright: Some("notice".into()),
             category: Some("RPG".into()),
             publication_date: Some("2009-08-01".into()),
+            printing: None,
             series_kind: None,
             series: None,
             series_number: None,
@@ -667,6 +673,24 @@ mod tests {
     }
 
     #[test]
+    fn printing_is_an_optional_positive_number() {
+        let path = Path::new("publications.toml");
+        let row = "[[publication]]\nid = \"example\"\ntitle = \"Example\"\n";
+        let text = format!("{row}printing = 21\n");
+        let publications = read_publications(path, &text).unwrap();
+        let source = publications[0].to_source(1);
+        assert_eq!(source.printing.unwrap().get(), 21);
+        assert_eq!(write_publications(&[source]), text);
+        assert_eq!(
+            write_publication_list(&read_publications(path, row).unwrap()),
+            row
+        );
+        for invalid in ["0", "-1", "\"Not stated\""] {
+            assert!(read_publications(path, &format!("{row}printing = {invalid}")).is_err());
+        }
+    }
+
+    #[test]
     fn the_third_party_marker_round_trips_in_canonical_order() {
         let publication = Publication {
             id: "tome-of-horrors".into(),
@@ -675,6 +699,7 @@ mod tests {
             copyright: Some("Necromancer Games, (c) 2011".into()),
             category: None,
             publication_date: Some("2011-01-01".into()),
+            printing: None,
             series_kind: None,
             series: None,
             series_number: None,
@@ -704,6 +729,7 @@ mod tests {
                 copyright: Some("Necromancer Games, (c) 2011".into()),
                 category: None,
                 publication_date: Some("2011-01-01".into()),
+                printing: None,
                 series_kind: None,
                 series: None,
                 series_number: None,
@@ -722,6 +748,7 @@ mod tests {
             copyright: Some("notice".into()),
             category: None,
             publication_date: None,
+            printing: None,
             series_kind: None,
             series: None,
             series_number: None,
@@ -758,6 +785,7 @@ mod tests {
             copyright: Some("notice".into()),
             category: Some("Adventure Path".into()),
             publication_date: Some("2014-09-10".into()),
+            printing: None,
             series_kind: Some(SeriesKind::AdventurePath),
             series: Some("Iron Gods".into()),
             series_number: Some("1".into()),
@@ -787,6 +815,7 @@ mod tests {
             copyright: Some("notice".into()),
             category: Some("Module".into()),
             publication_date: Some("2011-05-01".into()),
+            printing: None,
             series_kind: Some(SeriesKind::Module),
             series: None,
             series_number: None,
@@ -810,6 +839,7 @@ mod tests {
             copyright: Some("notice".into()),
             category: None,
             publication_date: None,
+            printing: None,
             series_kind: None,
             series: None,
             series_number: None,

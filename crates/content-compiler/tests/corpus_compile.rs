@@ -146,6 +146,7 @@ fn write_corpus_with(dir: &Path, expansion: Option<bool>) {
         copyright: Some("Core Rulebook. (c) Paizo Inc.".into()),
         category: Some("RPG".into()),
         publication_date: None,
+        printing: None,
         series_kind: None,
         series: None,
         series_number: None,
@@ -1280,6 +1281,32 @@ fn compile_tree(corpus: &Path, name: &str) -> Vec<(String, Vec<u8>)> {
         serde_json::from_slice(&fs::read(out.join("manifest.json")).unwrap()).unwrap();
     let version = out.join(&manifest.content_version);
     tree(&version)
+}
+
+#[test]
+fn a_verified_printing_reaches_only_its_own_catalog_source() {
+    let dir = temp("printing");
+    write_corpus_with(&dir, Some(false));
+    // Only the synthetic Monster Handbook carries a printing.
+    let path = dir.join("publications.toml");
+    let text = fs::read_to_string(&path).unwrap();
+    fs::write(path, format!("{text}printing = 21\n")).unwrap();
+    let files = compile_tree(&dir, "printing");
+    let (_, bytes) = files
+        .iter()
+        .find(|(name, _)| name == "catalog.bin")
+        .unwrap();
+    let catalog = cast_iron_schema::Catalog::decode_binary(bytes).unwrap();
+    let printing = |id| {
+        catalog
+            .sources
+            .iter()
+            .find(|s| s.id == id)
+            .unwrap()
+            .printing
+    };
+    assert_eq!(printing("monster-handbook").unwrap().get(), 21);
+    assert_eq!(printing("core-rulebook"), None);
 }
 
 #[test]

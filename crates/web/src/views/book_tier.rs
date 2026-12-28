@@ -356,6 +356,7 @@ mod tests {
             copyright: None,
             category: category.map(String::from),
             publication_date: None,
+            printing: None,
             series_kind: None,
             series: None,
             series_number: None,

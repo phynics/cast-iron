@@ -516,6 +516,15 @@ A suffix is one id segment (lowercase letters, digits, and hyphens) and must be 
 the corpus. `corpus-check` rejects a duplicate or an invalid one, and an add-on or revision
 that cannot name its publication's suffix.
 
+A row may carry `printing`, the number stated in the front matter of the copy used to check the
+text. Write a positive integer (1 to 65535) after `publication_date`. Omit it unless the copy is
+verified. A publication date, a reprint notice or the target of an errata document cannot establish
+which copy was checked. Record the evidence in the data review.
+
+The compiler stores the number once in the catalog's JSON header, as `SourceInfo.printing`.
+Older apps ignore it and older libraries omit it. Corpus format 4 remains readable by the new
+tools. Update corpus tooling before adding a value because older readers reject unknown TOML keys.
+
 A row may carry `aon`, the Archives of Nethys source page, as a path relative to
 `https://aonprd.com/`:
 

@@ -170,6 +170,7 @@ mod tests {
             copyright: None,
             category: Some(category.to_string()),
             publication_date: None,
+            printing: None,
             series_kind: None,
             series: None,
             series_number: None,
