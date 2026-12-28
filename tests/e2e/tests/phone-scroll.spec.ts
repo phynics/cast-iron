@@ -135,6 +135,21 @@ test("Primary tabs keep focus across the header breakpoint and work in Search (#
   await phoneBars(page, "header");
 });
 
+async function holdSpellText(page: Page) {
+  await page.evaluate(() => {
+    const match = Cache.prototype.match;
+    const wait = new Promise<void>(resolve => window.addEventListener("resume-entry", () => resolve(), { once: true }));
+    Cache.prototype.match = async function (request, options) {
+      const url = request instanceof Request ? request.url : String(request);
+      if (url.includes("/entries/spell-")) {
+        Cache.prototype.match = match;
+        await wait;
+      }
+      return match.call(this, request, options);
+    };
+  });
+}
+
 test("A deep spell result opens at the title and Back restores the filtered row (#1272)", async ({ page }) => {
   const search = "#/search?q=fire&kind=spell";
   await page.goto(search);
@@ -170,18 +185,7 @@ test("A deep spell result opens at the title and Back restores the filtered row 
   });
   // Hold the actual cached text until the short loading page has painted. This
   // makes the guard observable even where the browser never follows the footer.
-  await page.evaluate(() => {
-    const match = Cache.prototype.match;
-    const wait = new Promise<void>(resolve => window.addEventListener("resume-entry", () => resolve(), { once: true }));
-    Cache.prototype.match = async function (request, options) {
-      const url = request instanceof Request ? request.url : String(request);
-      if (url.includes("/entries/spell-")) {
-        Cache.prototype.match = match;
-        await wait;
-      }
-      return match.call(this, request, options);
-    };
-  });
+  await holdSpellText(page);
   await tap(page, link);
   await expect(page.locator("article.entry .status")).toHaveText("Loading entry…");
   await expect(page.locator("main")).toBeFocused();
@@ -338,21 +342,18 @@ async function checkSearchReplay(page: Page, event: "scroll" | "scrollend") {
   const at = await top(link);
   expect(y).toBeGreaterThan(1500);
   // Keep the synthetic replay within the browser's correction window even on a slow runner.
-  await page.clock.setFixedTime(Date.now());
-  if (event === "scrollend") {
-    // On a cold visit Safari can spend more than a second painting the loading
-    // message. Advance the clock when the actual entry replaces it.
-    await page.evaluate(() => {
-      const start = Date.now();
-      const observer = new MutationObserver(() => {
-        if (!document.querySelector('[data-testid="entry-title"]')) return;
-        observer.disconnect();
-        Date.now = () => start + 2500;
-      });
-      observer.observe(document.body, { subtree: true, childList: true });
-    });
-  }
+  const start = Date.now();
+  await page.clock.setFixedTime(start);
+  if (event === "scrollend") await holdSpellText(page);
   await tap(page, link);
+  if (event === "scrollend") {
+    // Make the cold load take 2.5 seconds before the text mounts. Advancing
+    // time after mount would simulate a reader scrolling after the deadline.
+    await expect(page.locator("article.entry .status")).toHaveText("Loading entry…");
+    await afterRouteFrame(page);
+    await page.clock.setFixedTime(start + 2500);
+    await page.evaluate(() => window.dispatchEvent(new Event("resume-entry")));
+  }
   const title = page.getByTestId("entry-title");
   await expect(title).toHaveText("Touch of Combustion");
   await afterRouteFrame(page);
