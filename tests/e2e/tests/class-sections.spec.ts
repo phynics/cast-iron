@@ -1046,14 +1046,22 @@ test("Back before the app has seen the jump leaves the row of the place on scree
     await expectAtTop(page, FAVORED.slug, { exact: false });
     await settled(page);
     await openIndex(page);
-    // The page is busy until the browser is back, so both events come when the address is the old
-    // one again, and the app leaves both out (#778).
-    await row(page, FEATURES.text).evaluate((link) => {
+    // On a phone the click first pops the index. Its popstate handler pushes the section.
+    // Go Back as soon as the jump exists, before its first frame, never over the index itself.
+    const jumped = await row(page, FEATURES.text).evaluate(async (link, phone) => {
+      const closed = phone && new Promise<void>(resolve => {
+        window.addEventListener("popstate", () => resolve(), { once: true });
+      });
       (link as HTMLElement).click();
+      if (closed) await closed;
+      const target = location.hash;
       history.back();
+      // Keep the page busy so the browser can return before the app processes the jump (#778).
       const end = performance.now() + 60;
       while (performance.now() < end);
-    });
+      return target;
+    }, width === 390);
+    expect(jumped).toBe(`#/entry/${WIZARD}?s=${FEATURES.slug}`);
     await expect.poll(() => hash(page)).toBe(`#/entry/${WIZARD}?s=${FAVORED.slug}`);
     await settled(page);
     await expectCurrent(page, FAVORED.text);
@@ -1358,6 +1366,11 @@ test("An NPC class has the parts it has, and a casting one links its spell list"
       expect(names[0], id).toBe(name);
       expect(names, id).toEqual(expect.arrayContaining([TABLE.text, FEATURES.text]));
       expect(names.includes(SPELLS.text), id).toBe(casts);
+      // Finish the phone visit before changing class or widening to the desktop index.
+      if (width === 390) {
+        await page.goBack();
+        await expect(panel(page)).toBeHidden();
+      }
     }
   }
 });
