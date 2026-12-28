@@ -370,7 +370,7 @@ test.describe("Short spell lines", () => {
     const prepared = first.locator(".cast-row .tool-row-name").first();
     await expect(prepared.getByText(main, { exact: true })).toBeVisible();
     await expect(prepared).toHaveAccessibleDescription(main);
-    await expect(prepared).toHaveAccessibleName(/^Ironbeard.*Fort save/);
+    await expect(prepared).toHaveAccessibleName("Ironbeard Touch · Fort save (harmless)");
     expect(requests).toEqual([]);
     expect((await server.requests()).filter(path => !path.startsWith("sw.js"))).toEqual([]);
   });
