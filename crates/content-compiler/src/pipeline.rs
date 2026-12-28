@@ -351,6 +351,8 @@ pub fn package(
     files.insert("legal.json".into(), json_bytes(&legal)?);
     files.insert("coverage.json".into(), json_bytes(&coverage)?);
     files.insert("search.bin".into(), search_bin);
+    let printings = crate::printings::build(&entries, &catalog, &books, &relations, &option_groups);
+    files.insert("printings.json".into(), json_bytes(&printings)?);
     if let Some(aliases) = aliases_file {
         files.insert(ALIASES_FILE.into(), aliases);
     }
@@ -1094,6 +1096,54 @@ mod tests {
             license_refs: vec!["ogl-1.0a".into()],
             relations: vec![],
         }
+    }
+
+    #[test]
+    fn printing_families_require_direct_matches_and_respect_revisions() {
+        let mut catalog = Catalog::default();
+        let mut entries = Vec::new();
+        for (book, year, words) in [
+            ("a", 2009, "one two three four five six"),
+            ("b", 2010, "one two three seven eight nine"),
+            ("c", 2011, "six five four seven eight nine"),
+            ("d", 2012, "six five four seven eight nine"),
+        ] {
+            let mut rule = entry(&format!("ref/rule/{book}"), EntryKind::Rule, 0);
+            rule.title = "Scent".into();
+            rule.source_ids = vec![book.into()];
+            rule.body = vec![Block::Paragraph {
+                style: Default::default(),
+                content: vec![Inline::text(words)],
+            }];
+            catalog.sources.push(serde_json::from_value(serde_json::json!({
+                "id":book,"title":book,"entry_count":1,"publication_date":format!("{year}-01-01")
+            })).unwrap());
+            catalog.entries.push(catalog_stub(&rule, "test"));
+            entries.push(rule);
+        }
+        let build = |edges| {
+            crate::printings::build(
+                &entries,
+                &catalog,
+                &BookIndex::default(),
+                &RelationIndex {
+                    edges,
+                    ..Default::default()
+                },
+                &OptionGroupIndex::default(),
+            )
+        };
+        // B shares half its words with A and half with C. C and D have identical text.
+        assert_eq!(build(vec![]), [[3, 3, 3], [2, 3, 3], [1, 3, 1], [0, 0, 0]]);
+        let revision = cast_iron_schema::RelationEdge::plain(
+            entries[2].id.clone(),
+            cast_iron_schema::RelationKind::Revision,
+            entries[3].id.clone(),
+        );
+        assert_eq!(
+            build(vec![revision]),
+            [[3, 3, 3], [1, 3, 1], [2, 2, 2], [0, 0, 0]]
+        );
     }
 
     fn head(anchor: Option<&str>, text: &str) -> Block {
