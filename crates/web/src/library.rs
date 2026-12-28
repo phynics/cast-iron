@@ -132,7 +132,7 @@ struct Inner {
     active: ActiveLibrary,
     manifest: ContentManifest,
     catalog: Catalog,
-    versions: std::collections::HashMap<String, crate::printings::Version>,
+    versions: std::collections::HashMap<String, [usize; 3]>,
     cache: Cache,
     shards: RefCell<Lru<String, Rc<Vec<RuleEntry>>>>,
     /// What results pages keep of the rule files that they read (#1133).
@@ -325,7 +325,7 @@ impl Library {
         let mut versions = std::collections::HashMap::new();
         if manifest_has_file(&manifest, "printings.json") {
             let rows: Vec<[usize; 3]> = read_json(&cache, &manifest, "printings.json").await?;
-            for (rank, [index, family, text]) in rows.into_iter().enumerate() {
+            for row @ [index, _, _] in rows {
                 let stub = catalog
                     .entries
                     .get(index)
@@ -333,15 +333,7 @@ impl Library {
                         path: "printings.json".into(),
                         message: "Missing catalog entry".into(),
                     })?;
-                versions.insert(
-                    stub.id.to_string(),
-                    crate::printings::Version {
-                        index,
-                        family,
-                        text,
-                        rank,
-                    },
-                );
+                versions.insert(stub.id.to_string(), row);
             }
         }
         diagnostics::mark_catalog(diagnostics::now() - catalog_started);
@@ -863,19 +855,28 @@ impl Library {
         self.printing_orders().of(stub)
     }
 
-    /// An entry credited to several books can still match when its primary book is
-    /// excluded. Prefer a printing actually from a selected book in that case.
+    /// Rank only by the books that can supply this match. An inactive or
+    /// filtered-out credit must neither promote nor hide a multi-book entry.
     pub(crate) fn printing_version(
         &self,
         id: &str,
         sources: &[String],
     ) -> Option<crate::printings::Version> {
-        let mut v = *self.0.versions.get(id)?;
-        let primary = &self.0.catalog.entries[v.index].source;
-        if !self.book_active(primary) || (!sources.is_empty() && !sources.contains(primary)) {
-            v.rank += self.0.versions.len();
-        }
-        Some(v)
+        let &[index, family, text] = self.0.versions.get(id)?;
+        let stub = &self.0.catalog.entries[index];
+        let date = membership::members(stub)
+            .iter()
+            .filter(|book| {
+                self.book_active(book)
+                    && (sources.is_empty() || sources.iter().any(|s| s.eq_ignore_ascii_case(book)))
+            })
+            .map(|book| self.printing_orders().date_rank(book))
+            .max();
+        Some(crate::printings::Version {
+            family,
+            text,
+            rank: (std::cmp::Reverse(date), index),
+        })
     }
 
     pub fn stub(&self, id: &EntryId) -> Option<&EntryStub> {

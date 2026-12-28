@@ -358,9 +358,9 @@ pub fn printings_line(library: &Library, id: &EntryId, printings: &[Printing]) -
     let mut others = Vec::new();
     let mut namesakes = Vec::new();
     let book = library
-        .stub(id)
-        .filter(|s| library.book_active(&s.source))
-        .and_then(|s| library.source(&s.source));
+        .entry_row_book(id)
+        .filter(|book| library.book_active(book))
+        .and_then(|book| library.source(book));
     if let (Some(v), Some(source)) = (current, book) {
         choices.push((v, id, source.title.as_str()));
     }

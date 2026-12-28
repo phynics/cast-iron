@@ -194,6 +194,9 @@ fn words(s: &str) -> Vec<String> {
     let lower = s.to_lowercase();
     let mut chars = lower.chars().peekable();
     while let Some(c) = chars.next() {
+        if matches!(c, '+' | '−' | '-' | '–') {
+            while chars.next_if(|c| c.is_whitespace()).is_some() {}
+        }
         let digit = chars.peek().is_some_and(char::is_ascii_digit);
         normalized.push(match c {
             '+' | '−' | '-' | '–' if digit => {
@@ -273,5 +276,8 @@ mod tests {
         assert_eq!(words("Fortitude—save, −2."), words("fortitude save -2"));
         assert_ne!(words("1/2 lb"), words("1.2 lb"));
         assert_ne!(words("+2"), words("-2"));
+        assert_ne!(words("2d6 + 3"), words("2d6 − 3"));
+        assert_eq!(words("2d6 − 3"), words("2d6 -3"));
+        assert_eq!(words("2d6 + 3"), words("2d6 +3"));
     }
 }

@@ -390,10 +390,11 @@ async fn other_printings(
         },
         &|other| printings::Described {
             book: library
-                .source(&other.source)
+                .row_book(other)
+                .and_then(|book| library.source(book))
                 .map_or_else(|| other.source.clone(), |source| source.title.clone()),
             order: library.printing_order(other),
-            active: library.book_active(&other.source),
+            active: library.is_stub_active(other),
         },
     )
 }

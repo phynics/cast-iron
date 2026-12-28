@@ -113,6 +113,29 @@ test("Turning off a newer book changes the default and keeps its direct link", a
   await expect(menu(page)).toHaveCount(0);
 });
 
+test("An active secondary credit keeps Atlatl available and newer than Ultimate Combat", async ({ page }) => {
+  const newer = printing("Atlatl", "ranged-tactics-toolbox");
+  const older = printing("Atlatl", "ultimate-combat");
+  await page.goto("#/");
+  await waitHomeIdle(page);
+  await writeMeta(page, "disabled_books", [newer.source]);
+  await page.reload();
+  await waitHomeIdle(page);
+  await page.goto("#/search?q=Atlatl&kind=item");
+  await waitResults(page, "Atlatl");
+  await expect(page.locator(`.results a[href="#/entry/${older.id}"]`)).toHaveCount(0);
+  await page.locator(`.results a[href="#/entry/${newer.id}"]`).click();
+  await expect(menu(page).locator("option")).toHaveText(["Ultimate Equipment", "Ultimate Combat"]);
+  await menu(page).selectOption(older.id);
+  await expect(menu(page)).toHaveValue(older.id);
+  await expect(menu(page).locator("option")).toHaveText(["Ultimate Equipment", "Ultimate Combat"]);
+  await page.goto("#/browse/kind/item?l=A");
+  await expect(page.locator(`.entry-list a[href="#/entry/${newer.id}"]`)).toBeVisible();
+  await expect(page.locator(`.entry-list a[href="#/entry/${older.id}"]`)).toHaveCount(0);
+  await page.goto("#/browse/kind/item?l=A&source=ultimate-combat");
+  await expect(page.locator(`.entry-list a[href="#/entry/${older.id}"]`)).toBeVisible();
+});
+
 test("Standalone rules can switch books but identical printings, indexes and rewrites keep links", async ({ page }) => {
   await page.goto("#/");
   await waitReady(page);

@@ -16,7 +16,7 @@ Stars and shared links keep the permanent id of the selected printing. Back stil
 to the list. An explicit entry address never redirects to a newer printing.
 
 For each group of matching printings, Search and the alphabetical list show the newest
-matching active book by primary publication date, with undated books last and ties in id
+matching active member book by publication date, with undated books last and ties in id
 order. Search keeps the position earned by the highest ranked match. A source filter
 takes precedence. A record with several credits remains one entry.
 
