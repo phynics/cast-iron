@@ -19,24 +19,17 @@
 
 [[release]]
 version = "1.7.0"
+date = "2026-12-28"
 corpus = "v1.0.0"
 app = [
-  "Open a category under In this chapter to see just the entries counted there, in chapter order.",
-  "Chapter categories stay within the screen as they open on narrow phones with enlarged text.",
-  "Share a rule or heading by section and return from download setup to read it without installing the library.",
-  "Home now starts its categories with Spells, Creatures, Feats and Items.",
-  "On iPhone, the header and bottom tabs stay visible when you open a result deep in Search.",
-  "The app takes less space and does less work when opening Home and searching your books.",
-  "Feat pages separate prerequisites and benefits, then show the next feats and a link to the whole chain.",
-  "Library downloads start the largest file first and spread out smaller requests to shorten the wait at the end.",
-  "In Spell lists, unfold a class to pick a level or use its arrow to open the whole list.",
-  "Expanded spell rows on phones put the effect under the name and the save, school and book together below it.",
-  "Class lists show the numbered spell once, with a link to all its versions here and on the spell page.",
-  "See what a spell does in link previews, when searching by name and when choosing a spell in Spellcasting.",
-  "Read a short effect under each spell in your spellbook and prepared slots.",
-  "On a phone, tap a linked rule in a creature’s attacks to read a short note, then tap again to open the rule.",
-  "In Search on a narrow screen, Tab and Shift+Tab stay in the Kind sheet until you close it.",
-  "In Safari, opening a pasted link from Home keeps the shared heading in view.",
+  "Share a link to a rule or heading that opens without installing the library.",
+  "In Spell lists, expand a class to choose a level or open the whole list.",
+  "Read spell effects in search results, your spellbook and prepared slots.",
+  "Feat pages separate prerequisites from benefits and link to the next feats in the chain.",
+  "On phones, tap a linked rule in a creature’s attack to preview it.",
+  "Find Creatures and Items sooner on Home and browse chapter categories in book order.",
+  "On iPhone, the header and tabs stay visible when you open a search result.",
+  "Library downloads start with the largest file to shorten the wait at the end.",
 ]
 library = []
 
