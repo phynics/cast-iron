@@ -21,6 +21,8 @@
 version = "1.8.0"
 corpus = "v1.0.0"
 app = [
+  "Share a heading from the page you see, including standard racial traits.",
+  "Extra details in a shared link no longer trigger a missing filter warning.",
   "Filter a class’s spells by level to see just the levels you choose.",
   "Name a search or filtered list and reopen it offline from Search.",
   "Share a filtered list with a link that opens using the other reader’s books.",

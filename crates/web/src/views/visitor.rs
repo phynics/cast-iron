@@ -131,7 +131,8 @@ fn article(data: &Visit, entry: &RuleEntry) -> AnyView {
         .collect_view();
     let route = route::use_route();
     let missing = RwSignal::new(false);
-    let headings = entry_contents::headings(&entry.body);
+    let headings = Shared::new(entry_contents::destinations(&entry.body));
+    let share = share_entry::control(entry, false, headings.clone());
     effect(move || {
         let anchor = route.with(|r| r.anchor().map(|a| a.into_owned()));
         let key = anchor.map(|a| {
@@ -161,7 +162,7 @@ fn article(data: &Visit, entry: &RuleEntry) -> AnyView {
         <header class="entry-head">
             <div class="entry-title-row">
                 <h1 data-testid="entry-title">{entry.title.clone()}</h1>
-                {share_entry::control(entry, false)}
+                {share}
             </div>
             <p class="muted">{entry.kind.label()}</p>
             <p class="sources-line">{sources::line_text(&citations)}</p>

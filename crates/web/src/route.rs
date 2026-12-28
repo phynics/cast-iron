@@ -1740,24 +1740,74 @@ fn parse_source(query: Option<&str>) -> Option<String> {
 /// The `facet=field:value` pairs of a query string, in order. Search and a list page read them
 /// the same way.
 fn parse_facets(query: Option<&str>) -> Vec<(String, String)> {
-    let mut facets = Vec::new();
-    // The field and value are encoded separately, so split on the first raw ':' before decoding.
-    for raw in query.into_iter().flat_map(|q| q.split('&')) {
-        if let Some(raw) = raw.strip_prefix("facet=")
-            && let Some((field, value)) = raw.split_once(':')
-            && let (Some(field), Some(value)) = (percent_decode(field), percent_decode(value))
-            && !value.trim().is_empty()
-        {
-            let value = match field.as_str() {
-                "school" => legacy_school(&value),
-                // The index holds sizes in lower case; an older link may say `Huge`.
-                "size" => value.to_lowercase(),
-                _ => value,
-            };
-            facets.push((field, value));
-        }
+    query
+        .into_iter()
+        .flat_map(|q| q.split('&'))
+        .filter_map(|pair| parse_facet(pair.strip_prefix("facet=")?))
+        .collect()
+}
+
+fn parse_facet(raw: &str) -> Option<(String, String)> {
+    // The field and value are encoded separately. Split before decoding.
+    let (field, value) = raw.split_once(':')?;
+    let field = percent_decode(field)?;
+    let value = percent_decode(value)?;
+    if value.trim().is_empty() {
+        return None;
     }
-    facets
+    let value = match field.as_str() {
+        "school" => legacy_school(&value),
+        "size" => value.to_lowercase(),
+        _ => value,
+    };
+    Some((field, value))
+}
+
+#[derive(Clone, Copy, Default, PartialEq)]
+pub(crate) struct ListParameters {
+    pub shared: bool,
+    pub dropped: bool,
+}
+
+/// Only choices discarded by the router need checking here. The loaded list checks
+/// retained values against the reader's books. Extra URL parameters aren't filters.
+pub(crate) fn list_parameters(route: &Route, hash: &str) -> ListParameters {
+    let mut result = ListParameters::default();
+    let Some((_, query)) = hash.split_once('?') else {
+        return result;
+    };
+    for pair in query.split('&') {
+        let Some((key, raw)) = pair.split_once('=') else {
+            continue;
+        };
+        if key == "shared" {
+            result.shared |= raw == "1";
+            continue;
+        }
+        if raw.is_empty() {
+            continue;
+        }
+        result.dropped |= match (route, key) {
+            (Route::Search { .. } | Route::BrowseKind { .. }, "facet") => {
+                parse_facet(raw).is_none() && !raw.ends_with(':')
+            }
+            (Route::Search { .. }, "kind") => percent_decode(raw)
+                .and_then(|v| EntryKind::from_slug(&v))
+                .is_none(),
+            (Route::BrowseKind { .. }, "sort") => percent_decode(raw).is_none_or(|v| {
+                !v.trim().is_empty() && v != "name" && ListSort::parse(&v) == ListSort::Name
+            }),
+            (
+                Route::BrowseKind {
+                    kind: EntryKind::Creature,
+                    ..
+                },
+                "scope",
+            ) => percent_decode(raw).is_none_or(|v| !matches!(v.as_str(), "name" | "stat")),
+            _ => false,
+        };
+    }
+    result
 }
 
 /// A `school` facet value as the index holds it: the school word alone. Links shared before
@@ -3600,6 +3650,27 @@ mod tests {
 
     fn id(s: &str) -> EntryId {
         EntryId::parse(s).unwrap()
+    }
+
+    #[test]
+    fn list_warnings_distinguish_lost_choices_from_normalization() {
+        for (hash, dropped) in [
+            ("#/search?q=&sections=0&kind=spell&tracking=yes", false),
+            ("#/search?kind=spell&kind=obsolete", true),
+            ("#/browse/kind/creature?name=&sort=name&pick=private", false),
+            (
+                "#/browse/kind/creature?facet=size:Huge&scope=stat&sort=cr",
+                false,
+            ),
+            ("#/browse/kind/creature?sort=obsolete", true),
+            ("#/browse/kind/creature?facet=malformed", true),
+            ("#/spells/Wizard?school=Evocation&school=evocation", false),
+        ] {
+            let hash = format!("{hash}&shared=1");
+            let params = list_parameters(&Route::parse(&hash), &hash);
+            assert!(params.shared);
+            assert_eq!(params.dropped, dropped, "{hash}");
+        }
     }
 
     fn round_trip(route: Route) {

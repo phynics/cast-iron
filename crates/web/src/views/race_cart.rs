@@ -392,8 +392,14 @@ pub(super) async fn saved_headings(
     session: Session,
     anchor: &str,
 ) -> Option<Vec<Heading>> {
+    // A printed heading needs neither the choices nor the full interactive list.
+    if !anchor.starts_with("pick-") {
+        let race = Race::read(record, &layout.traits)?;
+        let (body, _) = trait_body(layout, &race);
+        return Some(super::entry_contents::destinations(&body));
+    }
     let (data, mut headings) = race_data(library, entry, record, layout, None)?;
-    if anchor.starts_with("pick-") && session.refreshed(library, &entry.id, &[]).await {
+    if session.refreshed(library, &entry.id, &[]).await {
         let state = session
             .saved
             .with_untracked(|saved| read_state(&data, library, saved.of(entry.id.as_str())));

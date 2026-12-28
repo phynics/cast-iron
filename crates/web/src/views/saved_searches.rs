@@ -80,50 +80,47 @@ async fn read() -> Result<(Option<String>, Vec<Saved>), &'static str> {
     Ok((raw, list))
 }
 
-fn change(
-    list: &mut Vec<Saved>,
-    old: Option<&Saved>,
-    name: Option<&str>,
-    href: &str,
-) -> Result<(), &'static str> {
-    let name = name.map(str::trim);
-    if let Some(name) = name {
-        if name.is_empty() {
-            return Err("Enter a name for this search.");
+enum Change {
+    Add(Saved),
+    Rename(Saved, String),
+    Remove(Saved),
+}
+
+fn change(list: &mut Vec<Saved>, edit: Change) -> Result<(), &'static str> {
+    let position = |old: &Saved| list.iter().position(|row| row == old).ok_or(CONFLICT);
+    let (mut row, at) = match edit {
+        Change::Remove(old) => {
+            list.remove(position(&old)?);
+            return Ok(());
         }
-        if list
-            .iter()
-            .any(|row| Some(row) != old && row.name.eq_ignore_ascii_case(name))
-        {
-            return Err("That name is already taken. Choose another name.");
+        Change::Rename(mut old, name) => {
+            let at = position(&old)?;
+            old.name = name;
+            (old, Some(at))
         }
+        Change::Add(new) => (new, None),
+    };
+    row.name = row.name.trim().into();
+    if row.name.is_empty() {
+        return Err("Enter a name for this search.");
     }
-    if let Some(old) = old {
-        let at = list.iter().position(|row| row == old).ok_or(CONFLICT)?;
-        if let Some(name) = name {
-            list[at].name = name.into();
-        } else {
-            list.remove(at);
-        }
-    } else if let Some(name) = name {
-        list.insert(
-            0,
-            Saved {
-                name: name.into(),
-                href: href.into(),
-            },
-        );
+    if list
+        .iter()
+        .enumerate()
+        .any(|(i, other)| Some(i) != at && other.name.eq_ignore_ascii_case(&row.name))
+    {
+        return Err("That name is already taken. Choose another name.");
+    }
+    match at {
+        Some(i) => list[i] = row,
+        None => list.insert(0, row),
     }
     Ok(())
 }
 
-async fn save(
-    old: Option<Saved>,
-    name: Option<String>,
-    href: String,
-) -> Result<Vec<Saved>, &'static str> {
+async fn save(edit: Change) -> Result<Vec<Saved>, &'static str> {
     let (raw, mut list) = read().await?;
-    change(&mut list, old.as_ref(), name.as_deref(), &href)?;
+    change(&mut list, edit)?;
     let error = "Couldn’t save the change on this device. Try again.";
     let next = serde_json::to_string(&list).map_err(|_| error)?;
     if store::compare_meta(KEY, raw.as_deref(), &next)
@@ -136,25 +133,27 @@ async fn save(
     Ok(list)
 }
 
-fn editor(
-    old: Option<Saved>,
-    href: String,
-    cancel: Callback<()>,
-    done: Callback<Vec<Saved>>,
-) -> AnyView {
+enum Editor {
+    New(String),
+    Existing(Saved),
+}
+
+fn editor(target: Editor, cancel: Callback<()>, done: Callback<Vec<Saved>>) -> AnyView {
     let input = NodeRef::<leptos::html::Input>::new();
     let busy = RwSignal::new(false);
     let error = RwSignal::new("");
+    let old = match &target {
+        Editor::New(_) => None,
+        Editor::Existing(row) => Some(row.clone()),
+    };
     let initial = old.as_ref().map(|s| s.name.clone()).unwrap_or_default();
-    let rename = old.is_some();
-    let commit = Callback::new(move |name: Option<String>| {
+    let commit = Callback::new(move |edit: Change| {
         if busy.get_untracked() {
             return;
         }
         busy.set(true);
-        let pending = save(old.clone(), name, href.clone());
         spawn_local(async move {
-            let result = pending.await;
+            let result = save(edit).await;
             if busy.try_set(false).is_some() {
                 return;
             }
@@ -184,7 +183,13 @@ fn editor(
             }
             on:submit=move |ev| {
                 ev.prevent_default();
-                if let Some(node) = input.get_untracked() { commit.run(Some(node.value())); }
+                if let Some(node) = input.get_untracked() {
+                    let name = node.value();
+                    commit.run(match &target {
+                        Editor::New(href) => Change::Add(Saved { name, href: href.clone() }),
+                        Editor::Existing(row) => Change::Rename(row.clone(), name),
+                    });
+                }
             }>
             <label>"Search name"
                 <input type="text" node_ref=input autocomplete="off" required maxlength="100"
@@ -192,13 +197,13 @@ fn editor(
             </label>
             <div class="actions">
                 <button class="btn btn-primary" disabled=move || busy.get() type="submit">
-                    {if rename { "Rename" } else { "Save" }}
+                    {if old.is_some() { "Rename" } else { "Save" }}
                 </button>
                 <button class="btn" disabled=move || busy.get() type="button"
                     on:click=move |_| cancel.run(())>"Cancel"</button>
-                {rename.then(|| view! {
+                {old.map(|row| view! {
                     <button class="text-btn" disabled=move || busy.get() type="button"
-                        on:click=move |_| commit.run(None)>"Remove search"</button>
+                        on:click=move |_| commit.run(Change::Remove(row.clone()))>"Remove search"</button>
                 })}
             </div>
             <span class="error" role="alert">{move || error.get()}</span>
@@ -257,7 +262,7 @@ pub(super) fn saved() -> AnyView {
                             aria-label=format!("Edit {}", row.name)
                             aria-expanded=move || (editing.get() == Some(i)).to_string()
                             on:click=move |_| editing.set(Some(i))>"Edit"</button>
-                        {move || (editing.get() == Some(i)).then(|| editor(Some(row.clone()), String::new(), close, done))}
+                        {move || (editing.get() == Some(i)).then(|| editor(Editor::Existing(row.clone()), close, done))}
                     </li>
                 }
             }).collect_view();
@@ -274,8 +279,8 @@ pub(super) fn saved() -> AnyView {
 fn unavailable(field: &str, value: &str, rows: &crate::list_filter::RowFacets) -> bool {
     match field {
         "terrain" => !habitat::TERRAINS.contains(&value),
-        "climate" => !matches!(value, "cold" | "temperate" | "warm"),
-        "include" => !matches!(value, "broad" | "unknown"),
+        "climate" => !habitat::CLIMATES.contains(&value),
+        "include" => !habitat::INCLUDES.contains(&value),
         "cr" if rating::SCALE.contains(&value) => false,
         _ => !rows
             .values(field)
@@ -360,15 +365,15 @@ pub(super) fn actions(
     let content = move || {
         let (which, target) = panel.get()?;
         match which {
-            Panel::Save => Some(editor(None, target, close, done)),
+            Panel::Save => Some(editor(Editor::New(target), close, done)),
             Panel::Share => {
-                let address = shared_link(&page_address(), &target);
+                // A click can arrive in the same event as an edit, before the panel
+                // leaves the DOM. Use its validated target even for that last click.
                 let url = Memo::new(move |_| {
-                    if pending.get() || !active(Panel::Share) {
-                        String::new()
-                    } else {
-                        address.clone()
-                    }
+                    panel.with(|p| match p {
+                        Some((Panel::Share, href)) => shared_link(&page_address(), href),
+                        _ => String::new(),
+                    })
                 });
                 let status = RwSignal::new("");
                 Some(view! {
@@ -386,18 +391,8 @@ pub(super) fn actions(
             }
         }
     };
-    let parameters = Memo::new(move |_| {
-        let route = current.get();
-        let raw = route::current_hash();
-        let args = |s: &str| s.split_once('?').map_or(0, |(_, q)| q.split('&').count());
-        let shared = raw
-            .split_once('?')
-            .is_some_and(|(_, q)| q.split('&').any(|p| p == "shared=1"));
-        (
-            shared,
-            args(&raw) > args(&route.href()) + usize::from(shared),
-        )
-    });
+    let parameters =
+        Memo::new(move |_| current.with(|r| route::list_parameters(r, &route::current_hash())));
     view! {
         <div class="search-actions" hidden=move || href.with(Option::is_none)>
             <button type="button" class="text-btn" id="save-search"
@@ -409,10 +404,10 @@ pub(super) fn actions(
             <span role="status">{move || message.get()}</span>
             {content}
         </div>
-        {move || parameters.get().0.then(|| view! {
+        {move || parameters.get().shared.then(|| view! {
             <p class="hint">"This list uses your active books. Your results may differ."</p>
         })}
-        {move || (parameters.get().1 || invalid.get()).then(|| view! {
+        {move || (parameters.get().dropped || invalid.get()).then(|| view! {
             <p class="notice" role="status">"Some filters are unavailable in this library. Check the filters or reset the list."</p>
         })}
     }.into_any()
@@ -451,14 +446,21 @@ mod tests {
     #[test]
     fn edits_reject_duplicate_names_and_stale_removals() {
         let mut list = Vec::new();
-        change(&mut list, None, Some(" Wolf "), "#/search?q=wolf").unwrap();
+        let add = |name: &str| {
+            Change::Add(Saved {
+                name: name.into(),
+                href: "#/search?q=wolf".into(),
+            })
+        };
+        change(&mut list, add(" Wolf ")).unwrap();
+        assert_eq!(list[0].name, "Wolf");
         let first = list[0].clone();
-        assert!(change(&mut list, None, Some("wolf"), "#/search?q=fire").is_err());
-        change(&mut list, Some(&first), Some("Pack"), "").unwrap();
-        assert!(change(&mut list, Some(&first), None, "").is_err());
+        assert!(change(&mut list, add("wolf")).is_err());
+        change(&mut list, Change::Rename(first.clone(), "Pack".into())).unwrap();
+        assert!(change(&mut list, Change::Remove(first.clone())).is_err());
         assert_eq!(list[0].href, first.href);
         let renamed = list[0].clone();
-        change(&mut list, Some(&renamed), None, "").unwrap();
+        change(&mut list, Change::Remove(renamed)).unwrap();
         assert!(list.is_empty());
     }
 }

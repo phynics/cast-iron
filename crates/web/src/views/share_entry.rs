@@ -1,7 +1,7 @@
 //! An ordinary entry address works in the installed reader, a browser and Prepared Cast Iron.
 //! Only the printed entry and heading travel. Picks and book sets have their own share actions.
 
-use super::{entry_contents, icons, saved_searches, share_set::page_address};
+use super::{entry_contents, icons, saved_searches, share_set::page_address, util::Shared};
 use crate::js;
 use crate::route::{self, Route};
 use crate::single_file::WEBSITE;
@@ -14,9 +14,12 @@ fn address(base: &str, id: &EntryId, heading: &str) -> String {
     format!("{base}{}", Route::entry_at(id.clone(), anchor).href())
 }
 
-pub(super) fn control(entry: &RuleEntry, revised: bool) -> impl IntoView + use<> {
+pub(super) fn control(
+    entry: &RuleEntry,
+    revised: bool,
+    headings: Shared<Vec<entry_contents::Heading>>,
+) -> impl IntoView + use<> {
     let id = entry.id.clone();
-    let headings = entry_contents::headings(&entry.body);
     let current = route::use_route();
     let open = RwSignal::new(false);
     let button = NodeRef::<leptos::html::Button>::new();
@@ -110,14 +113,16 @@ pub(super) fn link_actions(url: Memo<String>, message: RwSignal<&'static str>) -
 
 // A chat viewer may have no access to the Home Screen app’s offline storage. A pasted address
 // is data for this reader only. Never navigate to it, import choices, or read the clipboard.
-fn pasted(text: &str, base: &str) -> Option<Route> {
-    let (from, hash) = text.trim().split_once('#')?;
+fn pasted(text: &str, base: &str) -> Option<String> {
+    let text = text.trim();
+    let (from, hash) = text.split_at(text.find('#')?);
     if from != WEBSITE && (base.is_empty() || from != base) {
         return None;
     }
-    match Route::parse(&format!("#{hash}")) {
-        Route::Entry { id, anchor, .. } => Some(Route::entry_at(id, anchor)),
-        list => saved_searches::destination(&list).map(|_| list),
+    match Route::parse(hash) {
+        Route::Entry { id, anchor, .. } => Some(Route::entry_at(id, anchor).href()),
+        // Keep obsolete filter values so the list can warn about them.
+        list => saved_searches::destination(&list).map(|_| hash.to_owned()),
     }
 }
 
@@ -130,21 +135,11 @@ pub(super) fn open_link() -> impl IntoView {
             <form on:submit=move |event| {
                 event.prevent_default();
                 if let Some(field) = input.get_untracked() {
-                    if let Some(route) = pasted(&field.value(), &page_address()) {
+                    if let Some(hash) = pasted(&field.value(), &page_address()) {
                         // If Home removes the focused input, WebKit can scroll to its former
                         // selection after the entry has already jumped to the linked heading.
                         let _ = field.blur();
-                        if saved_searches::destination(&route).is_some() {
-                            // Preserve the original filter parameters so the list can report
-                            // obsolete choices. Only navigate within this reader, never to
-                            // the pasted origin or any other route.
-                            let raw = field.value();
-                            if let Some((_, hash)) = raw.trim().split_once('#') {
-                                route::navigate_hash(hash);
-                            }
-                        } else {
-                            route::navigate(&route);
-                        }
+                        route::navigate_hash(&hash);
                     } else {
                         invalid.set(true);
                     }
@@ -178,11 +173,11 @@ mod tests {
         );
         assert_eq!(
             pasted(&format!("{link}&book=core-rulebook&pick=abc"), base),
-            Some(Route::entry_at(id.clone(), Some("a & b".into())))
+            Some(Route::entry_at(id.clone(), Some("a & b".into())).href())
         );
         assert_eq!(
             pasted(&address(WEBSITE, &id, ""), base),
-            Some(Route::entry(id))
+            Some(Route::entry(id).href())
         );
     }
 

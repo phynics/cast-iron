@@ -1,7 +1,7 @@
 //! Stars on an entry and on Home. The saved title identifies a star even after
 //! its entry or heading disappears from the library.
 
-use super::{entry_contents, icons};
+use super::{entry_contents, icons, util::Shared};
 use crate::library::{Library, use_library};
 use crate::single_file::storage_off;
 use crate::store::{self, Bookmark, BookmarkKey};
@@ -126,7 +126,7 @@ impl EntryStars {
     pub(super) fn heading_picker(
         self,
         entry: &RuleEntry,
-        headings: Vec<entry_contents::Heading>,
+        headings: Shared<Vec<entry_contents::Heading>>,
         race_page: Option<super::race_cart::RacePage>,
     ) -> Option<impl IntoView + use<>> {
         if headings.is_empty() {
@@ -141,7 +141,7 @@ impl EntryStars {
                 aria-expanded=move || open.get().to_string()
                 on:click=move |_| open.update(|value| *value = !*value)>"Star a heading"</button>
             {move || open.get().then(|| {
-                let mut headings = headings.clone();
+                let mut headings = headings.to_vec();
                 if let Some(page) = race_page {
                     page.append_shown(&mut headings);
                 }
