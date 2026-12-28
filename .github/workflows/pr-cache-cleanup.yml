@@ -15,6 +15,21 @@ permissions:
   pull-requests: read
 
 jobs:
+  usage:
+    name: Log repository cache usage
+    if: github.event_name == 'schedule'
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    permissions:
+      actions: read
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          REPOSITORY: ${{ github.repository }}
+        run: |
+          gh api "repos/$REPOSITORY/actions/cache/usage" \
+            --jq '"\(now | todateiso8601) cache_bytes=\(.active_caches_size_in_bytes) cache_count=\(.active_caches_count)"'
+
   delete:
     name: Delete caches
     runs-on: ubuntu-latest
