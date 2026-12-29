@@ -19,8 +19,9 @@ cmp site.json prepared.json
 
 The script checks the manifest hashes of the files it reads. It counts unique IDs in the
 entry shards, matches each ID, shard, kind and source list to the catalog, checks the
-manifest count, and reconciles counts by kind and
-publication with the coverage report. The full publication screen and entry round trip
+manifest count, and reconciles counts by kind and publication with the coverage report.
+Each entry counts once per distinct book. If repeated citations inflate a publication
+count, the audit stops before drawing a sample. The full publication screen and entry round trip
 remain separate checks. A matching count alone cannot establish accuracy.
 
 On 29 December 2026 both published 1.8.0 downloads gave the same results for library

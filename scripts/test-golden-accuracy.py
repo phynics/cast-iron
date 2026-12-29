@@ -75,7 +75,7 @@ class AuditTests(unittest.TestCase):
 
     def test_distinct_membership_and_a_topic_page_without_a_source(self):
         library = Fixture()
-        library.rows[0]["source_ids"] = ["book", "second"]
+        library.rows[0]["source_ids"] = ["book", "second", "book"]
         library.stubs[0]["books"] = ["book", "second"]
         library.rows[1]["source_ids"] = []
         library.stubs[1].update(source="", listed_books=["second"])
@@ -83,6 +83,11 @@ class AuditTests(unittest.TestCase):
         library.coverage["by_publication"].append({"source_id": "second", "included_entries": 1})
         library.sources.append({"id": "second"})
         self.assertEqual(audit(library)["publication_memberships"], 301)
+        # A repeated citation must not turn into an extra entry in that book.
+        library.coverage["by_publication"][0]["included_entries"] += 1
+        with self.assertRaisesRegex(ValueError, "memberships"):
+            audit(library, "test")
+        library.coverage["by_publication"][0]["included_entries"] -= 1
         library.stubs[0]["books"].reverse()
         with self.assertRaisesRegex(ValueError, "sources"):
             audit(library, "test")

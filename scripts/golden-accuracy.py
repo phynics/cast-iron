@@ -52,7 +52,7 @@ def audit(library, seed=None, decode=decode_catalog):
                 raise ValueError(f"Catalog category or sources disagree for {key}")
             ids.add(key)
             kinds[entry["kind"]] += 1
-            books.update(entry["source_ids"])
+            books.update(sources)
 
     if not len(ids) == library.manifest["entry_count"] == len(stubs):
         raise ValueError("Entry counts disagree across shards, manifest and catalog")
