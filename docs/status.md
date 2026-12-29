@@ -8,13 +8,13 @@ Only the pull request that records a release edits this page ([releasing.md](rel
 
 | | |
 |---|---|
-| Version | [`v1.8.0`](https://github.com/phynics/cast-iron/releases/tag/v1.8.0), published 2026-12-29 |
-| Commit | `e2cac7c5377b39985900c685cf9bd46649226f01`, the tip of `release` |
-| Corpus | `phynics/cast-iron-data` tag `v1.2.0`, corpus format 4 |
-| Content version | `v25620eceeba7039a` |
+| Version | [`v1.8.1`](https://github.com/phynics/cast-iron/releases/tag/v1.8.1), published 2026-12-29 |
+| Commit | `ce84e04907b3fbf44fbca29017dbef891acd0a34`, the tip of `release` |
+| Corpus | `phynics/cast-iron-data` tag `v1.2.1`, corpus format 4 |
+| Content version | `vca3dffcad4b992a6` |
 | Library | 32,254 entries, 445 publications, 445 books |
 | Formats | `SCHEMA_VERSION` 11, `INDEX_FORMAT_VERSION` 3 |
-| Checks | [Release entry](status/2026-12-29-release-1-8-0.md) covers CI, Pages, upgrade and live checks |
+| Checks | [Release entry](status/2026-12-29-release-1-8-1.md) covers CI, Pages, upgrade and live checks |
 
 In Settings, open **About Cast Iron**, choose **Check now**, then **Reload app**.
 The previous library stays installed until you choose **Download library update**
