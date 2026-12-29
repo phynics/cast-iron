@@ -167,11 +167,15 @@ test("Licensing information is preserved and accessible", async ({ page }) => {
   await expect(page.locator('[data-detail="excluded"] table')).toHaveCount(0);
   await expect(page.locator('[data-detail="publications"] table')).toHaveCount(0);
 
+  const contributing = coverage.by_publication.filter((row: any) => row.included_entries > 0);
+  await expect(page.locator("#coverage-publications + p")).toContainText(
+    `Entries from ${contributing.length.toLocaleString("en-US")} publications`,
+  );
   const byKind = page.locator("table", { has: page.locator("caption", { hasText: "By category" }) });
   await expect(byKind.locator("tbody tr")).toHaveCount(Object.keys(coverage.by_kind).length);
 
   // The exclusion summary gives each reason in plain words: no record id, issue number or
-  // converter term (#995). The paths and records must add back to the compiled report, without the
+  // converter term (#995). The rows and records must add back to the compiled report, without the
   // rows that the library holds from an earlier data source.
   const exclusionGroups = new Set(coverage.excluded.map((row: any) => reasonGroup(row.reason)));
   const exclusionSummary = page.locator("table", { has: page.locator("caption", { hasText: "Exclusions by reason" }) });
@@ -181,8 +185,14 @@ test("Licensing information is preserved and accessible", async ({ page }) => {
   for (const reason of plainReasons) expect(reason).not.toMatch(/ref\/|#\d|[`[\]]|converter|PSRD/);
   const leftOut = coverage.excluded.filter((row: any) => !/^(PSRD carry-over|legacy alias)/.test(row.reason));
   expect(leftOut.length).toBeLessThan(coverage.excluded.length);
+  const paths = new Set(leftOut.map((row: any) => row.path));
+  const overview = page.locator("#coverage-excluded + p");
+  await expect(overview).toContainText(
+    `${leftOut.length.toLocaleString("en-US")} exclusions across ${paths.size.toLocaleString("en-US")} distinct source paths`,
+  );
+  await expect(exclusionSummary.locator("thead th")).toHaveText(["Reason", "Exclusions", "Records"]);
   const exclusionTotals = await tableTotals(page, "Exclusions by reason");
-  expect(exclusionTotals.reduce((sum, [paths]) => sum + paths, 0)).toBe(leftOut.length);
+  expect(exclusionTotals.reduce((sum, [rows]) => sum + rows, 0)).toBe(leftOut.length);
   expect(exclusionTotals.reduce((sum, [, records]) => sum + records, 0)).toBe(
     leftOut.reduce((sum: number, row: any) => sum + row.records, 0),
   );
@@ -205,6 +215,7 @@ test("Licensing information is preserved and accessible", async ({ page }) => {
   await recorded.locator("summary").click();
   await expect(recorded.locator("tbody tr")).toHaveCount(exclusionGroups.size);
   const excluded = maintainers.locator('[data-detail="excluded"]');
+  await expect(excluded.locator("summary")).toContainText(`All log rows (${coverage.excluded.length.toLocaleString("en-US")})`);
   await excluded.locator("summary").click();
   await expect(excluded.getByText("Upstream path", { exact: true })).toBeVisible();
   const excludedTable = excluded.locator("table", { has: page.locator("caption", { hasText: "Excluded from this library" }) });

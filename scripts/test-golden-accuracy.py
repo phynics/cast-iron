@@ -1,0 +1,78 @@
+"""Use only synthetic entries. A rehearsal must not expose the candidate draw."""
+
+import json
+from pathlib import Path
+import runpy
+import unittest
+
+audit = runpy.run_path(str(Path(__file__).with_name("golden-accuracy.py")))["audit"]
+
+
+class Fixture:
+    version = "vtest"
+    manifest = {"entry_count": 301}
+
+    def __init__(self):
+        self.rows = [{"id": f"ref/feat/{i}", "kind": "feat", "source_ids": ["book"]} for i in range(301)]
+        self.coverage = {
+            "by_kind": {"feat": 301},
+            "by_publication": [
+                {"source_id": "book", "included_entries": 301},
+                {"source_id": "old", "included_entries": 0},
+            ],
+            "excluded": [
+                {"path": "p", "reason": "layout", "records": 2},
+                {"path": "p", "reason": "note", "records": 0},
+                {"path": "q", "reason": "legacy alias", "records": 5},
+                {"path": "r", "reason": "PSRD carry-over", "records": 1},
+            ],
+            "resolved": [],
+            "rejected": [],
+        }
+
+    def entry_shards(self):
+        return ["entries/test.json"]
+
+    def read_json(self, name):
+        return {"coverage.json": self.coverage, "entries/test.json": self.rows}[name]
+
+    def read(self, name):
+        return b'{"count":301,"sources":[{"id":"book"}]}\n'
+
+    def stored(self, name):
+        return json.dumps(self.manifest).encode()
+
+
+class AuditTests(unittest.TestCase):
+    def test_rehearsal_distinguishes_rows_paths_and_history(self):
+        report = audit(Fixture())
+        self.assertNotIn("sample", report)
+        self.assertEqual(report["exclusion_log_rows"], 4)
+        self.assertEqual(report["reader_exclusions"], 2)
+        self.assertEqual(report["distinct_source_paths"], 1)
+        self.assertEqual(report["reported_records"], 2)
+        self.assertEqual(report["catalog_sources"], 1)
+        self.assertEqual(report["publication_rows_including_history"], 2)
+
+    def test_bad_counts_and_repeated_ids_stop_the_draw(self):
+        library = Fixture()
+        library.coverage["by_publication"][0]["included_entries"] -= 1
+        with self.assertRaisesRegex(ValueError, "memberships"):
+            audit(library, "test")
+        library = Fixture()
+        library.rows[1] = library.rows[0]
+        with self.assertRaisesRegex(ValueError, "Duplicate"):
+            audit(library, "test")
+
+    def test_seeded_draw_is_unique_and_independent_of_order(self):
+        library = Fixture()
+        draw = audit(library, "test")["sample"]
+        self.assertEqual(len(draw), 300)
+        self.assertEqual(len(set(draw)), 300)
+        library.rows.reverse()
+        self.assertEqual(audit(library, "test")["sample"], draw)
+        self.assertNotEqual(audit(library, "second")["sample"], draw)
+
+
+if __name__ == "__main__":
+    unittest.main()

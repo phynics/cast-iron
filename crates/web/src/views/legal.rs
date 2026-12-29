@@ -19,7 +19,7 @@ use cast_iron_schema::{
     Rejection, RelationCoverage,
 };
 use leptos::prelude::*;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::rc::Rc;
 
 #[component]
@@ -271,7 +271,7 @@ where
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct ReasonSummary {
     reason: String,
-    paths: usize,
+    rows: usize,
     records: u32,
 }
 
@@ -394,16 +394,16 @@ fn summarize<'a>(rows: impl Iterator<Item = (&'a str, u32)>) -> Vec<ReasonSummar
     }
     let mut summary: Vec<ReasonSummary> = counts
         .into_iter()
-        .map(|(reason, (paths, records))| ReasonSummary {
+        .map(|(reason, (rows, records))| ReasonSummary {
             reason,
-            paths,
+            rows,
             records,
         })
         .collect();
     cast_iron_sort::sort_by(&mut summary, |a, b| {
         b.records
             .cmp(&a.records)
-            .then_with(|| b.paths.cmp(&a.paths))
+            .then_with(|| b.rows.cmp(&a.rows))
             .then_with(|| a.reason.cmp(&b.reason))
     });
     summary
@@ -413,13 +413,16 @@ fn exclusion_summary(rows: &[Exclusion]) -> Vec<ReasonSummary> {
     summarize(rows.iter().map(|row| (row.reason.as_str(), row.records)))
 }
 
-/// The exclusions in the groups that a reader sees. The paths and the records add up to the whole
-/// report without the rows whose content is in the library.
-fn plain_exclusion_summary(rows: &[Exclusion]) -> Vec<ReasonSummary> {
-    summarize(
-        rows.iter()
-            .filter_map(|row| Some((plain_reason(&row.reason)?, row.records))),
-    )
+/// A path can occur several times, even across reason groups. Count it once across
+/// the reader's selection while keeping every row and record in the reason totals.
+fn plain_exclusion_summary(rows: &[Exclusion]) -> (Vec<ReasonSummary>, usize) {
+    let mut paths = BTreeSet::new();
+    let groups = summarize(rows.iter().filter_map(|row| {
+        let reason = plain_reason(&row.reason)?;
+        paths.insert(row.path.as_str());
+        Some((reason, row.records))
+    }));
+    (groups, paths.len())
 }
 
 fn rejection_summary(rows: &[Rejection]) -> Vec<ReasonSummary> {
@@ -428,19 +431,20 @@ fn rejection_summary(rows: &[Rejection]) -> Vec<ReasonSummary> {
 
 fn coverage_view(report: &Rc<CoverageReport>) -> impl IntoView + use<> {
     let shared = Shared::from_rc(report.clone());
-    let publication_count = report.by_publication.len();
+    let contributing = report
+        .by_publication
+        .iter()
+        .filter(|row| row.included_entries > 0)
+        .count();
+    let publication_count = fmt::count(report.by_publication.len());
     let upstream_records: u64 = report
         .by_publication
         .iter()
         .map(|p| u64::from(p.upstream_records))
         .sum();
-    let included_entries: u64 = report
-        .by_publication
-        .iter()
-        .map(|p| u64::from(p.included_entries))
-        .sum();
-    let exclusions = plain_exclusion_summary(&report.excluded);
-    let excluded_paths: usize = exclusions.iter().map(|row| row.paths).sum();
+
+    let (exclusions, distinct_paths) = plain_exclusion_summary(&report.excluded);
+    let exclusion_count: usize = exclusions.iter().map(|row| row.rows).sum();
     let excluded_records: u64 = exclusions.iter().map(|row| u64::from(row.records)).sum();
     let labels = report
         .by_kind
@@ -460,14 +464,13 @@ fn coverage_view(report: &Rc<CoverageReport>) -> impl IntoView + use<> {
     };
     view! {
         <div class="coverage-summary" data-coverage-summary>
-            <p>"This library holds a selection of the published rules. The counts below say what is in it and what was left out; every full list opens on demand."</p>
+            <p>"This library holds a selection of the published rules."</p>
             <section aria-labelledby="coverage-publications">
                 <h3 id="coverage-publications">"Publications"</h3>
                 <p>{format!(
-                    "{}, {}, and {}.",
-                    fmt::pluralize(publication_count, "publication", "publications"),
+                    "Entries from {}. The full list includes earlier imports ({}).",
+                    fmt::pluralize(contributing, "publication", "publications"),
                     fmt::pluralize(upstream_records, "upstream record", "upstream records"),
-                    fmt::pluralize(included_entries, "included publication entry", "included publication entries"),
                 )}</p>
                 {lazy_details("publications", format!("All publications ({publication_count})"), publications_detail)}
             </section>
@@ -482,8 +485,9 @@ fn coverage_view(report: &Rc<CoverageReport>) -> impl IntoView + use<> {
             <section aria-labelledby="coverage-excluded">
                 <h3 id="coverage-excluded">"Excluded from this library"</h3>
                 <p>{format!(
-                    "{} and {} are left out. Every path, with its exclusion reason, is listed under Details for maintainers.",
-                    fmt::pluralize(excluded_paths, "path", "paths"),
+                    "{} across {}. The counts below cover {}. A path can appear more than once.",
+                    fmt::pluralize(exclusion_count, "exclusion", "exclusions"),
+                    fmt::pluralize(distinct_paths, "distinct source path", "distinct source paths"),
                     fmt::pluralize(excluded_records, "record", "records"),
                 )}</p>
                 {exclusion_table}
@@ -492,7 +496,7 @@ fn coverage_view(report: &Rc<CoverageReport>) -> impl IntoView + use<> {
     }
 }
 
-/// The paths and the records of each reason, in the order of `rows`.
+/// The rows and the records of each reason, in the order of `rows`.
 fn reasons_table(caption: &'static str, rows: Vec<ReasonSummary>) -> AnyView {
     let rows = rows
         .into_iter()
@@ -500,7 +504,7 @@ fn reasons_table(caption: &'static str, rows: Vec<ReasonSummary>) -> AnyView {
             view! {
                 <tr>
                     <th scope="row">{row.reason}</th>
-                    <td class="num">{fmt::count(row.paths)}</td>
+                    <td class="num">{fmt::count(row.rows)}</td>
                     <td class="num">{fmt::count(row.records)}</td>
                 </tr>
             }
@@ -511,7 +515,7 @@ fn reasons_table(caption: &'static str, rows: Vec<ReasonSummary>) -> AnyView {
             <table class="data-table">
                 <caption>{caption}</caption>
                 <thead>
-                    <tr><th scope="col">"Reason"</th><th scope="col" class="num">"Paths"</th><th scope="col" class="num">"Records"</th></tr>
+                    <tr><th scope="col">"Reason"</th><th scope="col" class="num">"Exclusions"</th><th scope="col" class="num">"Records"</th></tr>
                 </thead>
                 <tbody>{rows}</tbody>
             </table>
@@ -569,7 +573,7 @@ fn maintainer_content(
 /// The coverage tables that list single records and single links.
 fn coverage_maintainer_sections(shared: &Shared<CoverageReport>) -> AnyView {
     let report: &CoverageReport = shared;
-    let excluded_paths = report.excluded.len();
+    let log_rows = fmt::count(report.excluded.len());
     let rejections = rejection_summary(&report.rejected);
     let rejection_section = (!report.rejected.is_empty()).then(|| {
         let rows = rejections
@@ -632,9 +636,10 @@ fn coverage_maintainer_sections(shared: &Shared<CoverageReport>) -> AnyView {
     let relationships = relationship_coverage(&report.relations, shared.clone());
     view! {
         <section aria-labelledby="coverage-excluded-paths">
-            <h3 id="coverage-excluded-paths">"Excluded upstream paths"</h3>
+            <h3 id="coverage-excluded-paths">"Exclusion log"</h3>
+            <p>"Includes records retained from earlier sources."</p>
             {lazy_details("excluded-reasons", format!("Exclusion reasons ({recorded_count})"), recorded_detail)}
-            {lazy_details("excluded", format!("All excluded paths ({excluded_paths})"), excluded_detail)}
+            {lazy_details("excluded", format!("All log rows ({log_rows})"), excluded_detail)}
         </section>
         {rejection_section}
         <section aria-labelledby="coverage-links">
@@ -1134,7 +1139,7 @@ mod tests {
     }
 
     #[test]
-    fn the_plain_summary_counts_every_path_and_record_that_is_left_out() {
+    fn the_plain_summary_counts_each_path_once_but_keeps_all_exclusions() {
         let rows = vec![
             exclusion("converter coverage [layout-container] x: one", 7),
             exclusion("converter coverage [presentation-icon] y: two", 1),
@@ -1145,10 +1150,11 @@ mod tests {
             exclusion("PSRD carry-over; no record replaces the legacy entry", 70),
             exclusion("legacy alias targets were planned", 4),
         ];
-        let summary = plain_exclusion_summary(&rows);
+        let (summary, distinct) = plain_exclusion_summary(&rows);
+        assert_eq!(distinct, 5);
         let counts: Vec<_> = summary
             .iter()
-            .map(|row| (row.reason.as_str(), row.paths, row.records))
+            .map(|row| (row.reason.as_str(), row.rows, row.records))
             .collect();
         assert_eq!(
             counts,
@@ -1161,7 +1167,25 @@ mod tests {
     }
 
     #[test]
-    fn summaries_count_paths_and_records_per_group() {
+    fn the_same_path_can_have_multiple_reasons_and_multiple_rows_per_reason() {
+        let mut rows = [
+            exclusion("out of scope: one", 3),
+            exclusion("legacy alias", 7),
+            exclusion("out of scope: two", 1),
+            exclusion("1 footnote removed", 0),
+        ];
+        rows[2].path = rows[0].path.clone();
+        rows[3].path = rows[0].path.clone();
+        let (groups, distinct) = plain_exclusion_summary(&rows);
+        assert_eq!(distinct, 1);
+        assert_eq!(groups.len(), 2);
+        assert_eq!((groups[0].rows, groups[0].records), (2, 4));
+        assert_eq!((groups[1].rows, groups[1].records), (1, 0));
+        assert_eq!(plain_exclusion_summary(&rows[1..2]), (vec![], 0));
+    }
+
+    #[test]
+    fn summaries_count_rows_and_records_per_group() {
         let rows = vec![
             exclusion("converter coverage [a] x: one", 2),
             exclusion("converter coverage [a] y: two", 3),
@@ -1174,7 +1198,7 @@ mod tests {
             summary[0],
             ReasonSummary {
                 reason: "converter coverage [a]".into(),
-                paths: 2,
+                rows: 2,
                 records: 5,
             }
         );
@@ -1182,7 +1206,7 @@ mod tests {
             summary[1],
             ReasonSummary {
                 reason: "out of scope: comic".into(),
-                paths: 1,
+                rows: 1,
                 records: 4,
             }
         );
@@ -1190,7 +1214,7 @@ mod tests {
             summary[2],
             ReasonSummary {
                 reason: "converter coverage [b]".into(),
-                paths: 1,
+                rows: 1,
                 records: 1,
             }
         );
@@ -1220,7 +1244,7 @@ mod tests {
         ];
         let summary = exclusion_summary(&rows);
         assert_eq!(
-            summary.iter().map(|row| row.paths).sum::<usize>(),
+            summary.iter().map(|row| row.rows).sum::<usize>(),
             rows.len()
         );
         assert_eq!(
