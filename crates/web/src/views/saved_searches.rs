@@ -10,6 +10,8 @@ use leptos::task::spawn_local;
 use serde::{Deserialize, Serialize};
 
 const KEY: &str = store::KEY_SAVED_SEARCHES;
+pub(super) const BACKUP_NOTE: &str =
+    "Saved searches stay in this browser profile. Backups don’t include them.";
 const READ_ERROR: &str = "Couldn’t read saved searches on this device.";
 const CONFLICT: &str = "Saved searches changed in another tab. Reopen Search and try again.";
 
@@ -142,9 +144,9 @@ fn editor(target: Editor, cancel: Callback<()>, done: Callback<Vec<Saved>>) -> A
     let input = NodeRef::<leptos::html::Input>::new();
     let busy = RwSignal::new(false);
     let error = RwSignal::new("");
-    let old = match &target {
-        Editor::New(_) => None,
-        Editor::Existing(row) => Some(row.clone()),
+    let (old, note_id) = match &target {
+        Editor::New(_) => (None, "save-search-note"),
+        Editor::Existing(row) => (Some(row.clone()), "edit-search-note"),
     };
     let initial = old.as_ref().map(|s| s.name.clone()).unwrap_or_default();
     let commit = Callback::new(move |edit: Change| {
@@ -193,8 +195,9 @@ fn editor(target: Editor, cancel: Callback<()>, done: Callback<Vec<Saved>>) -> A
             }>
             <label>"Search name"
                 <input type="text" node_ref=input autocomplete="off" required maxlength="100"
-                    prop:value=initial />
+                    aria-describedby=note_id prop:value=initial />
             </label>
+            <small class="hint" id=note_id>{BACKUP_NOTE}</small>
             <div class="actions">
                 <button class="btn btn-primary" disabled=move || busy.get() type="submit">
                     {if old.is_some() { "Rename" } else { "Save" }}

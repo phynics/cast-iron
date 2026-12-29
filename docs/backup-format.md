@@ -41,6 +41,9 @@ UTF-8 JSON, one object:
 
 Each part except `cast_iron_backup` can be missing. Then the file holds nothing of that kind.
 
+[Saved searches](decisions/2026-12-28-local-saved-searches.md) stay in the original
+browser profile. A backup omits their names and filters. Restoring a file leaves existing searches intact.
+
 **Settings:** `theme` is `system`, `light` or `dark`. `spell_density` is `compact` or `wide` (the name
 `Expanded` in the app). `auto_update_check` is `true` or `false`.
 

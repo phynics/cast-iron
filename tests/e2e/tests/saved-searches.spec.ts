@@ -7,11 +7,14 @@ const corpus = loadCorpus();
 const button = (page: Page, name: string) => page.getByRole("button", { name, exact: true });
 const saved = (page: Page) => page.getByRole("region", { name: "Saved searches" });
 const phone = { width: 390, height: 844 };
+const backupNote = "Saved searches stay in this browser profile. Backups don’t include them.";
 
 async function save(page: Page, name: string) {
   await button(page, "Save search").press("Enter");
   const input = page.getByLabel("Search name");
   await expect(input).toBeFocused();
+  await expect(page.getByText(backupNote, { exact: true })).toBeVisible();
+  await expect(input).toHaveAccessibleDescription(backupNote);
   await input.fill(name);
   await input.press("Enter");
   await expect(page.getByText("Saved in Search.")).toBeVisible();
@@ -71,6 +74,9 @@ test("Named lists survive an offline restart, Back, clearing recents, a rename a
   context = await openProfile({ offline: true });
   page = await context.newPage();
   await page.setViewportSize(phone);
+  await page.goto("#/settings");
+  await expect(button(page, "Save a backup")).toHaveAccessibleDescription(backupNote);
+  await expect(page.getByText(backupNote, { exact: true })).toBeVisible();
   await page.goto("#/search");
   await waitReady(page);
   await button(page, "Clear recent searches").click();
@@ -84,6 +90,7 @@ test("Named lists survive an offline restart, Back, clearing recents, a rename a
   await checkCreatures(page);
   await page.goto("#/search");
   await button(page, "Edit Dungeon").click();
+  await expect(page.getByLabel("Search name")).toHaveAccessibleDescription(backupNote);
   await page.getByLabel("Search name").fill("Crypt");
   await button(page, "Rename").click();
   await expect(button(page, "Edit Crypt")).toBeFocused();
