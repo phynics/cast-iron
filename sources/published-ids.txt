@@ -6289,10 +6289,12 @@ ref/ability/animal-foci
 ref/ability/animal-tricks
 ref/ability/annointings
 ref/ability/arcane-schools
+ref/ability/armor-training
 ref/ability/aspects
 ref/ability/blessings
 ref/ability/bloodline-mutations
 ref/ability/bloodrager-bloodlines
+ref/ability/bravery
 ref/ability/capstones
 ref/ability/channel-energy
 ref/ability/combat-styles
@@ -6302,12 +6304,14 @@ ref/ability/dares
 ref/ability/defense-wild-talents
 ref/ability/disciplines
 ref/ability/domains
+ref/ability/dragon-senses
 ref/ability/druid-domains
 ref/ability/elements
 ref/ability/emotional-focus
 ref/ability/evasion
 ref/ability/exploits
 ref/ability/familiars
+ref/ability/fast-movement
 ref/ability/favored-enemy
 ref/ability/favored-terrain
 ref/ability/greater-exploits
@@ -6336,6 +6340,7 @@ ref/ability/sneak-attack
 ref/ability/sorcerer-bloodlines
 ref/ability/spirits
 ref/ability/swashbuckler-renowned-deeds
+ref/ability/track
 ref/ability/trackless-step
 ref/ability/trap-sense
 ref/ability/trapfinding
@@ -29334,6 +29339,7 @@ ref/rule/core-classes
 ref/rule/core-elements-of-the-people
 ref/rule/core-mechanic-and-clarification
 ref/rule/core-races
+ref/rule/core-weapon-descriptions
 ref/rule/corpsefruit-tree
 ref/rule/corrupting-a-loci-spirit
 ref/rule/corruption
@@ -31894,6 +31900,7 @@ ref/rule/weapon-proficiency
 ref/rule/weapon-special-features
 ref/rule/weapon-types
 ref/rule/weapons
+ref/rule/weapons-table
 ref/rule/weather
 ref/rule/weather-baseline
 ref/rule/weather-details
