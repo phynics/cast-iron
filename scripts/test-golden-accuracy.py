@@ -5,7 +5,7 @@ from pathlib import Path
 import runpy
 import unittest
 
-audit = runpy.run_path(str(Path(__file__).with_name("golden-accuracy.py")))["audit"]
+run_audit = runpy.run_path(str(Path(__file__).with_name("golden-accuracy.py")))["audit"]
 
 
 class Fixture:
@@ -14,6 +14,10 @@ class Fixture:
 
     def __init__(self):
         self.rows = [{"id": f"ref/feat/{i}", "kind": "feat", "source_ids": ["book"]} for i in range(301)]
+        self.stubs = [
+            {"id": row["id"], "shard": "entries/test.json", "source": "book", "kind": "feat"}
+            for row in self.rows
+        ]
         self.coverage = {
             "by_kind": {"feat": 301},
             "by_publication": [
@@ -37,13 +41,27 @@ class Fixture:
         return {"coverage.json": self.coverage, "entries/test.json": self.rows}[name]
 
     def read(self, name):
-        return b'{"count":301,"sources":[{"id":"book"}]}\n'
+        return json.dumps({"sources": [{"id": "book"}], "entries": self.stubs}).encode()
 
     def stored(self, name):
         return json.dumps(self.manifest).encode()
 
 
+def audit(library, seed=None):
+    # The fixture supplies the JSON that xtask emits for a decoded catalog.
+    return run_audit(library, seed, decode=json.loads)
+
+
 class AuditTests(unittest.TestCase):
+    def test_same_count_wrong_catalog_population_stops_the_draw(self):
+        for field, value in [("id", "ref/feat/other"), ("shard", "entries/other.json"),
+                             ("source", "other"), ("kind", "rule")]:
+            with self.subTest(field=field):
+                library = Fixture()
+                library.stubs[1][field] = value
+                with self.assertRaisesRegex(ValueError, "Catalog"):
+                    audit(library, "test")
+
     def test_rehearsal_distinguishes_rows_paths_and_history(self):
         report = audit(Fixture())
         self.assertNotIn("sample", report)

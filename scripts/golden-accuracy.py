@@ -7,6 +7,7 @@ import hashlib
 import json
 from pathlib import Path
 import runpy
+import subprocess
 
 Library = runpy.run_path(str(Path(__file__).with_name("library-reader.py")))["Library"]
 
@@ -23,26 +24,42 @@ def sample(ids, seed):
     return sorted(ids, key=lambda key: (digest(prefix + key.encode("utf-8")), key))[:300]
 
 
-def audit(library, seed=None):
+def decode_catalog(data):
+    # Reuse the reader's validation of postcard rows, unique IDs and source indices.
+    result = subprocess.run(
+        ["cargo", "xtask", "decode-catalog"], input=data, stdout=subprocess.PIPE, check=True,
+        cwd=Path(__file__).resolve().parents[1],
+    )
+    return json.loads(result.stdout)
+
+
+def audit(library, seed=None, decode=decode_catalog):
     coverage = library.read_json("coverage.json")
     catalog = library.read("catalog.bin")
-    header = json.loads(catalog.split(b"\n", 1)[0])
+    decoded = decode(catalog)
+    stubs = {row["id"]: row for row in decoded["entries"]}
     ids, kinds, books = set(), Counter(), Counter()
     for shard in library.entry_shards():
         for entry in library.read_json(shard):
             key = entry["id"]
             if key in ids:
                 raise ValueError(f"Duplicate entry {key} in {shard}")
+            stub = stubs.get(key)
+            if stub is None or stub["shard"] != shard:
+                raise ValueError(f"Catalog does not locate {key} in {shard}")
+            sources = stub.get("books", [stub["source"]] if stub["source"] else [])
+            if entry["kind"] != stub["kind"] or list(dict.fromkeys(entry["source_ids"])) != sources:
+                raise ValueError(f"Catalog category or sources disagree for {key}")
             ids.add(key)
             kinds[entry["kind"]] += 1
             books.update(entry["source_ids"])
 
-    if not len(ids) == library.manifest["entry_count"] == header["count"]:
+    if not len(ids) == library.manifest["entry_count"] == len(stubs):
         raise ValueError("Entry counts disagree across shards, manifest and catalog")
     if dict(kinds) != coverage["by_kind"]:
         raise ValueError("Entry counts disagree with coverage by category")
-    sources = {s["id"] for s in header["sources"]}
-    if len(sources) != len(header["sources"]) or not books.keys() <= sources:
+    sources = {s["id"] for s in decoded["sources"]}
+    if len(sources) != len(decoded["sources"]) or not books.keys() <= sources:
         raise ValueError("Catalog sources are duplicated or missing")
     rows = coverage["by_publication"]
     included = {row["source_id"]: row["included_entries"] for row in rows}

@@ -8,6 +8,8 @@ The catalog can change while notices and editorial sources are under review.
 
 Verify the downloads against their published checksums. Unpack both archives. Run the
 following commands from the matching app checkout, supplying the two paths from the archives.
+Use the pinned Rust toolchain with the Cargo dependencies available locally. The script
+calls `cargo xtask decode-catalog` to validate the binary catalog with the client reader.
 
 ```sh
 python3 -I scripts/golden-accuracy.py "$site/content" > site.json
@@ -16,7 +18,8 @@ cmp site.json prepared.json
 ```
 
 The script checks the manifest hashes of the files it reads. It counts unique IDs in the
-entry shards, checks the catalog and manifest counts, and reconciles counts by kind and
+entry shards, matches each ID, shard, kind and source list to the catalog, checks the
+manifest count, and reconciles counts by kind and
 publication with the coverage report. The full publication screen and entry round trip
 remain separate checks. A matching count alone cannot establish accuracy.
 
