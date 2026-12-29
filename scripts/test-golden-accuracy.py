@@ -14,6 +14,7 @@ class Fixture:
 
     def __init__(self):
         self.rows = [{"id": f"ref/feat/{i}", "kind": "feat", "source_ids": ["book"]} for i in range(301)]
+        self.sources = [{"id": "book"}]
         self.stubs = [
             {"id": row["id"], "shard": "entries/test.json", "source": "book", "kind": "feat"}
             for row in self.rows
@@ -41,7 +42,7 @@ class Fixture:
         return {"coverage.json": self.coverage, "entries/test.json": self.rows}[name]
 
     def read(self, name):
-        return json.dumps({"sources": [{"id": "book"}], "entries": self.stubs}).encode()
+        return json.dumps({"sources": self.sources, "entries": self.stubs}).encode()
 
     def stored(self, name):
         return json.dumps(self.manifest).encode()
@@ -71,6 +72,20 @@ class AuditTests(unittest.TestCase):
         self.assertEqual(report["reported_records"], 2)
         self.assertEqual(report["catalog_sources"], 1)
         self.assertEqual(report["publication_rows_including_history"], 2)
+
+    def test_distinct_membership_and_a_topic_page_without_a_source(self):
+        library = Fixture()
+        library.rows[0]["source_ids"] = ["book", "second"]
+        library.stubs[0]["books"] = ["book", "second"]
+        library.rows[1]["source_ids"] = []
+        library.stubs[1].update(source="", listed_books=["second"])
+        library.coverage["by_publication"][0]["included_entries"] -= 1
+        library.coverage["by_publication"].append({"source_id": "second", "included_entries": 1})
+        library.sources.append({"id": "second"})
+        self.assertEqual(audit(library)["publication_memberships"], 301)
+        library.stubs[0]["books"].reverse()
+        with self.assertRaisesRegex(ValueError, "sources"):
+            audit(library, "test")
 
     def test_bad_counts_and_repeated_ids_stop_the_draw(self):
         library = Fixture()

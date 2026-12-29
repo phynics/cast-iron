@@ -43,24 +43,27 @@ the path that thickens the hairlines).
 
 ## OGL 1.0a (Open Game Content)
 
-The rules text in the generated library is Open Game Content licensed under
-the Open Game License, version 1.0a. [OGL-1.0a.txt](OGL-1.0a.txt) is the full
+Cast Iron uses the Open Game License, version 1.0a, for the Open Game Content
+in the generated library. [OGL-1.0a.txt](OGL-1.0a.txt) is the full
 license text. OGL 1.0a Section 10 requires a copy of the license with each
 distribution, so the app also shows this text on its Legal and attribution page.
 
 OGL 1.0a covers only Open Game Content. Product Identity is excluded from the
-grant, and the app shows the Product Identity declaration. The project does not
-ship artwork or other Product Identity (`AGENTS.md`, rule 10). See
-`docs/research/licensing-audit.md` for the open questions.
+grant, and the app shows the Product Identity declaration. Cast Iron uses Paizo names, deities, places and
+other setting material under the [Community Use Policy](https://paizo.com/licenses/communityuse).
+It includes no Paizo artwork. Some [blog entries](../docs/decisions/2026-11-18-paizo-blog-source-bases-under-cup.md)
+rely on Community Use alone. Check the publication and entry records in the
+pinned corpus when determining which basis applies.
 
 ## Section 15 notices
 
 OGL 1.0a Section 6 and Section 15 require reproducing the copyright notices of
 the sources that contributed Open Game Content. The corpus carries them in its
 `legal.toml`, and the compiler copies them into the library's legal data, which
-the app shows on its Legal and attribution page. The corpus repository also
-holds the complete Section 15 list in its own `LICENSES/OGL-1.0a.md`, and names
-the publications whose notice is still pending.
+the app shows on its Legal and attribution page. The corpus also keeps the list in
+`LICENSES/OGL-1.0a.md`. Check `notice_pending` in the exact library's `legal.json`
+for outstanding titles. The [publication review](https://github.com/phynics/cast-iron/issues/1345)
+tracks the one outstanding title in release 1.8.0.
 
 ## The corpus (rules content)
 
@@ -98,14 +101,15 @@ The corpus was written once from two public datasets, recorded in its
   book's Open Game Content and its Section 15 notice), for wording identifiable
   as that content. A kept paraphrase has no basis beyond that, so its exact
   wording falls under the unresolved question, like any original wording by the
-  dataset's editor or by AoN. The footnote audit (merged in cast-iron #526)
-  found notes that only the editor added; the pinned corpus v0.1.45 removes
-  them (data issue #117, PR #123, in v0.1.31). Its `LICENSE.md` names the Pathfinder Data
-  notes that stay and their basis (data PR #119) and no longer says that none of
-  the dataset's application content was copied.
-  `docs/research/editorial-footnotes-audit.md` records the
-  evidence. Its ORC-licensed Pathfinder Second Edition material was out of
-  scope and is not in the corpus.
+  dataset's editor or by AoN. [The footnote audit](../docs/research/editorial-footnotes-audit.md)
+  records the earlier review. [Data PR #123](https://github.com/phynics/cast-iron-data/pull/123)
+  removed editorial material. Check the selected revision for later changes.
+  The corpus excludes the dataset's ORC-licensed Pathfinder Second Edition material.
+
+Review a source archive separately from the compiled library. The compiler
+replaces exclusion reasons with public labels. Historical ledgers, research
+files and repository history can retain the omitted wording. Include those
+files and topic introductions in any review for permanent distribution.
 
 Cast Iron no longer downloads or reads either dataset. The import code, the
 pins, and the source selection are preserved in the git tag
