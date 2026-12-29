@@ -21,6 +21,7 @@
 version = "1.8.1"
 corpus = "v1.2.1"
 app = [
+  "Save search and Save a backup explain that backups omit saved searches.",
   "The coverage report counts distinct source paths and shows how many publications contribute entries.",
 ]
 library = [

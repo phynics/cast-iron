@@ -8,6 +8,7 @@ use crate::js::{self, Saved};
 use crate::library::{Library, use_library};
 use crate::single_file::SINGLE_FILE;
 use crate::updates::{UpdateCtx, use_updates};
+use crate::views::saved_searches::BACKUP_NOTE;
 use crate::views::settings::{act, close_button, data_section, iso_date};
 use crate::views::tool::{Close, Sheet, Sheets, button, derive, focus_id, live, on, rows};
 use crate::{fmt, pwa, route, store, theme};
@@ -351,7 +352,13 @@ pub fn Backup(sheets: Sheets) -> impl IntoView {
     };
     let busy = derive(move || panel.busy.get());
     let none = derive(String::new);
-    let note = derive(|| if SINGLE_FILE { FILE_NOTE } else { "" }.to_string());
+    let note = derive(|| {
+        if SINGLE_FILE {
+            format!("{FILE_NOTE} {BACKUP_NOTE}")
+        } else {
+            BACKUP_NOTE.to_string()
+        }
+    });
     let pick = on(move |()| {
         if let Some(input) = file.get_untracked() {
             input.click();
