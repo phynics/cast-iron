@@ -27,6 +27,7 @@ app = [
   "Share a filtered list that opens with the other reader’s book choices.",
   "After updating the library, open the newest matching version and switch books below the text.",
   "Turn between entries in a book and resume reading at the chapter heading you chose.",
+  "Back keeps the chapter heading you opened in place while the surrounding text loads.",
   "Find books with short searches like “ult comb” for Ultimate Combat.",
   "Expand a shared title in Refers to or Mentioned in to choose which entry to open.",
   "Open Rituals from Spells and Monster rules from Creatures.",

@@ -2550,6 +2550,54 @@ fn left_by() -> Option<Control> {
     browser_entry().and_then(|entry| restore(|restore| restore.known(entry)?.control.clone()))
 }
 
+const CHAPTER_HEADING: &str = ".chapter-head a";
+
+/// A link that stays mounted while the text around it is drawn in batches.
+/// Even another arrival at the same history entry can have a different link.
+pub struct ReturnLink {
+    arrival: u32,
+    control: Control,
+    node: web_sys::HtmlElement,
+    top: f64,
+}
+
+impl ReturnLink {
+    pub fn chapter_heading() -> Option<Self> {
+        let control = left_by()?;
+        let top = control.top?;
+        let node = find(&control)?;
+        node.matches(CHAPTER_HEADING).ok()?.then_some(Self {
+            arrival: ARRIVALS.get(),
+            control,
+            node,
+            top,
+        })
+    }
+
+    pub fn held_at(&self, before: f64) -> bool {
+        self.arrival == ARRIVALS.get()
+            && holds_offset()
+            && is_current_arrival()
+            && restore(|state| state.follows_link(&self.control, before, js::now_ms()))
+    }
+
+    /// A shorter section can clamp the scroll at the new bottom of the page.
+    /// Check ownership at the pre-draw offset, then measure the new layout.
+    pub fn keep(&self, before: f64) {
+        if !self.held_at(before) {
+            return;
+        }
+        let top = self.node.get_bounding_client_rect().top();
+        let y = scrolled_to() + top - self.top;
+        if (scrolled_to() - y).abs() > 1.0 {
+            scroll_to_offset(y);
+        }
+        let at = scrolled_to();
+        restore(|state| state.link_drawn(y, at));
+        HELD_AT.set(Some(at));
+    }
+}
+
 /// Scrolls to the offset `y`, and from there by what the control that the reader left by is away
 /// from its place in the view. The page can have a line above it that it did not have, such as
 /// `Continue reading` on a book page after the first entry. The offset comes first, because a
@@ -2575,7 +2623,12 @@ fn return_to(y: f64, control: Option<&Control>) {
         let place = control.get_bounding_client_rect();
         // One that is not drawn has no place.
         if place.height() > 0.0 {
-            scroll(scrolled_to() + place.top() - top);
+            let wanted = scrolled_to() + place.top() - top;
+            scroll(wanted);
+            // The heading is often ready before the first batch of chapter text.
+            if control.matches(CHAPTER_HEADING).unwrap_or(false) {
+                restore(|state| state.link_drawn(wanted, scrolled_to()));
+            }
         }
     }
     mark_section();
