@@ -108,10 +108,17 @@ python3 scripts/offline-kit.py v1.8.0 ../cast-iron-data.git cast-iron-site-v1.8.
   3a27351cc10a039881f5f3e5138f483b2554ddfdf4b158040a401907d373a7bf ../private
 ```
 
-The packer takes both Git archives at the selected commits and checks the corpus tree hash.
-`cargo vendor --frozen` needs the locked crates in the packing machine's cache. To fill it while
-online, run `cargo fetch --locked` in a checkout of the selected tag. The packer verifies the
-site archive, library and notices before saving the reference manifest. Keep the resulting
+The packer checks the files, executable bits and symlink targets in both archives against their
+Git commits. It also checks the pinned corpus tree hash. Local export settings that omit or
+rewrite a tracked file stop the pack.
+
+Run `cargo fetch --locked` in a checkout of the selected tag while online to fill the packing
+machine's cache. Keep the original `.crate` archives in Cargo's registry cache. The packer runs
+`cargo vendor --frozen`, checks each archive against `Cargo.lock` and compares the vendored files
+with those archives. Cargo may omit `.gitignore` and `.gitattributes` files.
+
+The packer verifies the site archive, library and notices before saving the reference manifest.
+Keep the resulting
 `cast-iron-sources-v1.8.0.tar.gz` and `.sha256` together and record the digest separately.
 Test the packer with `python3 scripts/test-offline-kit.py`.
 

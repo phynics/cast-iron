@@ -5,7 +5,9 @@ import argparse
 import gzip
 import hashlib
 import importlib
+import io
 import json
+import os
 from pathlib import Path
 import re
 import shutil
@@ -33,7 +35,37 @@ def snapshot(repo, ref, path):
     git = ["git", "--no-replace-objects", "-C", repo]
     commit = subprocess.check_output([*git, "rev-parse", "--verify", ref + "^{commit}"], text=True).strip()
     subprocess.run([*git, "archive", "--format=tar", f"--output={path}", commit], check=True)
+    # Local Git attributes can omit or rewrite files even at a pinned commit.
+    tree = subprocess.check_output([*git, "ls-tree", "-rz", commit])
+    with tarfile.open(path, "r:") as tar:
+        check_export(tar, tree, "sha256" if len(commit) == 64 else "sha1")
     return commit
+
+
+def check_export(tar, tree, algorithm):
+    expected = {}
+    for entry in tree.split(b"\0")[:-1]:
+        header, name = entry.split(b"\t", 1)
+        mode, kind, oid = header.decode().split()
+        if kind != "blob":
+            raise ValueError(f"unsupported Git object: {os.fsdecode(name)}")
+        expected[os.fsdecode(name)] = mode, oid
+    for member in tar:
+        if member.isdir():
+            continue
+        if member.issym():
+            mode, data = "120000", os.fsencode(member.linkname)
+        elif member.isreg():
+            mode = "100755" if member.mode & 0o111 else "100644"
+            data = tar.extractfile(member).read()
+        else:
+            raise ValueError(f"unexpected Git archive member: {member.name}")
+        blob = hashlib.new(algorithm, f"blob {len(data)}\0".encode())
+        blob.update(data)
+        if expected.pop(member.name, None) != (mode, blob.hexdigest()):
+            raise ValueError(f"archive differs from Git tree: {member.name}")
+    if expected:
+        raise ValueError(f"archive omitted tracked file: {next(iter(expected))}")
 
 
 def check_corpus(path, pin):
@@ -90,6 +122,29 @@ def vendor(app, kit, packages):
     return crate_inventory(kit, packages)
 
 
+def locked_files(kit, name, checksum):
+    """Cargo may trust a cached archive and generate fresh checksums from its contents."""
+    home = Path(os.environ.get("CARGO_HOME") or Path.home() / ".cargo")
+    cache = kit / home / "registry/cache"  # cargo vendor runs in kit
+    for path in cache.glob(f"*/{name}.crate"):
+        data = path.read_bytes()
+        if hashlib.sha256(data).hexdigest() == checksum:
+            break
+    else:
+        raise ValueError(f"missing or altered cached archive for {name} in {cache}")
+
+    files = {}
+    with tarfile.open(fileobj=io.BytesIO(data)) as tar:
+        for member in tar:
+            if member.isdir():
+                continue
+            root, _, relative = member.name.partition("/")
+            if root != name or not relative or not member.isreg() or relative in files:
+                raise ValueError(f"unexpected crate member: {member.name}")
+            files[relative] = hashlib.file_digest(tar.extractfile(member), "sha256").hexdigest()
+    return files
+
+
 def crate_inventory(kit, packages):
     """Check every locked package, including crates outside the WASM dependency tree."""
     inventory = {}
@@ -101,16 +156,22 @@ def crate_inventory(kit, packages):
         checks = json.loads((folder / ".cargo-checksum.json").read_bytes())
         if checks["package"] != package["checksum"]:
             raise ValueError(f"{name} checksum differs from Cargo.lock")
-        for relative, digest in checks["files"].items():
-            if sha256(folder / relative) != digest:
-                raise ValueError(f"modified vendor file: {name}/{relative}")
+        expected = locked_files(kit, name, package["checksum"])
+        actual = {str(f.relative_to(folder)): sha256(f) for f in folder.rglob("*")
+                  if f.is_file() and f != folder / ".cargo-checksum.json"}
+        # cargo vendor leaves out Git's ignore and attribute files.
+        for missing in expected.keys() - actual.keys():
+            if Path(missing).name in (".gitignore", ".gitattributes"):
+                del expected[missing]
+        if actual != expected or checks["files"] != actual:
+            raise ValueError(f"vendor files differ from locked crate or checksum list: {name}")
         crate = tomllib.loads((folder / "Cargo.toml").read_text())["package"]
         inventory[name] = {
             "license": crate.get("license"),
             "license_file": crate.get("license-file"),
             "notice_candidates": sorted(
-                path for path in checks["files"]
-                if Path(path).name.lower().startswith(("license", "licence", "notice", "copying", "copyright"))
+                path for path in actual
+                if Path(path).name.lower().startswith(("license", "licence", "notice", "copying", "copyright", "authors"))
             ),
         }
     if set(inventory) != {path.name for path in (kit / "vendor").iterdir()}:

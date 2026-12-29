@@ -4,6 +4,7 @@
 import hashlib
 import importlib
 import json
+import os
 from pathlib import Path
 import subprocess
 import tarfile
@@ -26,7 +27,7 @@ class KitTests(unittest.TestCase):
         self.kit = self.root / "kit"
         self.kit.mkdir()
 
-    def test_archive_ignores_dirty_files_and_resolves_an_annotated_tag(self):
+    def tagged_repo(self):
         def git(*args):
             return subprocess.check_output([
                 "git", "-C", self.root, "-c", "user.name=Test", "-c", "user.email=test@example.org",
@@ -39,7 +40,12 @@ class KitTests(unittest.TestCase):
         git("add", "LICENSE")
         git("commit", "-qm", "release")
         git("tag", "-am", "release", "v1.2.3")
+        return git
+
+    def test_archive_ignores_dirty_files_and_resolves_an_annotated_tag(self):
+        git = self.tagged_repo()
         commit = git("rev-parse", "HEAD")
+        source = self.root / "LICENSE"
         source.write_bytes(b"new")
         git("commit", "-qam", "later")
         source.write_bytes(b"dirty")
@@ -50,6 +56,36 @@ class KitTests(unittest.TestCase):
             with tarfile.open(path) as tar:
                 self.assertEqual(tar.getnames(), ["LICENSE"])
                 self.assertEqual(tar.extractfile("LICENSE").read(), b"original")
+
+    def test_local_git_attributes_cannot_remove_or_rewrite_tracked_files(self):
+        git = self.tagged_repo()
+        (self.root / "LICENSE").write_bytes(b"$Format:%H$")
+        (self.root / "README").write_bytes(b"retained")
+        git("add", "README")
+        git("commit", "-qam", "placeholder")
+        for attribute, error in [("export-ignore", "omitted"), ("export-subst", "differs")]:
+            with self.subTest(attribute=attribute):
+                (self.root / ".git/info/attributes").write_text(f"LICENSE {attribute}\n")
+                with self.assertRaisesRegex(ValueError, error + ".*LICENSE"):
+                    kit.snapshot(self.root, "HEAD", self.kit / "source.tar")
+
+    def test_git_export_checks_executable_bits_and_link_targets(self):
+        git = self.tagged_repo()
+        (self.root / "link").symlink_to("LICENSE")
+        git("add", "link")
+        git("update-index", "--chmod=+x", "LICENSE")
+        git("commit", "-qm", "modes")
+        path = self.kit / "source.tar"
+        kit.snapshot(self.root, "HEAD", path)
+        with tarfile.open(path) as tar:
+            self.assertTrue(tar.getmember("LICENSE").mode & 0o111)
+            self.assertEqual(tar.getmember("link").linkname, "LICENSE")
+        for field, value, name in [("mode", 0o644, "LICENSE"), ("linkname", "other", "link")]:
+            with self.subTest(field=field), tarfile.open(path) as tar:
+                setattr(tar.getmember(name), field, value)
+                tree = git("ls-tree", "-rz", "HEAD").encode()
+                with self.assertRaisesRegex(ValueError, "differs.*" + name):
+                    kit.check_export(tar, tree, git("rev-parse", "--show-object-format"))
 
     def test_corpus_hash_uses_the_exported_paths_and_bytes(self):
         path = self.root / "corpus.tar"
@@ -122,24 +158,62 @@ class KitTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "corpus tag"):
             kit.freeze_reference(path, kit.sha256(path), "1.2.3", {"tag": "v3"}, self.kit)
 
-    def test_each_locked_crate_and_its_contents_are_checked(self):
+    def example_crate(self):
+        cache = self.root / "cargo"
+        self.enterContext(patch.dict(os.environ, CARGO_HOME=str(cache)))
+        archive = cache / "registry/cache/example/example-1.crate"
+        archive.parent.mkdir(parents=True)
         folder = self.kit / "vendor/example-1"
         folder.mkdir(parents=True)
         (folder / "Cargo.toml").write_text('[package]\nlicense = "MIT"\n')
         (folder / "LICENSE").write_bytes(b"copyright")
-        package = {"name": "example", "version": "1", "source": "registry", "checksum": sha(b"package")}
+        (folder / "AUTHORS").write_bytes(b"notice")
+        files = {f"example-1/{f.name}": f.read_bytes() for f in folder.iterdir()}
+        kit.release.write_archive(archive, {**files, "example-1/.gitignore": b"target"})
+        package = {"name": "example", "version": "1", "source": "registry", "checksum": kit.sha256(archive)}
         checks = {"package": package["checksum"], "files": {f.name: kit.sha256(f) for f in folder.iterdir()}}
         kit.write_json(folder / ".cargo-checksum.json", checks)
+        return package, folder, archive
+
+    def test_each_locked_crate_and_its_contents_are_checked(self):
+        package, folder, _ = self.example_crate()
         self.assertEqual(kit.crate_inventory(self.kit, [package, {"name": "local"}]), 1)
         inventory = json.loads((self.kit / "crates.json").read_bytes())
-        self.assertEqual(inventory["example-1"]["notice_candidates"], ["LICENSE"])
+        self.assertEqual(inventory["example-1"]["notice_candidates"], ["AUTHORS", "LICENSE"])
         with self.assertRaisesRegex(ValueError, "differs from Cargo.lock"):
             kit.crate_inventory(self.kit, [dict(package, checksum="wrong")])
         with self.assertRaisesRegex(ValueError, "vendor directory"):
             kit.crate_inventory(self.kit, [])
         (folder / "LICENSE").write_bytes(b"changed")
-        with self.assertRaisesRegex(ValueError, "modified vendor file"):
+        with self.assertRaisesRegex(ValueError, "vendor files differ"):
             kit.crate_inventory(self.kit, [package])
+
+    def test_cargo_cache_must_still_match_lock(self):
+        package, _, archive = self.example_crate()
+        kit.release.write_archive(archive, {"example-1/LICENSE": b"changed"})
+        with self.assertRaisesRegex(ValueError, "altered cached archive"):
+            kit.crate_inventory(self.kit, [package])
+        archive.unlink()
+        with self.assertRaisesRegex(ValueError, "missing"):
+            kit.crate_inventory(self.kit, [package])
+
+    def test_vendor_files_must_match_archive_even_with_regenerated_checksums(self):
+        package, folder, _ = self.example_crate()
+        path = folder / ".cargo-checksum.json"
+        original = json.loads(path.read_bytes())
+        for name, data in [("LICENSE", b"changed"), ("LICENSE", None), ("extra", b"new")]:
+            with self.subTest(name=name, data=data):
+                checks = {**original, "files": original["files"].copy()}
+                if data is None:
+                    (folder / name).unlink()
+                    del checks["files"][name]
+                else:
+                    (folder / name).write_bytes(data)
+                    checks["files"][name] = sha(data)
+                kit.write_json(path, checks)
+                with self.assertRaisesRegex(ValueError, "vendor files differ"):
+                    kit.crate_inventory(self.kit, [package])
+                (folder / "LICENSE").write_bytes(b"copyright")
 
     def test_wrong_cli_version_is_rejected(self):
         setup = self.root / ".github/actions/setup-build/action.yml"
