@@ -19,15 +19,16 @@
 
 [[release]]
 version = "1.8.1"
+date = "2026-12-29"
 corpus = "v1.2.1"
 app = [
-  "Save search and Save a backup explain that backups omit saved searches.",
-  "The coverage report counts distinct source paths and shows how many publications contribute entries.",
+  "A reminder explains that saved searches stay in this browser profile and out of backups.",
+  "Coverage counts each source path once and shows how many publications contribute entries.",
 ]
 library = [
   "Gozreh’s entry explains how to prepare whispering wind to carry a message through water.",
   "Improved Familiars clarifies when you can choose a clockwork or fey-touched familiar.",
-  "Thought Thief and Deadeye Devotee now follow the original article more closely.",
+  "The descriptions of Thought Thief and Deadeye Devotee now match the original article.",
 ]
 
 [[release]]
