@@ -93,14 +93,32 @@ git -C ../cast-iron-data.git archive "$commit" | tar -x -C .cache/sources/cast-i
 
 `cargo xtask fetch-sources` then reports that the corpus is present, if its hash matches.
 
-**Save the dependencies now.** This writes about 110 MB of crate sources and points Cargo at them:
+### Save a private source kit
+
+Use [offline-kit.py](../scripts/offline-kit.py) from a current checkout with the release tag,
+a local corpus mirror and a saved [site archive](#2-run-a-saved-release-without-building-it).
+Read the [rebuild instructions](offline-kit.md) for the x86_64 Linux prerequisites. Put those
+tools on PATH, including wasm-bindgen and wasm-opt. Use Python 3.12 or later to pack.
+
+The last two inputs below are the SHA-256 from the published release and a private output folder
+outside the checkout. For [1.8.0](https://github.com/phynics/cast-iron/releases/tag/v1.8.0):
 
 ```sh
-cargo vendor --locked ../vendor >> .cargo/config.toml
+python3 scripts/offline-kit.py v1.8.0 ../cast-iron-data.git cast-iron-site-v1.8.0.tar \
+  3a27351cc10a039881f5f3e5138f483b2554ddfdf4b158040a401907d373a7bf ../private
 ```
 
-It does not hold the toolchain, Trunk or the two tools that Trunk downloads. A build with no network
-has not been tried ([#1053](https://github.com/phynics/cast-iron/issues/1053)).
+The packer takes both Git archives at the selected commits and checks the corpus tree hash.
+`cargo vendor --frozen` needs the locked crates in the packing machine's cache. To fill it while
+online, run `cargo fetch --locked` in a checkout of the selected tag. The packer verifies the
+site archive, library and notices before saving the reference manifest. Keep the resulting
+`cast-iron-sources-v1.8.0.tar.gz` and `.sha256` together and record the digest separately.
+Test the packer with `python3 scripts/test-offline-kit.py`.
+
+Keep these files private. [#1348](https://github.com/phynics/cast-iron/issues/1348) tracks review
+of the source and tool redistribution terms, offline installers and a disconnected rebuild by
+another person on a clean machine. A rehearsal with preinstalled tools cannot establish that the
+installation media are complete.
 
 ## 4. Publish a fork at another address
 
