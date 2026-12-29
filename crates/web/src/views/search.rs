@@ -2243,6 +2243,13 @@ pub fn Search() -> impl IntoView {
     };
     let editing_link = Memo::new(move |_| field.link.with(Option::is_some));
     let invalid_link = RwSignal::new(false);
+    // A pasted address belongs to the page that it was pasted on. Back and Forward between two
+    // searches keep this page mounted, so a new search state drops an address that nobody opened.
+    crate::views::util::effect(move || {
+        state.with(|_| ());
+        field.link.set(None);
+        invalid_link.set(false);
+    });
     field.wire(Wired {
         typed: Callback::new(move |()| {
             invalid_link.set(false);
@@ -2342,10 +2349,12 @@ pub fn Search() -> impl IntoView {
         <div class="search-page">
             <h1 class="sr-only">"Search"</h1>
             <Show when=move || editing_link.get()>
-                <button type="submit" form="search-form" id="open-search-link" class="btn btn-primary">"Open link"</button>
-                {move || invalid_link.get().then(|| view! {
-                    <p class="error" role="alert">"Use a Cast Iron link to a rule, heading or filtered list."</p>
-                })}
+                <div class="open-link">
+                    <button type="submit" form="search-form" id="open-search-link" class="btn btn-primary">"Open link"</button>
+                    {move || invalid_link.get().then(|| view! {
+                        <p class="error" role="alert">"Use a Cast Iron link to a rule, heading or filtered list."</p>
+                    })}
+                </div>
             </Show>
             <div class="search-parts" hidden=move || editing_link.get() class:search-alone=move || !has_strip.get()
                 on:keydown=tab_in_kinds>

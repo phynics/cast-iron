@@ -340,6 +340,13 @@ test("Installation keeps the place and the installed reader can send and reopen 
     await expect(field).toHaveValue("fire");
     await page.goBack();
     await expect(field).toHaveValue("ice");
+    // An address that was pasted and not opened does not stay when Forward leads to another search.
+    await field.fill(copied);
+    await expect(open).toBeVisible();
+    await page.goForward();
+    await waitResults(page, "fire");
+    await expect(field).toHaveValue("fire");
+    await expect(open).toHaveCount(0);
     expect(await storedMeta(page, "recent_searches")).toEqual(recent);
     await field.fill(copied);
     await open.click();

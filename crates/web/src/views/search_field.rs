@@ -192,7 +192,7 @@ pub fn SearchBar() -> impl IntoView {
                     autocomplete="off"
                     autocapitalize="off"
                     spellcheck="false"
-                    enterkeyhint="search"
+                    enterkeyhint=move || if field.link.with(Option::is_some) { "go" } else { "search" }
                     prop:value=move || field.link.get().unwrap_or_else(|| text.get())
                     on:input=move |ev| {
                         let value = event_target_value(&ev);

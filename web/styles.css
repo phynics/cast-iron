@@ -196,6 +196,18 @@ fieldset {
   margin: 0 0 var(--space-4);
 }
 
+/* The button that opens a pasted link in Search, and the line that says why it cannot. */
+.open-link {
+  display: grid;
+  gap: var(--space-3);
+  justify-items: start;
+  margin-bottom: var(--space-4);
+}
+
+.open-link > .error {
+  margin: 0;
+}
+
 a {
   color: var(--accent);
   text-underline-offset: 0.2em;

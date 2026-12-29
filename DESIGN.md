@@ -406,7 +406,7 @@ After the sources, `Next in the chain` shows the first three next steps, in the 
 
 `#/search` is the one place for a search ([decision](docs/decisions/2026-12-26-search-is-one-place.md)). The search icon opens it, and so do `/`, Ctrl+F and Command+F.
 
-**Field.** `form.search-bar` stands in the frame of the app and shows only here. On a phone it takes the place of the header: the field and `Cancel`. The cursor is in the field from the tap that opens the page. The placeholder is `Search the rules`, or the list that the search is limited to (`Search Combat feats`). `Cancel` and Escape return to the page before the search. A menu that is open takes the first Escape. Enter remembers the search and puts the focus on the count; a phone puts its keyboard away. Results come while the reader types, and typing never takes the focus out of the field. Down goes to the first row, Up from the first row back to the field.
+**Field.** `form.search-bar` stands in the frame of the app and shows only here. On a phone it takes the place of the header: the field and `Cancel`. The cursor is in the field from the tap that opens the page. The placeholder is `Search or paste a link`, or the list that the search is limited to (`Search Combat feats`). A pasted Cast Iron link replaces the results with `Open link` (Enter does the same); the address stays out of Recent searches, and a link that is not a rule, heading or filtered list shows an alert and keeps the focus in the field. `Cancel` and Escape return to the page before the search. A menu that is open takes the first Escape. Enter remembers the search and puts the focus on the count; a phone puts its keyboard away. Results come while the reader types, and typing never takes the focus out of the field. Down goes to the first row, Up from the first row back to the field.
 
 **Before the first letter.** `Recent searches` lists the last searches, each with its kind when it had one, and `Recently viewed` the place in a book and the last entries. Each has a `Clear`. A new reader has one line instead. `Kind` already offers the kinds of the active books, without numbers.
 
@@ -563,8 +563,8 @@ If a heading goes away, its row explains the change and links to the parent entr
 
 **Share a rule** ([decision](docs/decisions/2026-12-26-one-entry-link-before-and-after-installation.md)).
 The 44 px Share button opens the heading picker, share sheet action where supported, Copy and
-a selectable address. The star keeps the right edge. Home offers **Open a Cast Iron link**
-below Categories for links copied from another browser.
+a selectable address. The star keeps the right edge. Search opens a link copied from another
+browser: paste it and choose **Open link**.
 
 Before installation, a shared entry opens with its title, Share, kind and sources. The printed
 body and notices are available immediately. **Download for offline use** opens setup at the same address.

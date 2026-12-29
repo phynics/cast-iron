@@ -36,8 +36,9 @@ Choose **Share** beside the entry title. You can send the whole entry or choose 
 Use the share sheet or **Copy Cast Iron link**. Anyone with the link can read the rule online
 without downloading the library. A link from Prepared Cast Iron opens the website too.
 
-If a message opens the link in a separate browser, copy it and choose **Open a Cast Iron link**
-on Home in the installed app. This works offline with a downloaded library.
+If a message opens the link in a separate browser, copy it and paste it into Search in the
+installed app, then choose **Open link** or press Enter. This works offline with a downloaded
+library.
 
 ### Move your stars and saved work
 
