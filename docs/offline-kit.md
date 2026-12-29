@@ -43,7 +43,10 @@ extraction after a failure. Keep the log and record any missing input.
 
 Compare the printed hashes and files with the saved release. Investigate and record differences
 outside the library too. Git archives lack a checkout, so the service worker's commit date is
-empty. Tool versions and source paths can affect WASM, generated names and the HTML.
+empty. Rust embeds source locations in WASM. The script maps the local vendor directory to the
+release's GitHub Actions registry prefix when identifiable, otherwise to `vendor`. This keeps
+the local path out of the app. It also checks the release size budget. Different tools can
+still affect WASM, generated names and the HTML.
 
 Open `app/target/single-file/prepared-cast-iron-*.html` in the browser. Search for Fireball,
 open it and read the description. To check the site, enable only loopback and run

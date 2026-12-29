@@ -67,7 +67,15 @@ def freeze_reference(site, digest, version, pin, kit):
     (kit / "NOTICE.txt").write_bytes(archive[top + "NOTICE.txt"])
     (kit / "crate-licenses.txt").write_bytes(files["crate-licenses.txt"])
     (kit / "manifest.json").write_bytes(files["content/manifest.json"])
-    return manifest["content_version"]
+    # Rust embeds source locations in the WASM. Recover only a conventional CI registry
+    # prefix. Otherwise use a short, stable label independent of the unpacking directory.
+    prefixes = {
+        prefix.decode()
+        for name, data in files.items() if name.endswith("_bg.wasm")
+        for prefix in re.findall(rb"/home/runner/\.cargo/registry/src/index\.crates\.io-[0-9a-f]{16}(?=/)", data)
+    }
+    return {"content_version": manifest["content_version"],
+            "wasm_source_prefix": prefixes.pop() if len(prefixes) == 1 else "vendor"}
 
 
 def vendor(app, kit, packages):
@@ -181,11 +189,11 @@ def build(version, corpus, site, digest, output):
             raise ValueError("expected a full corpus commit")
         snapshot(corpus, pin["commit"], kit / "corpus.tar")
         check_corpus(kit / "corpus.tar", pin)
-        library = freeze_reference(site, digest, version, pin, kit)
+        reference = freeze_reference(site, digest, version, pin, kit)
         packages = tomllib.loads((app / "Cargo.lock").read_text())["package"]
         write_json(kit / "kit.json", {
             "app": {"repository": package["repository"], "tag": tag, "commit": commit},
-            "corpus": pin, "content_version": library, "site_tar_sha256": digest,
+            "corpus": pin, **reference, "site_tar_sha256": digest,
             "cargo_lock_sha256": sha256(app / "Cargo.lock"),
             "vendored_crates": vendor(app, kit, packages),
             "tools_included": False, "redistribution_reviewed": False,

@@ -85,12 +85,24 @@ class KitTests(unittest.TestCase):
         site = self.root / "site.tar"
         archive = self.site()
         kit.release.write_archive(site, archive)
-        version = kit.freeze_reference(site, kit.sha256(site), "1.2.3", {"tag": "v2"}, self.kit)
-        self.assertEqual(version, "vabc")
+        ref = kit.freeze_reference(site, kit.sha256(site), "1.2.3", {"tag": "v2"}, self.kit)
+        self.assertEqual(ref, {"content_version": "vabc", "wasm_source_prefix": "vendor"})
         self.assertEqual(sorted(p.name for p in self.kit.iterdir()),
                          ["NOTICE.txt", "crate-licenses.txt", "manifest.json"])
         self.assertEqual((self.kit / "manifest.json").read_bytes(),
                          archive["cast-iron-1.2.3/cast-iron/content/manifest.json"])
+
+    def test_source_mapping_uses_only_an_unambiguous_ci_registry_prefix(self):
+        site = self.root / "site.tar"
+        prefix = "/home/runner/.cargo/registry/src/index.crates.io-0123456789abcdef"
+        path = f"{prefix}/crate-1/src/lib.rs".encode()
+        for data, expected in [(path * 2, prefix), (path.replace(b"runner", b"other"), "vendor"),
+                               (path + path.replace(b"0123", b"ffff"), "vendor")]:
+            archive = self.site()
+            archive["cast-iron-1.2.3/cast-iron/app_bg.wasm"] = data
+            kit.release.write_archive(site, archive)
+            ref = kit.freeze_reference(site, kit.sha256(site), "1.2.3", {"tag": "v2"}, self.kit)
+            self.assertEqual(ref["wasm_source_prefix"], expected)
 
     def test_wrong_digest_version_tag_library_or_notice_is_rejected(self):
         path = self.root / "site.tar"

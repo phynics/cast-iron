@@ -22,6 +22,17 @@ tar -xf ../corpus.tar -C .cache/sources/cast-iron-data
 cargo metadata --format-version 1 --frozen > /dev/null
 cargo xtask content
 cmp ../manifest.json generated/content/manifest.json
+# Set only the WASM target's source paths. A long local path can exceed the release budget.
+python3 - <<'PY'
+import json
+import os
+from pathlib import Path
+
+prefix = json.loads(Path("../kit.json").read_text())["wasm_source_prefix"]
+flag = f"--remap-path-prefix={Path.cwd().parent}/vendor={prefix}"
+config = Path(os.environ["CARGO_HOME"]) / "config.toml"
+config.write_text("target.wasm32-unknown-unknown.rustflags = " + json.dumps([flag]) + "\n")
+PY
 cargo xtask build-site
 cmp ../manifest.json dist/content/manifest.json
 cmp ../crate-licenses.txt dist/crate-licenses.txt
@@ -30,3 +41,4 @@ page=(target/single-file/prepared-cast-iron-*.html)
 version=${page[0]##*/prepared-cast-iron-}
 python3 scripts/release-archive.py prepared "${page[0]}" dist "${version%.html}" target/repacked
 sha256sum Cargo.lock dist/content/manifest.json dist/*_bg.wasm dist/sw.js "${page[0]}"
+cargo xtask size-budget
