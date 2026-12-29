@@ -404,6 +404,37 @@ impl Restore {
         whole
     }
 
+    /// Check the same pre-draw offset on both sides of a render. A change of
+    /// books in another tab can replace the control without a new arrival.
+    pub fn follows_link(&mut self, link: &Control, before: f64, now: f64) -> bool {
+        self.target(before, now)
+            .is_some_and(|(_, current)| current.as_ref() == Some(link))
+    }
+
+    /// A chapter can keep drawing far from the link long after Back has put it
+    /// in place. From then on only the moves made by the draws are ours. Even
+    /// one scroll without an input event can be the reader moving on (#1361).
+    pub fn link_drawn(&mut self, wanted: f64, at: f64) {
+        let Some(page) = self.page.as_mut() else {
+            return;
+        };
+        if page.phase == Phase::Reading || !matches!(page.to, Target::Offset(_)) {
+            return;
+        }
+        if (wanted - at).abs() <= 1.0 {
+            // This can be the arrival frame itself. Do not start a fresh grace
+            // period in framed() when the link has already reached its place.
+            page.phase = Phase::Holding {
+                at,
+                until: 0.0,
+                unasked: true,
+            };
+        } else if let Phase::Holding { at: previous, .. } = &mut page.phase {
+            *previous = at;
+        }
+        self.place_at(wanted);
+    }
+
     /// Only for a new, untargeted entry reached from Search. On iPhone the two
     /// scrolls to the top can both succeed, then the exact Search offset returns
     /// for one event before WebKit clamps it to the end of the entry (#1320).
@@ -802,6 +833,65 @@ mod tests {
         assert!(!restore.scrolled(Some(A), 200.0, 900.0));
         assert_eq!(restore.target(200.0, BROWSER_SCROLLS + 1.0), None);
         assert!(is_read(&restore, A));
+    }
+
+    #[test]
+    fn a_shorter_chapter_clamps_the_scroll_during_a_draw() {
+        let mut restore = back_to_a_short_page(1);
+        let link = control("heading");
+        restore.left(A).control = Some(link.clone());
+        let before = 1500.0;
+        restore.link_drawn(before, before);
+        assert!(restore.follows_link(&link, before, 20.0));
+
+        // The last 100 px below the view vanish as a section shrinks by 300 px.
+        // The browser moves up 200 px and the heading is still 100 px too high.
+        let clamped = 1300.0;
+        assert!(restore.follows_link(&link, before, 35.0));
+        let wanted = clamped + 200.0 - link.top.unwrap();
+        restore.link_drawn(wanted, wanted);
+        assert!(!restore.scrolled(Some(A), 1200.0, 40.0));
+        assert_eq!(y(&restore, A), Some(1200.0));
+        assert!(restore.scrolled(Some(A), 1160.0, 50.0));
+        assert!(!restore.follows_link(&link, 1160.0, 60.0));
+        assert!(restore.hold(1160.0, Some(control("another")), 70.0));
+        assert!(!restore.follows_link(&link, 1160.0, 80.0));
+    }
+
+    #[test]
+    fn a_heading_aligned_on_arrival_yields_before_the_first_text_draw() {
+        let mut restore = Restore::default();
+        read(&mut restore, A, 1500.0);
+        read(&mut restore, B, 40.0);
+        restore.part_added();
+        restore.arrive(A, false, None);
+        restore.link_drawn(1100.0, 1100.0);
+        restore.framed(1100.0, 10.0);
+        assert!(restore.scrolled(Some(A), 1060.0, 20.0));
+        assert_eq!(restore.target(1060.0, 30.0), None);
+    }
+
+    #[test]
+    fn a_drawn_link_follows_the_text_but_yields_to_the_first_scroll() {
+        let mut restore = back_to_a_short_page(1);
+        restore.link_drawn(1500.0, 1500.0);
+        assert!(!restore.scrolled(Some(A), 1500.0, 20.0));
+        restore.link_drawn(1170.5, 1171.0);
+        assert!(!restore.scrolled(Some(A), 1171.0, 40.0));
+        assert!(restore.scrolled(Some(A), 1131.0, 60.0));
+        assert_eq!(restore.target(1131.0, 70.0), None);
+        assert_eq!(y(&restore, A), Some(1131.0));
+    }
+
+    #[test]
+    fn a_clamped_link_still_allows_the_browser_to_scroll_once() {
+        let mut restore = back_to_a_short_page(1);
+        restore.link_drawn(1500.0, 265.0);
+        assert!(!restore.scrolled(Some(A), 0.0, 20.0));
+        assert_eq!(
+            restore.target(0.0, 40.0),
+            Some((Target::Offset(1500.0), None))
+        );
     }
 
     #[test]

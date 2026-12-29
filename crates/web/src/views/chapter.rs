@@ -240,7 +240,12 @@ impl Chapter {
     /// Draws the whole chapter. `start` is the piece that the page opens at.
     async fn run(&self, start: usize, back_to: Option<(usize, f64)>) -> Result<(), LibraryError> {
         let mut waits = vec![true; self.pieces.len()];
-        let mut late = back_to.map(|place| (place, late_part()));
+        // The heading that opened an entry can be well below the reading line.
+        // Text between them can still grow or shrink after the view first fills.
+        let heading = route::ReturnLink::chapter_heading();
+        let mut late = back_to
+            .filter(|_| heading.is_none())
+            .map(|place| (place, late_part()));
         let mut size = FIRST_PART;
         let mut here = start;
         while let Some(first) = next_piece(&waits, here) {
@@ -260,12 +265,19 @@ impl Chapter {
                 return Ok(());
             }
             let began = crate::diagnostics::now();
-            let held = if late.is_some() {
+            let returning = heading.as_ref().and_then(|link| {
+                let before = route::scrolled_to();
+                link.held_at(before).then_some((link, before))
+            });
+            let held = if late.is_some() || returning.is_some() {
                 None
             } else {
                 Some(self.look().0)
             };
             self.draw(part, held).await;
+            if let Some((link, before)) = returning {
+                link.keep(before);
+            }
             // The next part is as much as this phone draws in the time.
             let took = (crate::diagnostics::now() - began).max(1.0);
             let fits = length_of_part as f64 * (PART_MS / took).min(2.0);
