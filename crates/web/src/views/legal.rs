@@ -482,7 +482,7 @@ fn coverage_view(report: &Rc<CoverageReport>) -> impl IntoView + use<> {
             <section aria-labelledby="coverage-excluded">
                 <h3 id="coverage-excluded">"Excluded from this library"</h3>
                 <p>{format!(
-                    "{} and {} are left out. Every path, with its recorded reason, is listed under Details for maintainers.",
+                    "{} and {} are left out. Every path, with its exclusion reason, is listed under Details for maintainers.",
                     fmt::pluralize(excluded_paths, "path", "paths"),
                     fmt::pluralize(excluded_records, "record", "records"),
                 )}</p>
@@ -628,12 +628,12 @@ fn coverage_maintainer_sections(shared: &Shared<CoverageReport>) -> AnyView {
     };
     let recorded_reasons = exclusion_summary(&report.excluded);
     let recorded_count = recorded_reasons.len();
-    let recorded_detail = move || reasons_table("Recorded reasons", recorded_reasons.clone());
+    let recorded_detail = move || reasons_table("Exclusion reasons", recorded_reasons.clone());
     let relationships = relationship_coverage(&report.relations, shared.clone());
     view! {
         <section aria-labelledby="coverage-excluded-paths">
             <h3 id="coverage-excluded-paths">"Excluded upstream paths"</h3>
-            {lazy_details("excluded-reasons", format!("Reasons as recorded ({recorded_count})"), recorded_detail)}
+            {lazy_details("excluded-reasons", format!("Exclusion reasons ({recorded_count})"), recorded_detail)}
             {lazy_details("excluded", format!("All excluded paths ({excluded_paths})"), excluded_detail)}
         </section>
         {rejection_section}

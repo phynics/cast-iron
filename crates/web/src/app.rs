@@ -94,6 +94,8 @@ pub struct AppCtx {
     pub shell_asked: RwSignal<bool>,
     /// A library update just finished. The Reader that opens on the new library takes this.
     pub library_updated: RwSignal<bool>,
+    /// The installer is giving way to the reader. Show the result of offline setup.
+    pub(crate) from_installer: StoredValue<bool>,
     /// The app version and shell hash that the controlling service worker reports, once it
     /// answers. The report link reads it; Settings asks the same worker.
     pub app_version: RwSignal<Option<String>>,
@@ -326,6 +328,7 @@ pub fn App() -> impl IntoView {
         shell_update: RwSignal::new(None),
         shell_asked: RwSignal::new(SINGLE_FILE),
         library_updated: RwSignal::new(false),
+        from_installer: StoredValue::new(false),
         app_version: RwSignal::new(None),
         online: RwSignal::new(online),
         restored: RwSignal::new(None),
@@ -544,6 +547,63 @@ fn place_primary_nav(header: NodeRef<leptos::html::Header>, nav: NodeRef<leptos:
     });
 }
 
+/// A verified library alone cannot reopen the app. Check the controlling worker
+/// after activation and retry only the shell, leaving the reader and its data in place.
+#[component]
+fn OfflineSetup() -> impl IntoView {
+    let from_installer = use_app().from_installer;
+    let show = RwSignal::new(from_installer.get_value());
+    from_installer.set_value(false);
+    let ready = RwSignal::new(None);
+    let check = move |repair| {
+        ready.set(None);
+        spawn_local(async move {
+            let ok = js::check_offline_shell(repair)
+                .await
+                .is_ok_and(|v| v.is_truthy());
+            if !ok {
+                show.try_set(true);
+            }
+            ready.try_set(Some(ok));
+            if ok && show.try_get_untracked() == Some(true) {
+                js::sleep(6000).await;
+                if ready.try_get_untracked() == Some(Some(true)) {
+                    show.try_set(false);
+                }
+            }
+        });
+    };
+    check(false);
+    let controller = window_event_listener_untyped("cast-iron-controller-change", move |_| {
+        if ready.get_untracked().is_some() {
+            check(false);
+        }
+    });
+    on_cleanup(move || controller.remove());
+    view! {
+        <div role="status" data-testid="offline-setup">
+            {move || match ready.get() {
+                state @ (None | Some(true)) => view! {
+                    <span class=move || if show.get() { "offline-message" } else { "sr-only" }>
+                        {if state.is_some() { "Ready for offline use." } else { "Checking offline access…" }}
+                    </span>
+                }.into_any(),
+                Some(false) => view! {
+                    <p class="notice">
+                        "Your library is saved, but the app may not reopen offline. Try again online or reload the page. "
+                        <button class="btn" on:click=move |_| check(true)>"Retry offline setup"</button>
+                        <button class="btn" on:click=|_| {
+                            if let Some(window) = web_sys::window() {
+                                let _ = window.location().reload();
+                            }
+                        }>"Reload page"</button>
+                    </p>
+                }.into_any(),
+            }}
+        </div>
+    }
+}
+
 /// The frame around every screen once a library is ready.
 #[component]
 fn Reader(library: Library) -> impl IntoView {
@@ -679,6 +739,7 @@ fn Reader(library: Library) -> impl IntoView {
             <SearchBar />
             <InstallGuide />
             <main id="main" tabindex="-1">
+                {(!SINGLE_FILE).then(|| view! { <OfflineSetup /> })}
                 {storage_notice()}
                 <RouteView />
             </main>

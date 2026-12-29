@@ -39,7 +39,7 @@ mod build {
     use crate::app::Boot;
     use crate::content_cache;
     use crate::js;
-    use crate::library::Library;
+    use crate::library::{Library, LibraryError};
     use crate::store::{self, ActiveLibrary};
     use crate::views::icons;
     use cast_iron_schema::ContentManifest;
@@ -55,7 +55,7 @@ mod build {
     }
 
     thread_local! {
-        static STORAGE_OFF: Cell<bool> = const { Cell::new(false) };
+        static SESSION_NOTICE: Cell<Option<&'static str>> = const { Cell::new(None) };
     }
 
     /// The library of the page, as a cache: it answers `match` and `keys`, and nothing else.
@@ -63,9 +63,9 @@ mod build {
         Some(embedded_cache().unchecked_into())
     }
 
-    /// Whether the browser refused IndexedDB. Reading and search work without it.
+    /// Storage is unavailable or its book choices cannot be read.
     pub fn storage_off() -> bool {
-        STORAGE_OFF.get()
+        SESSION_NOTICE.get().is_some()
     }
 
     /// Opens the library of the page, also when the browser refuses IndexedDB.
@@ -91,8 +91,18 @@ mod build {
             activated_at: js::now_ms(),
         };
         // This also marks a new profile for the first-run book choice.
-        STORAGE_OFF.set(store::activate_library(&active).await.is_err());
-        Library::load(&active).await.map_err(|e| e.to_string())
+        if store::activate_library(&active).await.is_err() {
+            SESSION_NOTICE.set(Some("This browser does not keep stars and settings for this file. Reading and search work."));
+        }
+        match Library::load(&active).await {
+            Err(LibraryError::BookSelection(_)) => {
+                // The embedded bytes are intact. Do not reset or migrate the reader's
+                // persisted choices while showing the default books for this session.
+                SESSION_NOTICE.set(Some("Saved book choices could not be read. Using default books for this session. Changes won’t be saved."));
+                Library::load(&active).await.map_err(|e| e.to_string())
+            }
+            result => result.map_err(|e| e.to_string()),
+        }
     }
 
     /// The screen for a file whose library cannot be read, such as a download that was cut off.
@@ -119,10 +129,10 @@ mod build {
     /// Says that nothing will be kept, when the browser refused its storage. It stands above each
     /// page, in the column of the page.
     pub fn storage_notice() -> impl IntoView {
-        storage_off().then(|| view! {
-            <p class="notice" role="status" data-testid="storage-off">
-                "This browser does not keep stars and settings for this file. Reading and search work."
-            </p>
+        SESSION_NOTICE.get().map(|notice| {
+            view! {
+                <p class="notice" role="status" data-testid="storage-off">{notice}</p>
+            }
         })
     }
 }

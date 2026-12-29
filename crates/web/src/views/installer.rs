@@ -106,7 +106,7 @@ pub fn InstallerScreen(
         <InstallerFrame heading="Install the rules library">
             <p class="lede">
                 "Cast Iron is an offline reference for the Pathfinder First Edition rules. "
-                "It needs to download its library once. After that it works without a connection."
+                "Download the library once to use it offline. Keep this page open until setup finishes."
             </p>
             {notice.map(|notice| view! {
                 <p class="notice" role="status">{notice.text}</p>
@@ -123,6 +123,7 @@ pub fn InstallerScreen(
 /// its own and goes on by itself when the other tab is done or gone.
 #[component]
 pub fn OtherTabScreen() -> impl IntoView {
+    use_app().from_installer.set_value(true);
     use_app().follow_other_tab();
     view! {
         <InstallerFrame heading="Download in progress">
@@ -202,12 +203,13 @@ fn InstallPanel(idle: RwSignal<bool>, visiting: bool) -> impl IntoView {
             return;
         };
         idle.set(false);
+        app.from_installer.set_value(true);
         crate::updates::start_download(app, phase, progress, found);
     };
 
     let status = move || match phase.get() {
         Phase::Checking | Phase::Offer | Phase::Failed(_) => String::new(),
-        Phase::Done => "The library is installed and ready for offline use.".to_string(),
+        Phase::Done => Phase::Done.label().to_string(),
         other => format!("{}: {}", other.label(), progress.get().summary()),
     };
 
@@ -220,7 +222,7 @@ fn InstallPanel(idle: RwSignal<bool>, visiting: bool) -> impl IntoView {
             // The last bytes still have to verify, so 100% waits for the next phase.
             tens => format!("{}: {}%", Phase::Downloading.label(), tens.min(90)),
         },
-        Phase::Done => "The library is installed and ready for offline use.".to_string(),
+        Phase::Done => Phase::Done.label().to_string(),
         Phase::Checking | Phase::Offer | Phase::Failed(_) => String::new(),
         other => other.label().to_string(),
     });

@@ -505,7 +505,7 @@ impl Phase {
             Phase::Downloading => "Downloading",
             Phase::Verifying => "Verifying every file",
             Phase::Activating => "Activating",
-            Phase::Done => "Ready for offline use",
+            Phase::Done => "The library is installed.",
             Phase::Failed(_) => "Installation stopped",
         }
     }

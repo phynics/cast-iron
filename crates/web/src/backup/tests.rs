@@ -98,8 +98,8 @@ fn restored(plan: &Plan, device: &Device) -> Device {
     let mut next = device.clone();
     next.stars
         .extend(plan.stars.iter().map(|(_, row)| row.clone()));
-    for (key, value) in plan.writes.iter().flat_map(|write| &write.values) {
-        next.meta.insert(key.clone(), value.clone());
+    for value in plan.writes.iter().flat_map(|write| &write.values) {
+        next.meta.insert(value.key.clone(), value.after.clone());
     }
     next
 }
@@ -168,7 +168,7 @@ fn heading_stars_survive_restore_and_undo_independently_of_the_parent() {
     let new = restored(&plan, &old);
     assert_eq!(plan.stars.len(), 2);
     assert!(planned(&file(&new), &new).lines.is_empty());
-    let undo = Undo::of(&plan, &old);
+    let undo = plan.into_undo();
     assert_eq!(
         undo.stars_to_remove(&new),
         ["ref/spell/fireball#effect", "ref/spell/fireball#effect-2"]
@@ -225,14 +225,14 @@ fn books_take_the_state_of_the_file_and_an_unknown_book_keeps_its_own() {
         r#"["third"]"#,
     );
     assert_eq!(lines(&plan), ["Books: Turns on 1, turns off 1"]);
-    let off = |plan: &Plan| plan.writes[0].values[0].1.clone();
+    let off = |plan: &Plan| plan.writes[0].values[0].after.clone();
     assert_eq!(off(&plan), r#"["apg","third"]"#);
     assert_eq!(plan.writes[0].values.len(), 1);
 
     // A book that is on in the file stays on when a later library brings it.
     let plan = plan_for(r#"{"on":["later"],"off":[]}"#, "[]", r#"["third"]"#);
     assert_eq!(lines(&plan), ["Books: 1 not in this library"]);
-    assert_eq!(plan.writes[0].values[1].1, r#"["later","third"]"#);
+    assert_eq!(plan.writes[0].values[1].after, r#"["later","third"]"#);
 
     // The state of a merged tree goes to the book that holds it now.
     let merged = r#"{"on":["game-mastery-guide"],"off":["gamemastery-guide"]}"#;
@@ -401,8 +401,8 @@ fn a_restore_goes_back_but_not_over_later_work() {
         ],
     );
     let plan = planned(&file(&full()), &old);
-    let undo = Undo::of(&plan, &old);
     let mut now = restored(&plan, &old);
+    let undo = plan.into_undo();
     let (back, stay) = undo.split(&now);
     assert!(stay.is_empty());
     let back = |key: &str| {
@@ -557,4 +557,32 @@ fn every_stored_key_is_in_a_backup_or_left_out_on_purpose() {
     for (name, key) in &keys {
         assert!(decision.contains(&format!("`{key}`")), "{name} ({key})");
     }
+}
+
+#[test]
+fn equal_counts_do_not_authorize_different_writes() {
+    let text = file(&full());
+    let make = |name: &str, entry: &str| {
+        planned(
+            &text,
+            &device(
+                &[star(entry, "spell", 1.0)],
+                &[(store::KEY_ATTACK_ROUTINE, to_json(&weapons(&[name])))],
+            ),
+        )
+    };
+    let first = make("Club", "ref/spell/fireball");
+    for changed in [
+        make("Blade", "ref/spell/fireball"),
+        make("Club", "ref/rule/not-in-this-library"),
+    ] {
+        assert_eq!(first.lines, changed.lines);
+        assert_ne!(first, changed);
+    }
+}
+
+#[test]
+fn reject_a_book_that_is_both_on_and_off_even_if_unknown() {
+    let text = r#"{"cast_iron_backup":1,"books":{"on":["new"],"off":["new"]}}"#;
+    assert_eq!(read(text).unwrap_err(), Refusal::Damaged);
 }

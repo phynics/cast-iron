@@ -224,6 +224,7 @@ export async function storageEstimate() {
 }
 
 let registration = null;
+let retryRegistration = null;
 let announceWaiting = null;
 
 /**
@@ -232,7 +233,16 @@ let announceWaiting = null;
  */
 export async function registerServiceWorker(url, scope, onWaiting) {
   if (!("serviceWorker" in navigator)) return false;
-  registration = await navigator.serviceWorker.register(url, { scope });
+  if (!retryRegistration) {
+    // A claim can arrive after the reader has already offered to retry.
+    navigator.serviceWorker.addEventListener("controllerchange", () => {
+      window.dispatchEvent(new Event("cast-iron-controller-change"));
+    });
+  }
+  retryRegistration = () => registerServiceWorker(url, scope, onWaiting);
+  const next = await navigator.serviceWorker.register(url, { scope });
+  if (registration === next) return true;
+  registration = next;
   // The first worker of a profile takes over by itself (`skipWaiting`, then `clients.claim()`), so
   // it is never an update. WebKit can deliver its `installed` event after the page already has a
   // controller, while `registration.waiting` still names it: the first install then looks like an
@@ -290,6 +300,33 @@ export function applyShellUpdate() {
 /** Resolves `{ version, date, release }` that the controlling or waiting worker reports, or null. */
 export function shellInfo(waiting) {
   const worker = waiting ? registration?.waiting : navigator.serviceWorker?.controller;
+  return askWorker(worker, { type: "GET_VERSION" }, 1500);
+}
+
+export async function checkOfflineShell(repair) {
+  const sw = navigator.serviceWorker;
+  if (!sw) return false;
+  // Wait for control itself, with a deadline even when register() never settles.
+  if (!sw.controller && repair) retryRegistration?.().catch(() => {});
+  if (!sw.controller) {
+    await new Promise((resolve) => {
+      const done = () => {
+        clearTimeout(timer);
+        sw.removeEventListener("controllerchange", done);
+        resolve();
+      };
+      const timer = setTimeout(done, 5000);
+      sw.addEventListener("controllerchange", done);
+    });
+  }
+  const worker = sw.controller;
+  const ready = await askWorker(worker, { type: "CHECK_SHELL", repair }, repair ? 30000 : 3000);
+  if (worker === sw.controller) return ready === true;
+  // An update took over while the old worker was answering.
+  return (await askWorker(sw.controller, { type: "CHECK_SHELL" }, 3000)) === true;
+}
+
+function askWorker(worker, message, timeout) {
   if (!worker) return Promise.resolve(null);
   return new Promise((resolve) => {
     const channel = new MessageChannel();
@@ -299,9 +336,13 @@ export function shellInfo(waiting) {
       channel.port1.close();
       resolve(data);
     };
-    const timer = setTimeout(() => done(null), 1500);
+    const timer = setTimeout(() => done(null), timeout);
     channel.port1.onmessage = (event) => done(event.data ?? null);
-    worker.postMessage({ type: "GET_VERSION" }, [channel.port2]);
+    try {
+      worker.postMessage(message, [channel.port2]);
+    } catch {
+      done(null);
+    }
   });
 }
 

@@ -492,6 +492,9 @@ impl Tx {
     /// Starts a transaction. When that fails, the connection is opened again, once: no request
     /// has been made yet, so nothing can happen twice.
     async fn begin(stores: &[&str], write: bool) -> Result<Tx> {
+        if crate::single_file::storage_off() {
+            return Err(StoreError::Backend("Session-only reading".into()));
+        }
         let mut tx = Tx::start(stores, write).await;
         if tx.is_err() {
             if let Some(db) = DB.with(|db| db.borrow_mut().take()) {
@@ -1403,7 +1406,7 @@ async fn put_json(store: &IdbObjectStore, json: &str, key: Option<&str>) -> Resu
 }
 
 /// Writes a backup in one transaction. `plan` works out the change from the records as they are in it:
-/// another tab may have changed them since the reader saw the list. A plan with other lines than
+/// another tab may have changed them since the reader saw the list. A plan with different records than
 /// `shown` writes nothing and comes back, for the reader to look at.
 pub async fn restore(
     plan: &dyn Fn(&Device) -> Plan,
@@ -1413,17 +1416,17 @@ pub async fn restore(
     all_or_nothing(tx, async |tx| {
         let device = read_device(tx).await?;
         let plan = plan(&device);
-        if plan.lines != shown.lines {
+        if &plan != shown {
             return Ok(Err(plan));
         }
         let (stars, meta) = (tx.store(BOOKMARKS)?, tx.store(META)?);
         for (_, star) in &plan.stars {
             put_json(&stars, star, None).await?;
         }
-        for (key, value) in plan.writes.iter().flat_map(|write| &write.values) {
-            put_json(&meta, value, Some(key)).await?;
+        for value in plan.writes.iter().flat_map(|write| &write.values) {
+            put_json(&meta, &value.after, Some(&value.key)).await?;
         }
-        Ok(Ok(Undo::of(&plan, &device)))
+        Ok(Ok(plan.into_undo()))
     })
     .await
 }

@@ -91,7 +91,7 @@ pub async fn install(
     let plan = Rc::new(RefCell::new(InstallPlan::new(manifest.clone())?));
     let say = |phase: Phase| report(phase, plan.borrow().progress());
     // Held until this function returns, whatever the outcome.
-    let _lock = js::hold_install_lock().await.ok_or_else(another_tab)?;
+    let lock = js::hold_install_lock().await.ok_or_else(another_tab)?;
 
     let started = diagnostics::now();
     let started_at = js::now_ms();
@@ -231,7 +231,9 @@ pub async fn install(
     });
 
     // Only now is it safe to drop the previous library and any stale pending install.
-    prune_caches(&active, None).await;
+    if lock.exclusive() {
+        prune_caches(&active, None).await;
+    }
     report(Phase::Done, plan.borrow().progress());
     Ok(active)
 }
@@ -321,12 +323,21 @@ pub async fn cached_file_count(version: &str) -> usize {
 /// The marker goes only if it names this version, so a newer download is never forgotten. Another
 /// tab that is downloading keeps its files.
 pub async fn discard_pending(version: &str) {
-    let Some(_lock) = js::hold_install_lock().await else {
+    // The caller may have paused before a different tab finished this version. Only
+    // the records read under the exclusive install lock can authorize deletion.
+    let Some(_lock) = js::hold_install_lock()
+        .await
+        .filter(|lock| lock.exclusive())
+    else {
         return;
     };
-    let _ = content_cache::delete(&content_cache::cache_name(version)).await;
     if let Ok(Some(pending)) = store::pending_install().await
         && pending.content_version == version
+        && let Ok(active) = store::active_library().await
+        && active.is_none_or(|library| library.content_version != version)
+        && content_cache::delete(&content_cache::cache_name(version))
+            .await
+            .is_ok()
     {
         let _ = store::clear_pending_install().await;
     }

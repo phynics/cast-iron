@@ -102,6 +102,10 @@ COMMUNITY_USE = publication_license.COMMUNITY_USE
 # Publications whose reviewed legal basis names the Community Use Policy (corpus `legal.toml`).
 cup_publications = publication_license.cup_publications(legal.get("publication_licenses", []))
 outbound = re.compile(r"https?://|pathfinderwiki", re.IGNORECASE)
+coverage = library.read_json("coverage.json")
+issues.extend(publication_license.coverage_issues(coverage))
+if any(outbound.search(text) for text in strings(coverage)):
+    issues.append("Outbound address in coverage report")
 cup_named = 0
 counts = {}
 entries = library.entries()

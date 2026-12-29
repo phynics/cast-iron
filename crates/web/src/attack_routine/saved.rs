@@ -184,6 +184,9 @@ impl Roster {
                     sheet.who.has.natural |=
                         !sheet.who.has.seen && sheet.naturals().next().is_some();
                     sheet.routine = sheet.opening_routine();
+                } else {
+                    // Another tab can remove a feat or weapon while this turn is still open.
+                    sheet.settle();
                 }
                 sheet
             })
@@ -288,6 +291,20 @@ mod tests {
         let next = load(&text(&first));
         assert_eq!(next.current.who.name, "Wolf");
         assert_eq!(next.others[0].id, 0);
+    }
+
+    #[test]
+    fn audit_a_removed_feat_stops_affecting_the_retained_turn() {
+        let mut here = roster();
+        here.current.who.bab = 4;
+        here.current.who.primary = Some(here.current.weapons[1].0);
+        here.current.combat.power = true;
+        let mut there = here.clone();
+        there.current.who.has.power = false;
+        let next = here.restore(SavedCharacters::parse(&text(&there)).unwrap());
+        assert!(!next.current.combat.power);
+        there.current.combat.power = false;
+        assert_eq!(next.current.sequence(), there.current.sequence());
     }
 
     #[test]

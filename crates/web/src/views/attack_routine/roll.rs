@@ -278,10 +278,14 @@ fn sums(page: Page, roll: &Roll) -> AnyView {
     if !crit.is_empty() {
         lines.push(format!("Critical {crit}"));
     }
-    lines.extend(
-        math.extras(Timing::Roll)
-            .map(|extra| format!("+ {extra}, once per roll")),
-    );
+    lines.extend(math.extras(Timing::Roll).map(|extra| {
+        let prefix = if extra.starts_with(['+', '-', '−']) {
+            ""
+        } else {
+            "+ "
+        };
+        format!("{prefix}{extra}, once per roll")
+    }));
     lines.extend(
         (math.conditional_damage.iter())
             .map(|(label, value)| format!("{} {label}", signed(*value))),

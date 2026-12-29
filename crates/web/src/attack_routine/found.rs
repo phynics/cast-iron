@@ -81,6 +81,9 @@ impl Found {
             profile.set_kind(kind);
             if let Some(handling) = handling {
                 profile.handling = handling;
+            } else if entry.id.as_str() == "ref/eq-weapon/hand-crossbow" {
+                // The hand crossbow specifies light penalties for firing one in each hand.
+                profile.handling = Handling::Light;
             }
         }
         Some(Self {

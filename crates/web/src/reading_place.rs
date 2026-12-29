@@ -207,6 +207,9 @@ thread_local! {
 
 /// Starts to follow an entry that has just recorded its continue point. It ends with the page.
 pub fn follow(source: String, entry_id: EntryId) {
+    if crate::single_file::storage_off() {
+        return;
+    }
     READING.set(Some(Reading {
         source,
         entry_id,
@@ -278,6 +281,11 @@ fn leave_for_next_start() {
 /// the last page left when it closed. Neither event comes when the system ends the app at once;
 /// the place is then the one from the last time.
 pub fn install(version: &str) {
+    // Prepared can still read with damaged metadata. Keep the last good
+    // position for the next start that can store it.
+    if crate::single_file::storage_off() {
+        return;
+    }
     VERSION.set(version.to_string());
     if let Some(storage) = storage()
         && let Ok(Some(left)) = storage.get_item(CLOSED_KEY)

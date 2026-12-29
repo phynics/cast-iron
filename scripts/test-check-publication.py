@@ -32,6 +32,16 @@ LICENSE_ROWS = [
 ]
 
 
+class CoverageTests(unittest.TestCase):
+    def test_ledger_excerpts_stay_out_of_downloads(self):
+        label = "converter coverage [external-link]"
+        for key in ("excluded", "rejected", "resolved"):
+            row = {"path": "x", "reason": label + " excluded text"}
+            self.assertTrue(publication_license.coverage_issues({key: [row]}))
+            row["reason"] = "Included in the library" if key == "resolved" else label
+            self.assertEqual(publication_license.coverage_issues({key: [row]}), [])
+
+
 class CupPublicationTests(unittest.TestCase):
     def test_only_rows_naming_community_use_count(self):
         self.assertEqual(

@@ -60,6 +60,8 @@ extern "C" {
         scope: &str,
         on_waiting: &Function,
     ) -> Result<JsValue, JsValue>;
+    #[wasm_bindgen(js_name = checkOfflineShell, catch)]
+    pub async fn check_offline_shell(repair: bool) -> Result<JsValue, JsValue>;
     #[wasm_bindgen(js_name = checkShellUpdate, catch)]
     async fn check_shell_update_js() -> Result<JsValue, JsValue>;
     #[wasm_bindgen(js_name = applyShellUpdate)]

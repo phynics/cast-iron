@@ -38,7 +38,7 @@ impl Breakdown {
         total
     }
 
-    /// The damage of extra dice that come with this timing, without the condition or limit.
+    /// Extra damage with this timing, without the condition or limit.
     pub(crate) fn extras(&self, timing: Timing) -> impl Iterator<Item = &str> {
         self.extra
             .iter()
@@ -1019,6 +1019,9 @@ impl Worksheet {
             let modifier = self.ability(damage);
             let value = modifier.min(cap);
             let scaling = match weapon.scaling[slot.use_ as usize] {
+                Scaling::Auto if off && damage == Ability::Strength && !self.who.double_slice => {
+                    Scaling::Half
+                }
                 Scaling::Auto if slot.use_ == Use::Projectile => Scaling::Full,
                 Scaling::Auto if flurry && (self.routine == Routine::Original || weapon.monk()) => {
                     Scaling::Full
@@ -1099,7 +1102,19 @@ impl Worksheet {
                     term(&mut result.conditional_damage, &label, modifier.damage);
                 } else {
                     term(&mut result.attack, label, modifier.attack);
-                    term(&mut result.damage, label, modifier.damage);
+                    // Manyshot multiplies the hit, not once-per-roll damage.
+                    if result.arrows
+                        && modifier.extra.timing == Timing::Roll
+                        && modifier.damage != 0
+                    {
+                        result.extra.push(ExtraDamage {
+                            expression: format!("{} {label}", signed(modifier.damage)),
+                            timing: Timing::Roll,
+                            ..ExtraDamage::default()
+                        });
+                    } else {
+                        term(&mut result.damage, label, modifier.damage);
+                    }
                 }
                 let expression = modifier.extra.expression.trim();
                 if !expression.is_empty() {

@@ -1,5 +1,7 @@
 """Pure license-basis checks used by the publication screen."""
 
+from pathlib import Path
+
 COMMUNITY_USE = "legal#community-use"
 
 
@@ -68,4 +70,17 @@ def entry_issues(entry, known_sources, cup_sources):
         issues.append(f"Unreviewed source: {entry['id']}")
     if not has_license_basis(entry, cup_sources):
         issues.append(f"Missing OGL reference: {entry['id']}")
+    return issues
+
+def coverage_issues(report):
+    """Check every published ledger reason, including prose without a URL."""
+    table = Path(__file__).resolve().parents[1] / "sources/coverage-reasons.tsv"
+    allowed = {row.split("\t")[1] for row in table.read_text(encoding="utf8").splitlines()[1:]}
+    allowed.add("Other reasons")
+    issues = []
+    for name in ("excluded", "rejected", "resolved"):
+        labels = {"Included in the library"} if name == "resolved" else allowed
+        for row in report.get(name, []):
+            if row.get("reason") not in labels:
+                issues.append(f"Unreviewed coverage reason in {name} at {row.get('path')}")
     return issues

@@ -598,6 +598,28 @@ progress {
   color: var(--accent);
 }
 
+/* Brief setup feedback must not shift a saved position or intercept a tap. */
+.offline-message {
+  position: fixed;
+  z-index: 4;
+  inset-block-end: var(--space-3);
+  inset-inline: var(--space-3);
+  margin-inline: auto;
+  width: fit-content;
+  max-width: calc(100% - 2 * var(--space-3));
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--control-edge);
+  border-radius: var(--radius-panel);
+  background: var(--surface-2);
+  pointer-events: none;
+}
+
+@media (max-width: 47.99rem) {
+  .offline-message {
+    inset-block-end: calc(var(--nav-h) + env(safe-area-inset-bottom) + var(--space-3));
+  }
+}
+
 .status {
   min-height: 1.5em;
   color: var(--ink-muted);

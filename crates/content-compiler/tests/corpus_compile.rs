@@ -413,7 +413,7 @@ fn a_resolved_exclusion_moves_to_the_resolved_list_and_an_orphan_stops_the_build
             "path": "json/example.json",
             "was": "excluded",
             "entries": ["ref/rule/combat"],
-            "reason": "ships now. Refs #36."
+            "reason": "Included in the library"
         }])
     );
     assert!(after.contains("## Resolved records (1)"), "{after}");
@@ -472,7 +472,7 @@ fn a_resolved_row_moves_a_rejected_record_to_the_resolved_list() {
             "path": "json/domains.json#sun",
             "was": "rejected",
             "entries": ["ref/rule/combat"],
-            "reason": "ships now. Refs #103."
+            "reason": "Included in the library"
         }])
     );
     assert_eq!(paths(&json, "rejected"), ["json/domains.json#moon"]);

@@ -1,8 +1,8 @@
 ---
 title: "The Legal page gives plain exclusion reasons"
 date: 2026-12-23
-status: current
-superseded_by: []
+status: partly-superseded
+superseded_by: ["2026-12-29-keep-exclusion-excerpts-out-of-downloads"]
 issues: [995]
 prs: []
 area: licensing
