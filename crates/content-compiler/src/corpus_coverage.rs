@@ -94,6 +94,31 @@ pub fn derive(
     })
 }
 
+/// Keep the evidence in the pinned ledger and local reports. Only reviewed labels
+/// travel with the app: a reason may quote the entire passage it excludes.
+pub(crate) fn for_publication(coverage: &mut CoverageReport) {
+    let categories: Vec<_> = include_str!("../../../sources/coverage-reasons.tsv")
+        .lines()
+        .skip(1)
+        .map(|line| line.split_once('\t').expect("prefix and public reason"))
+        .collect();
+    for reason in coverage
+        .excluded
+        .iter_mut()
+        .map(|row| &mut row.reason)
+        .chain(coverage.rejected.iter_mut().map(|row| &mut row.reason))
+    {
+        *reason = categories
+            .iter()
+            .find(|(prefix, _)| reason.starts_with(prefix))
+            .map_or("Other reasons", |(_, label)| *label)
+            .to_owned();
+    }
+    for row in &mut coverage.resolved {
+        row.reason = "Included in the library".into();
+    }
+}
+
 /// Bytes of the backlink descriptor plus every shard, as the packaging step counts them.
 fn backlinks_bytes(built: &backlinks::Built) -> Result<u64, String> {
     let mut bytes = serde_json::to_vec(&built.index)
@@ -112,6 +137,35 @@ mod tests {
         Block, EntryId, EntryKind, EntryReference, Inline, ParagraphStyle, Relation, RelationKind,
         TypedFields,
     };
+
+    #[test]
+    fn published_reasons_never_copy_the_excluded_text() {
+        let mut report = CoverageReport {
+            excluded: vec![Exclusion {
+                path: "x".into(),
+                records: 2,
+                reason: "converter coverage [external-link] omitted text and https://example.org"
+                    .into(),
+            }],
+            rejected: vec![Rejection {
+                path: "y".into(),
+                reason: "unrecognized omitted text".into(),
+            }],
+            ..Default::default()
+        };
+        for_publication(&mut report);
+        assert_eq!(
+            report.excluded[0].reason,
+            "converter coverage [external-link]"
+        );
+        assert_eq!(report.excluded[0].records, 2);
+        assert_eq!(report.rejected[0].reason, "Other reasons");
+        assert!(
+            !serde_json::to_string(&report)
+                .unwrap()
+                .contains("omitted text")
+        );
+    }
 
     fn entry(id: &str, kind: EntryKind, sources: &[&str], target: Option<&str>) -> RuleEntry {
         let mut entry = RuleEntry {

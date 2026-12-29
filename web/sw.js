@@ -116,10 +116,27 @@ self.addEventListener("message", (event) => {
   if (!message || typeof message !== "object") return;
   if (message.type === "SKIP_WAITING") {
     event.waitUntil(self.skipWaiting());
+  } else if (message.type === "CHECK_SHELL" && event.ports[0]) {
+    const reply = (ready) => event.ports[0].postMessage(ready);
+    event.waitUntil(checkShell(message.repair === true).then(reply, () => reply(false)));
   } else if (message.type === "GET_VERSION" && event.ports[0]) {
     event.ports[0].postMessage({ version: VERSION, date: DATE, release: RELEASE });
   }
 });
+
+// A controlling worker can outlive its cached files. The install verified their
+// hashes. Check presence without fetching anything unless the reader asks to retry.
+async function checkShell(repair) {
+  if (DEV || (!repair && !(await caches.has(SHELL_CACHE)))) return false;
+  const cache = await caches.open(SHELL_CACHE);
+  const stored = new Set((await cache.keys()).map((request) => request.url));
+  for (const [url, sha] of SHELL_URLS) {
+    if (stored.has(url)) continue;
+    if (!repair) return false;
+    await cache.put(url, await shellFile(url, sha));
+  }
+  return true;
+}
 
 self.addEventListener("fetch", (event) => {
   const request = event.request;

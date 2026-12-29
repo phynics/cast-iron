@@ -58,7 +58,7 @@ in its one record.
 2. A higher number in `cast_iron_backup` is refused with the advice to update the app. Nothing else in such
    a file is read.
 3. Every part is checked before anything is written. One wrong star, id, book list or tool name refuses the
-   whole file.
+   whole file. A book id cannot appear in both the on and off lists.
 4. What is only unknown is no error. A star with an unknown id or kind is kept. The record of an unknown
    tool is kept, and the next backup holds it again. An unknown setting, an unknown part, and a record that
    its tool cannot read are named and left out.

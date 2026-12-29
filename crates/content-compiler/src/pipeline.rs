@@ -349,7 +349,9 @@ pub fn package(
         return Err("spell list round trip changed a detail".to_string().into());
     }
     files.insert("legal.json".into(), json_bytes(&legal)?);
-    files.insert("coverage.json".into(), json_bytes(&coverage)?);
+    let mut public_coverage = coverage.clone();
+    crate::corpus_coverage::for_publication(&mut public_coverage);
+    files.insert("coverage.json".into(), json_bytes(&public_coverage)?);
     files.insert("search.bin".into(), search_bin);
     let printings = crate::printings::build(&entries, &catalog, &books, &relations, &option_groups);
     files.insert("printings.json".into(), json_bytes(&printings)?);

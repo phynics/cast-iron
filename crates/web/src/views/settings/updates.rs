@@ -286,7 +286,6 @@ fn library_rows(app: AppCtx, updates: UpdateCtx, sheets: Sheets, has_check: bool
         Offer::Running => {
             let text = match phase.get() {
                 Phase::Downloading => format!("Downloading {}", name.get()),
-                Phase::Done => "The library is installed and ready for offline use.".into(),
                 phase => phase.label().to_string(),
             };
             text.into_any()

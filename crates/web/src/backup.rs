@@ -389,6 +389,12 @@ pub fn read(text: &str) -> Result<Backup, Refusal> {
         books: part(&mut parts, "books")?,
         ..Backup::default()
     };
+    // Check the raw ids first. Two distinct historical books can legitimately
+    // have different choices even when the current library merges their sources.
+    let enabled: BTreeSet<_> = cast_iron_sort::set_of(backup.books.on.iter());
+    if backup.books.off.iter().any(|id| enabled.contains(id)) {
+        return Err(Refusal::Damaged);
+    }
     let headings: Vec<Star> = part(&mut parts, "heading_stars")?;
     if backup.stars.iter().any(|star| star.id.anchor.is_some())
         || headings.iter().any(|star| star.id.anchor.is_none())
@@ -433,8 +439,15 @@ pub struct Line {
 pub struct Write {
     /// What the reader calls them.
     pub label: String,
-    /// Each key with its new JSON.
-    pub values: Vec<(String, String)>,
+    pub values: Vec<RecordChange>,
+}
+
+/// Remember exactly what the reader agreed to replace, even if its count stays the same.
+#[derive(Debug, Clone, PartialEq)]
+pub struct RecordChange {
+    pub key: String,
+    pub before: Option<String>,
+    pub after: String,
 }
 
 /// What a restore does.
@@ -450,12 +463,40 @@ pub struct Plan {
 }
 
 impl Plan {
-    fn write(&mut self, label: String, text: String, values: Vec<(String, String)>) {
+    fn write(
+        &mut self,
+        device: &Device,
+        label: String,
+        text: String,
+        values: Vec<(String, String)>,
+    ) {
         self.lines.push(Line {
             label: label.clone(),
             text,
         });
+        let values = values
+            .into_iter()
+            .map(|(key, after)| RecordChange {
+                before: device.meta.get(&key).cloned(),
+                key,
+                after,
+            })
+            .collect();
         self.writes.push(Write { label, values });
+    }
+
+    pub fn into_undo(mut self) -> Undo {
+        // A missing setting or tool must be restored to its default so other
+        // open pages pick up the undo. Compare the actual record until commit.
+        for change in self.writes.iter_mut().flat_map(|write| &mut write.values) {
+            if change.before.is_none() {
+                change.before = default_of(&change.key);
+            }
+        }
+        Undo {
+            stars: self.stars,
+            writes: self.writes,
+        }
     }
 }
 
@@ -480,7 +521,7 @@ pub fn plan(backup: &Backup, device: &Device, here: &Here<'_>) -> Plan {
         let now = (setting.read)(now.unwrap_or(setting.default));
         if now.is_none_or(|(now, _)| now != shown) {
             let values = vec![(name.clone(), value)];
-            plan.write(setting.label.into(), shown.into(), values);
+            plan.write(device, setting.label.into(), shown.into(), values);
         }
     }
     let unknown = backup.unknown.iter().map(|name| words(name));
@@ -568,7 +609,12 @@ fn plan_books(plan: &mut Plan, books: &Books, device: &Device, here: &Here<'_>) 
     if known != known_now {
         values.push((store::KEY_KNOWN_THIRD_PARTY.into(), to_json(&known)));
     }
-    plan.write("Books".into(), upper_first(&text.join(", ")), values);
+    plan.write(
+        device,
+        "Books".into(),
+        upper_first(&text.join(", ")),
+        values,
+    );
 }
 
 fn plan_tools(plan: &mut Plan, backup: &Backup, device: &Device) {
@@ -602,7 +648,7 @@ fn plan_tools(plan: &mut Plan, backup: &Backup, device: &Device) {
             }
         }
         let values = vec![(tool.key.to_string(), to_json(raw))];
-        plan.write(tool.label.into(), text, values);
+        plan.write(device, tool.label.into(), text, values);
     }
     for (name, raw) in &backup.tools {
         if TOOLS.iter().any(|tool| tool.name == name) {
@@ -614,7 +660,12 @@ fn plan_tools(plan: &mut Plan, backup: &Backup, device: &Device) {
             Some(_) => "kept for a newer app version, replaces the one here",
             None => "kept for a newer app version",
         };
-        plan.write(words(name), upper_first(text), vec![(key, to_json(raw))]);
+        plan.write(
+            device,
+            words(name),
+            upper_first(text),
+            vec![(key, to_json(raw))],
+        );
     }
 }
 
@@ -636,40 +687,10 @@ fn upper_first(text: &str) -> String {
 pub struct Undo {
     /// The stars that it added, by id, as JSON.
     pub stars: Vec<(String, String)>,
-    pub writes: Vec<Undone>,
-}
-
-/// One [`Write`] with what stood there before.
-#[derive(Debug, Clone, PartialEq)]
-pub struct Undone {
-    pub label: String,
-    pub values: Vec<UndoneValue>,
-}
-
-#[derive(Debug, Clone, PartialEq)]
-pub struct UndoneValue {
-    pub key: String,
-    pub before: Option<String>,
-    pub after: String,
+    pub writes: Vec<Write>,
 }
 
 impl Undo {
-    pub fn of(plan: &Plan, device: &Device) -> Self {
-        let value = |(key, after): &(String, String)| UndoneValue {
-            key: key.clone(),
-            before: device.meta.get(key).cloned().or_else(|| default_of(key)),
-            after: after.clone(),
-        };
-        let undone = |write: &Write| Undone {
-            label: write.label.clone(),
-            values: write.values.iter().map(value).collect(),
-        };
-        Self {
-            stars: plan.stars.clone(),
-            writes: plan.writes.iter().map(undone).collect(),
-        }
-    }
-
     /// The ids of the added stars that are still there. An entry that the reader has starred again
     /// since has another time, and stays.
     pub fn stars_to_remove(&self, device: &Device) -> Vec<&str> {
@@ -682,7 +703,7 @@ impl Undo {
 
     /// What can go back, and the names of what cannot: a record that has changed since holds newer
     /// work, which stays.
-    pub fn split(&self, device: &Device) -> (Vec<&UndoneValue>, Vec<String>) {
+    pub fn split(&self, device: &Device) -> (Vec<&RecordChange>, Vec<String>) {
         let (mut back, mut stay) = (Vec::new(), Vec::new());
         for write in &self.writes {
             let stands = (write.values.iter())

@@ -1,0 +1,35 @@
+Ledger reason prefix	Public reason
+converter coverage [ability-order-metadata]	converter coverage [ability-order-metadata]
+converter coverage [ability-structure-metadata]	converter coverage [ability-structure-metadata]
+converter coverage [addendum-reminder-omitted]	converter coverage [addendum-reminder-omitted]
+converter coverage [external-class-options]	converter coverage [external-class-options]
+converter coverage [external-link]	converter coverage [external-link]
+converter coverage [jump-list-metadata]	converter coverage [jump-list-metadata]
+converter coverage [layout-container]	converter coverage [layout-container]
+converter coverage [layout-separator]	converter coverage [layout-separator]
+converter coverage [non-entry-link]	converter coverage [non-entry-link]
+converter coverage [optional-rules-container]	converter coverage [optional-rules-container]
+converter coverage [presentation-icon]	converter coverage [presentation-icon]
+converter coverage [presentation-strike]	converter coverage [presentation-strike]
+converter coverage [publication-derived]	converter coverage [publication-derived]
+converter coverage [reference-outside-sample]	converter coverage [reference-outside-sample]
+converter coverage [reference-to-failed-record]	converter coverage [reference-to-failed-record]
+converter coverage [source-reference]	converter coverage [source-reference]
+converter coverage [unattributed-aggregate-record]	converter coverage [unattributed-aggregate-record]
+converter derived exclusion	converter derived exclusion
+converter native exclusion	converter native exclusion
+no publication with a Section 15 notice	no publication with a Section 15 notice
+legacy alias	legacy alias
+PSRD carry-over	PSRD carry-over
+out of scope	out of scope
+Product Identity and outbound-link	Product Identity and outbound-link
+references to legally excluded	references to legally excluded
+Paizo Blog	Paizo Blog
+converter	converter could not include this record
+duplicate of	duplicate of another entry
+1 footnote	1 footnote removed
+1 inline	1 inline note removed
+1 paragraph	1 paragraph removed
+4 page-citation	4 page-citation notes removed
+The corpus leaves out	Background text omitted
+stays out	Record excluded after review

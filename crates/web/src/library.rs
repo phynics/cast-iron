@@ -368,7 +368,8 @@ impl Library {
         } else {
             String::new()
         };
-        let need_id_migration = !aliases_sha256.is_empty()
+        let need_id_migration = !storage_off()
+            && !aliases_sha256.is_empty()
             && boot_meta.id_migration_sha256.as_deref() != Some(aliases_sha256.as_str());
         let aliases = if need_id_migration {
             Some(load_aliases_from_cache(&cache, &manifest).await?)
@@ -435,6 +436,9 @@ impl Library {
         );
         // A refused transaction is not fatal: every read still resolves the old id, and the
         // next load retries. Settings shows the non-blocking conversion notice meanwhile.
+        if storage_off() {
+            return Ok(library);
+        }
         if need_id_migration {
             let migration = library.migrate_stored_ids().await;
             if conversion_is_pending(&migration) {

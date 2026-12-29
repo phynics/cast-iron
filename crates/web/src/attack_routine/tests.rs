@@ -1562,3 +1562,75 @@ fn clear_turn_takes_the_changes_of_single_rolls_and_one_undo_brings_them_back() 
     sheet.undo_rolls();
     assert_eq!(sheet, turn);
 }
+
+#[test]
+fn audit_manyshot_applies_flat_precision_once_per_roll() {
+    let (mut sheet, _) = armed();
+    sheet.who.primary = Some(sheet.add_weapon(Weapon {
+        base: "1d8".into(),
+        ..weapon("Bow", Family::Bow)
+    }));
+    sheet.combat.many = true;
+    sheet.modifiers.push((
+        1,
+        Modifier {
+            name: "Precision".into(),
+            scope: Scope::All,
+            attack: 1,
+            damage: 4,
+            extra: ExtraDamage {
+                timing: Timing::Roll,
+                ..ExtraDamage::default()
+            },
+        },
+    ));
+    let sequence = sheet.sequence();
+    let first = math(&sequence, Source::Primary(0));
+    assert_eq!(first.bonus(), 10);
+    assert_eq!(
+        first.damage(false),
+        "2 × (1d8) +4 Precision (once per roll)"
+    );
+    assert_eq!(math(&sequence, Source::Primary(1)).damage_total(), "1d8+4");
+    sheet.modifiers[0].1.extra.timing = Timing::Hit;
+    assert_eq!(
+        math(&sheet.sequence(), Source::Primary(0)).damage(false),
+        "2 × (1d8+4)"
+    );
+}
+
+#[test]
+fn audit_hand_crossbows_use_two_light_weapon_penalties() {
+    let entry = serde_json::from_str(r#"{"id":"ref/eq-weapon/hand-crossbow","title":"Hand crossbow","weapon":{"kind":"crossbow","class":"ranged","damage":[{"size":"medium","ends":["1d4"]}],"critical":[{"from":19,"multiplier":2}]}}"#).unwrap();
+    let hand = Found::new(entry).unwrap().weapon(false);
+    let mut sheet = Worksheet::default();
+    sheet.who.bab = 1;
+    sheet.who.dexterity = 3;
+    sheet.who.primary = Some(sheet.add_weapon(hand.clone()));
+    sheet.who.off = Some(sheet.add_weapon(hand));
+    sheet.set_grip(Grip::Pair);
+    sheet.who.fighting = Fighting::Basic;
+    assert_eq!(bonuses(&sheet.sequence()), [2, 2]);
+    sheet.weapons[1].1.handling = Handling::One;
+    assert_eq!(bonuses(&sheet.sequence()), [0, 0]);
+}
+
+#[test]
+fn audit_off_hand_sling_halves_only_positive_strength() {
+    let (mut sheet, _) = armed();
+    sheet.set_grip(Grip::Pair);
+    sheet.who.off = Some(sheet.add_weapon(Weapon {
+        base: "1d4".into(),
+        ..weapon("Sling", Family::Sling)
+    }));
+    let damage = |sheet: &Worksheet| math(&sheet.sequence(), Source::Off(0)).damage_total();
+    assert_eq!(damage(&sheet), "1d4+2");
+    sheet.who.double_slice = true;
+    assert_eq!(damage(&sheet), "1d4+4");
+    sheet.who.double_slice = false;
+    sheet.who.strength = -3;
+    assert_eq!(damage(&sheet), format!("1d4{}", signed(-3)));
+    sheet.who.strength = 4;
+    sheet.weapons[1].1.scaling[Use::Projectile as usize] = Scaling::Full;
+    assert_eq!(damage(&sheet), "1d4+4");
+}

@@ -198,4 +198,7 @@ largest_file_bytes = 30860000
 # brings the reader to 5,602,846 bytes. Keep about 4 KB of room.
 # Book navigation (#1344) and verified printing labels (#695) together
 # bring the reader to 5,607,351 bytes, up 4,505 since #1329. Keep about 4 KB of room.
-wasm_bytes = 5611400
+# Checking offline readiness and repairing app files, verifying restore records,
+# and fixing attack calculations (#1352) add 7,929 bytes over the 1.8.0 candidate
+# at cd8af430. Measured 5,616,245 bytes. The reviewed limit leaves 2,055 bytes.
+wasm_bytes = 5618300

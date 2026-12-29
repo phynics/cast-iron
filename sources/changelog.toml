@@ -31,6 +31,14 @@ app = [
   "Expand a shared title in Refers to or Mentioned in to choose which entry to open.",
   "Open Rituals from Spells and Monster rules from Creatures.",
   "On iPhone, opening a search result is less likely to skip past the title.",
+  "Resuming an old download in another tab keeps the library you already installed.",
+  "Restore asks again if another tab edited the data you’re replacing.",
+  "A backup that lists a book as both on and off is refused.",
+  "If the app cannot open offline yet, retry setup without downloading the library again.",
+  "Prepared Cast Iron can still open when saved book choices cannot be read.",
+  "Library coverage shows why material was left out without quoting the removed text.",
+  "Attack routine counts precision damage once for Manyshot and corrects hand crossbow and sling bonuses.",
+  "Removing a feat in another tab also removes its effects from the current turn.",
 ]
 library = [
   "Equipment entries have corrected prices, statistics and Archives of Nethys links.",
