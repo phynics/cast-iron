@@ -19,11 +19,15 @@
 
 [[release]]
 version = "1.8.1"
-corpus = "v1.2.0"
+corpus = "v1.2.1"
 app = [
   "The coverage report counts distinct source paths and shows how many publications contribute entries.",
 ]
-library = []
+library = [
+  "Gozreh’s entry explains how to prepare whispering wind to carry a message through water.",
+  "Improved Familiars clarifies when you can choose a clockwork or fey-touched familiar.",
+  "Thought Thief and Deadeye Devotee now follow the original article more closely.",
+]
 
 [[release]]
 version = "1.8.0"
