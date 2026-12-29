@@ -90,6 +90,34 @@ test("Prepared Cast Iron opens from disk, searches and opens an entry", async ({
   expect(asked).toEqual([]);
 });
 
+test("Prepared Cast Iron opens a pasted website link from Search, without a network", async ({ openProfile }) => {
+  const context = await openProfile({ offline: true });
+  const page = await context.newPage();
+  const asked = await openFile(page);
+  await expect(page.getByText("Open a Cast Iron link")).toHaveCount(0);
+  await page.goto(at("#/search"));
+  const field = page.locator("#search-input");
+  const open = page.getByRole("button", { name: "Open link", exact: true });
+  await field.fill(WEBSITE + "#/entry/ref/spell/fireball");
+  await expect(open).toBeVisible();
+  await field.press("Enter");
+  await expect(page.getByRole("heading", { level: 1, name: "Fireball" })).toBeVisible();
+  await expect(page.locator("main")).toContainText("1d6 points of fire damage per caster level");
+  expect(new URL(page.url()).hash).toBe("#/entry/ref/spell/fireball");
+  expect(page.url().startsWith("file:")).toBe(true);
+  // A list link needs the library, which the file carries.
+  await page.goBack();
+  await field.fill(WEBSITE + "#/search?q=fire&kind=spell&shared=1");
+  await open.click();
+  await waitResults(page, "fire");
+  await expect(field).toHaveValue("fire");
+  // An address of another site is refused and goes nowhere.
+  await field.fill("https://example.invalid/#/entry/ref/spell/fireball");
+  await field.press("Enter");
+  await expect(page.getByRole("alert")).toContainText("Use a Cast Iron link");
+  expect(asked).toEqual([]);
+});
+
 test("Prepared Cast Iron reads without storage and says once that it keeps nothing", async ({ openProfile }) => {
   const context = await openProfile({ offline: true });
   await context.addInitScript(() => {
