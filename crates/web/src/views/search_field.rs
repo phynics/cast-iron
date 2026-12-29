@@ -27,6 +27,8 @@ pub struct Wired {
 #[derive(Clone, Copy)]
 pub struct SearchField {
     pub text: RwSignal<String>,
+    // A draft address never becomes a query, even if a previous debounce fires.
+    pub link: RwSignal<Option<String>>,
     pub input: NodeRef<leptos::html::Input>,
     pub placeholder: RwSignal<String>,
     bar: NodeRef<leptos::html::Form>,
@@ -47,6 +49,7 @@ impl SearchField {
     pub fn provide() -> Self {
         let field = Self {
             text: RwSignal::new(String::new()),
+            link: RwSignal::new(None),
             input: NodeRef::new(),
             placeholder: RwSignal::new(String::new()),
             bar: NodeRef::new(),
@@ -62,6 +65,7 @@ impl SearchField {
         self.wired.set_value(Some(wired));
         on_cleanup(move || {
             self.wired.try_set_value(None);
+            self.link.try_set(None);
         });
     }
 
@@ -171,7 +175,7 @@ pub fn SearchBar() -> impl IntoView {
         }
     };
     view! {
-        <form class="search-bar" role="search" node_ref=field.bar
+        <form id="search-form" class="search-bar" role="search" node_ref=field.bar
             hidden=move || !field.route.with(on_search)
             on:submit=move |ev| {
                 ev.prevent_default();
@@ -189,9 +193,15 @@ pub fn SearchBar() -> impl IntoView {
                     autocapitalize="off"
                     spellcheck="false"
                     enterkeyhint="search"
-                    prop:value=move || text.get()
+                    prop:value=move || field.link.get().unwrap_or_else(|| text.get())
                     on:input=move |ev| {
-                        text.set(event_target_value(&ev));
+                        let value = event_target_value(&ev);
+                        if super::share_entry::looks_like_link(&value) {
+                            field.link.set(Some(value));
+                        } else {
+                            text.set(value);
+                            field.link.set(None);
+                        }
                         field.ask(|wired| wired.typed);
                     }
                     on:keydown=move |ev| {
@@ -213,10 +223,11 @@ pub fn SearchBar() -> impl IntoView {
                         }
                     }
                 />
-                <Show when=move || text.with(|text| !text.is_empty())>
+                <Show when=move || field.link.with(Option::is_some) || text.with(|text| !text.is_empty())>
                     <button class="search-clear" type="button" aria-label="Clear search"
                         on:click=move |_| {
                             text.set(String::new());
+                            field.link.set(None);
                             field.ask(|wired| wired.flush);
                             field.focus();
                         }>
