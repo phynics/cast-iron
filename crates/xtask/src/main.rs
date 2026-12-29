@@ -41,6 +41,7 @@ cargo xtask <command>
   check-book-slots [--base REF]
                              Fail unless sources/published-books.txt keeps every id line that
                              REF (default origin/main) has, in place; only appends are allowed
+  decode-catalog             Decode catalog.bin from stdin to JSON using the client reader
   entries-round-trip [dir]   Read every entry shard of a compiled library (default
                              generated/content) with the client's reader, write it again and
                              fail unless the bytes match. `content` runs it after the compile
@@ -80,6 +81,15 @@ cargo xtask <command>
 
 type Result<T = ()> = std::result::Result<T, String>;
 
+fn decode_catalog() -> Result {
+    let mut data = Vec::new();
+    std::io::stdin()
+        .read_to_end(&mut data)
+        .map_err(|e| e.to_string())?;
+    let catalog = cast_iron_schema::Catalog::decode_binary(&data)?;
+    serde_json::to_writer(std::io::stdout().lock(), &catalog).map_err(|e| e.to_string())
+}
+
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let result = match args.first().map(String::as_str) {
@@ -87,6 +97,7 @@ fn main() -> ExitCode {
         Some("corpus-tree-hash") => corpus_tree_hash(&args[1..]),
         Some("content") => content(&args[1..]),
         Some("spell-parity") if args.len() == 1 => spell_parity(),
+        Some("decode-catalog") if args.len() == 1 => decode_catalog(),
         Some("entries-round-trip") => match &args[1..] {
             [] => entries_round_trip(&root().join("generated/content")),
             [dir] => entries_round_trip(Path::new(dir)),
