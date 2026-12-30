@@ -3,7 +3,7 @@
 use crate::facets::facet_label;
 use crate::forms::Spell;
 use crate::library::{Library, use_library};
-use crate::list_filter::{FacetValue, Names, RowFacets, needle};
+use crate::list_filter::{FacetValue, RowFacets, needle};
 use crate::route::{Route, use_route};
 use crate::views::categories::CREATURE_SIZE_MENU;
 use crate::views::crumbs::{Crumb, Crumbs};
@@ -11,7 +11,7 @@ use crate::views::filter_menu::MenuSpec;
 use crate::views::fresh::IntoFresh as _;
 use crate::views::list_controls::TITLE_ID;
 use crate::views::live_list::{Facets, RouteWith};
-use crate::views::name_filter::NameEdit;
+use crate::views::name_filter::{NameEdit, RuleNames};
 use crate::views::util::{local_resource, set_title, sort_key};
 use cast_iron_schema::EntryId;
 use cast_iron_schema::forms::AnimalForm;
@@ -172,10 +172,13 @@ fn list(library: &Library, forms: &[AnimalForm], spell: Spell) -> AnyView {
     let (items, facets) = rows(library, forms, spell);
     let second = (spell == Spell::First).then(|| {
         let (more, fields) = rows(library, forms, Spell::Second);
-        (Names::new(more.iter().map(|r| r.title.as_str())), fields)
+        (
+            RuleNames::new(more.iter().map(|row| (&row.id, row.title.as_str()))),
+            fields,
+        )
     });
     let total = items.len();
-    let names = Names::new(items.iter().map(|row| row.title.as_str()));
+    let names = RuleNames::new(items.iter().map(|row| (&row.id, row.title.as_str())));
     let route = use_route();
     let state = Memo::new(
         move |previous: Option<&(Facets, String)>| match route.get() {

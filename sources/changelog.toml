@@ -20,7 +20,10 @@
 [[release]]
 version = "1.9.0"
 corpus = "v1.2.2"
-app = ["Install and manage a local rules language pack offline from Reading settings."]
+app = [
+  "Install and manage a local rules language pack offline from Reading settings.",
+  "Find rules by either name offline with an installed German pack.",
+]
 library = []
 
 [[release]]

@@ -394,8 +394,12 @@ fn page(
         .then(|| super::stat_search::Scope::new(library, wanted, edit));
     // Which rows the name leaves, then which the choices leave. The titles are made ready to
     // compare once, when the reader first types.
+    #[cfg(not(feature = "single-file"))]
+    let language = crate::rules_language::use_rules_language();
     let named = {
         let (all, names) = (all.clone(), Shared::new(OnceCell::<Names>::new()));
+        #[cfg(not(feature = "single-file"))]
+        let revisions = revisions.clone();
         Memo::new(move |_| {
             wanted.with(|needle| {
                 if needle.is_empty() {
@@ -409,11 +413,31 @@ fn page(
                 let names =
                     names.get_or_init(|| Names::new(all.iter().map(|stub| stub.title.as_str())));
                 // `air elemental` adds `Elemental, Air, Large` too.
-                if kind == EntryKind::Creature {
+                let named = if kind == EntryKind::Creature {
                     names.matching_words(needle)
                 } else {
                     names.matching(needle)
-                }
+                };
+                #[cfg(not(feature = "single-file"))]
+                let named = {
+                    let mut named = named;
+                    crate::list_filter::include_localized_names(
+                        language,
+                        needle,
+                        kind == EntryKind::Creature,
+                        &mut named,
+                        all.iter().map(|stub| {
+                            let revision = revisions
+                                .as_ref()
+                                .and_then(|state| state.view().in_force(&stub.id))
+                                .filter(|active| active.is_revised())
+                                .map(|active| &active.revision);
+                            (&stub.id, revision)
+                        }),
+                    );
+                    named
+                };
+                named
             })
         })
     };
