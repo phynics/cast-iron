@@ -18,7 +18,8 @@ places tests still holds for Playwright 1.65.2.
   In the 12 latest full runs, shard 1 reached the 20-minute limit five times. A cancelled shard makes the
   whole run `cancelled`.
 - **Measurement.** The test durations come from the shard logs of three full runs: 52722271041,
-  52664795077 and 52717562266. They add up to 53, 51 and 57 minutes. The simulation takes the group order
+  52664795077 and 52717562266. They add up to 52.5, 50.0 and 56.6 minutes over 1,286 tests. The suite has
+  1,288 tests now; one without a logged duration counts with the mean. The simulation takes the group order
   from Playwright itself and gives the shard sizes that `playwright test --list --shard` prints for the
   current weights: 440, 420, 146 and 282 tests.
 

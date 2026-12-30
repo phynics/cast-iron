@@ -302,7 +302,7 @@ jobs:
     runs-on: ubuntu-latest
     # The image carries the Playwright version's browsers and system libraries, so
     # the job installs neither. Keep its tag equal to the lock file (checked by the
-    # Rust job). Across three full runs of 1.8.x the tests add up to 51 to 57 minutes,
+    # Rust job). Across three full runs of 1.8.x the tests add up to 50 to 57 minutes,
     # and with four shards the longest job took 20.0 of its 20 minutes. Five shards
     # should put the longest job at 12 to 14 minutes. The limit only cuts a hang.
     container:
@@ -334,8 +334,8 @@ jobs:
           PLAYWRIGHT_BLOB_OUTPUT_DIR: blob-report
           # Playwright's shard weights, one per shard, as shares of the test count.
           # Shards 1 to 3 hold the desktop tests that share one installed library.
-          # Shard 4 holds the tests that install the library in each test, which are
-          # slower, so it gets a smaller share. Shard 5 holds the mobile project.
+          # Shard 4 holds mostly the tests that install the library in each test, which
+          # are slower, so it gets a smaller share. Shard 5 holds the mobile project.
           # Measure again before changing the weights or the shard count.
           PWTEST_SHARD_WEIGHTS: "6:5:6:4:6"
         run: >-
