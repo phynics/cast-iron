@@ -1,6 +1,6 @@
 # Status
 
-Updated 2026-12-29. This page says what readers have now. The history is a log with one file per entry in [`docs/status/`](status/README.md). Decisions are in [`docs/decisions/`](decisions/README.md). Open work is in [GitHub Issues](https://github.com/phynics/cast-iron/issues).
+Updated 2026-12-30. This page says what readers have now. The history is a log with one file per entry in [`docs/status/`](status/README.md). Decisions are in [`docs/decisions/`](decisions/README.md). Open work is in [GitHub Issues](https://github.com/phynics/cast-iron/issues).
 
 Only the pull request that records a release edits this page ([releasing.md](releasing.md)).
 
@@ -8,17 +8,17 @@ Only the pull request that records a release edits this page ([releasing.md](rel
 
 | | |
 |---|---|
-| Version | [`v1.8.1`](https://github.com/phynics/cast-iron/releases/tag/v1.8.1), published 2026-12-29 |
-| Commit | `ce84e04907b3fbf44fbca29017dbef891acd0a34`, the tip of `release` |
+| Version | [`v1.8.2`](https://github.com/phynics/cast-iron/releases/tag/v1.8.2), published 2026-12-30 |
+| Commit | `f4d71ae1d9e3616eec76d599be062c294eaa040a`, the tip of `release` |
 | Corpus | `phynics/cast-iron-data` tag `v1.2.1`, corpus format 4 |
 | Content version | `vca3dffcad4b992a6` |
 | Library | 32,254 entries, 445 publications, 445 books |
 | Formats | `SCHEMA_VERSION` 11, `INDEX_FORMAT_VERSION` 3 |
-| Checks | [Release entry](status/2026-12-29-release-1-8-1.md) covers CI, Pages, upgrade and live checks |
+| Checks | [Release entry](status/2026-12-30-release-1-8-2.md) covers CI, Pages, upgrade and live checks |
 
 In Settings, open **About Cast Iron**, choose **Check now**, then **Reload app**.
-The previous library stays installed until you choose **Download library update**
-and the app verifies the new files.
+If you have 1.8.1, the library stays the same. Paste a Cast Iron link into
+Search to open a rule, heading or filtered list, even offline.
 
 The [feature freeze](decisions/2026-12-29-feature-freeze.md) is in effect.
 Only fixes and small improvements land while we prepare for the Golden Release.
