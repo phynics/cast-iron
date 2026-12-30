@@ -3,7 +3,7 @@
 //! tests.
 
 use super::class_cart::ClassPage;
-use super::{footnotes, icons, progression, stat_note};
+use super::{footnotes, icons, progression, stat_note, translated};
 use crate::bold_features::Named;
 use crate::class_sections::Section;
 use crate::library::Library;
@@ -323,6 +323,8 @@ pub fn spell_columns(table: &Table) -> AnyView {
 /// Renders a body. Each heading finds its key by identity in the table that [`keyed_headings`]
 /// built from the same slice, so the ids cannot drift from the keys whatever order it renders in.
 struct Renderer {
+    reading: Option<translated::Reading>,
+    prose_spans: BTreeMap<*const Block, (Option<String>, bool)>,
     keys: BTreeMap<*const Block, Option<String>>,
     /// The element each heading renders as, and the level whose look it keeps (#12, L3). A power
     /// name is keyed by the block that it starts at.
@@ -459,6 +461,8 @@ impl Renderer {
                 .map(|(block, key)| (std::ptr::from_ref(block), key)),
         );
         Self {
+            reading: None,
+            prose_spans: BTreeMap::new(),
             keys,
             levels: outline_of(body, plan),
             layouts: cast_iron_sort::map_of(
@@ -705,7 +709,35 @@ impl Renderer {
                 out.push(view);
                 continue;
             }
-            out.push(self.block(item, top));
+            let english = self.block(item, top);
+            match (
+                self.reading.clone(),
+                self.prose_spans.get(&std::ptr::from_ref(item)),
+            ) {
+                (Some(reading), Some((section, first))) => {
+                    let section = section.clone();
+                    let visibility = reading.clone();
+                    let english_section = section.clone();
+                    let first = *first;
+                    out.push(view! {
+                        {move || {
+                            first.then(|| reading.content(|content, locale| {
+                                Some(match translated::body(content, section.as_deref()) {
+                                    Some(body) => {
+                                        let localized = feature_prose(&translated::blocks(body));
+                                        view! { <div class="translated-prose" lang=locale.to_owned()>{localized}</div> }.into_any()
+                                    }
+                                    None => view! { <small class="muted">"English fallback · Text"</small> }.into_any(),
+                                })
+                            })).flatten()
+                        }}
+                        <div class="translated-prose" lang="en" hidden=move || visibility.content(|content, _| {
+                            translated::body(content, english_section.as_deref()).map(|_| ())
+                        }).is_some()>{english}</div>
+                    }.into_any());
+                }
+                _ => out.push(english),
+            }
             if top && self.slot_open {
                 out.extend(self.take_slot());
             }
@@ -760,7 +792,26 @@ impl Renderer {
                 let level = self.level_of(item, *level);
                 match self.feature_of(explicit.as_deref()) {
                     Some(gained) => feature_head(level, id, section, gained, content),
-                    None => heading(level, id, section, None, inlines(content)),
+                    None => {
+                        let english = inlines(content);
+                        let nodes = match (self.reading.clone(), key) {
+                            (Some(reading), Some(key)) => {
+                                let visibility = reading.clone();
+                                let english_key = key.clone();
+                                vec![view! {
+                                    {move || reading.content(|content, locale| {
+                                        let title = content.sections.get(&key)?.title.clone()?;
+                                        Some(view! { <span lang=locale.to_owned()>{title}</span> })
+                                    })}
+                                    <span lang="en" hidden=move || visibility.content(|content, _| {
+                                        content.sections.get(&english_key)?.title.as_ref().map(|_| ())
+                                    }).is_some()>{english}</span>
+                                }.into_any()]
+                            }
+                            _ => english,
+                        };
+                        heading(level, id, section, None, nodes)
+                    }
                 }
             }
             // Its text stands in the stat block beside it.
@@ -1767,7 +1818,8 @@ pub fn chapter_text(body: &[Block], entry: &EntryId, place: &InChapter<'_>) -> V
 /// of 340 cells) renders in under 40 ms, and 60 ms with the CPU throttled 4x, so the whole body
 /// renders at once. With an anchor, the view scrolls to it after the first frame.
 #[component]
-pub fn RichBody(
+pub(super) fn RichBody(
+    #[prop(optional_no_strip)] reading: Option<translated::Reading>,
     body: Vec<Block>,
     anchor: Option<String>,
     /// Lowercase labels of stat rows that a revision changed.
@@ -1827,6 +1879,41 @@ pub fn RichBody(
         .with_features(&features)
         .with_inserts(&body, inserts)
         .with_slot(archetype_list);
+    if reading.is_some() {
+        let mut section = None;
+        let mut headings = body
+            .iter()
+            .filter(|block| matches!(block, Block::Heading { .. }));
+        for span in body.split(|block| matches!(block, Block::Heading { .. })) {
+            let prose = span
+                .iter()
+                .skip_while(|block| matches!(block, Block::StatBlock { .. }));
+            if prose.clone().all(|block| {
+                translated::prose_block(block)
+                    && !renderer.layouts.contains_key(&std::ptr::from_ref(block))
+                    && !renderer.named.contains_key(&std::ptr::from_ref(block))
+            }) {
+                for (index, block) in prose.enumerate() {
+                    renderer
+                        .prose_spans
+                        .insert(std::ptr::from_ref(block), (section.clone(), index == 0));
+                }
+            }
+            let Some(heading) = headings.next() else {
+                break;
+            };
+            let Some(key) = renderer
+                .keys
+                .get(&std::ptr::from_ref(heading))
+                .cloned()
+                .flatten()
+            else {
+                break;
+            };
+            section = Some(key);
+        }
+    }
+    renderer.reading = reading;
     renderer.class_page = class_page;
     renderer.feat = feat;
     let creature = entry.as_ref().is_some_and(|id| {

@@ -10,7 +10,7 @@ use crate::views::search_field::use_search_field;
 use leptos::prelude::*;
 use leptos::task::spawn_local;
 
-fn row(href: String, name: String, value: String, stop: Option<Stop>) -> AnyView {
+fn row(href: String, name: impl IntoView, value: impl IntoView, stop: Option<Stop>) -> AnyView {
     view! {
         <li class="hit">
             <a class="hit-link" href=href on:click=move |_| {
@@ -107,10 +107,20 @@ pub fn SearchStart() -> impl IntoView {
         let rows = (!viewed.is_empty() || stop.is_some()).then(|| {
             let first = stop.map(|stop| {
                 let name = format!("Continue {}", stop.book);
-                row(stop.route.href(), name, stop.entry.clone(), Some(stop))
+                row(
+                    stop.route.href(),
+                    name,
+                    super::translated::saved_name(stop.entry_id.clone(), stop.entry.clone()),
+                    Some(stop),
+                )
             });
             let rest = viewed.into_iter().map(|(id, (title, kind))| {
-                row(Route::entry(id).href(), title, kind.to_string(), None)
+                row(
+                    Route::entry(id.clone()).href(),
+                    super::translated::saved_name(id, title),
+                    kind.to_string(),
+                    None,
+                )
             });
             let rest = rest.collect_view();
             view! {

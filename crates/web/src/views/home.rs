@@ -81,7 +81,7 @@ fn duplicate_titles<'a>(titles: impl Iterator<Item = &'a str>) -> BTreeSet<Strin
 /// The name of a starred entry, with what tells it apart where the name does not.
 fn starred_name(library: &Library, row: &Starred, note: Option<&'static str>) -> AnyView {
     let body = view! {
-        <span>{row.title.clone()}</span>
+        <span>{super::translated::saved_name(row.key.id.clone(), row.title.clone())}</span>
         {note.map(|note| view! { " " <span class="home-count">{note}</span> })}
     };
     if let Some(anchor) = row.key.anchor.clone()
@@ -119,8 +119,8 @@ fn starred_name(library: &Library, row: &Starred, note: Option<&'static str>) ->
 /// One row of Continue: the name, where the reader was in it, and an arrow.
 fn line(
     href: String,
-    name: String,
-    value: String,
+    name: impl IntoView,
+    value: impl IntoView,
     click: impl Fn(leptos::ev::MouseEvent) + 'static,
 ) -> AnyView {
     view! {
@@ -354,17 +354,22 @@ pub fn Home() -> impl IntoView {
         let last = recents.with(|recents| recent::viewed(library, recents).into_iter().next());
         if let Some((id, (title, kind))) = last {
             lines.push(line(
-                Route::entry(id).href(),
-                title,
+                Route::entry(id.clone()).href(),
+                super::translated::saved_name(id, title),
                 kind.to_string(),
                 |_| {},
             ));
         }
         if let Some(stop) = stop.filter(|stop| library.book_active(&stop.source)) {
             let (route, place) = (stop.route, stop.place);
-            lines.push(line(route.href(), stop.book, stop.entry, move |_| {
-                route::continue_at(route.clone(), place.clone());
-            }));
+            lines.push(line(
+                route.href(),
+                stop.book,
+                super::translated::saved_name(stop.entry_id, stop.entry),
+                move |_| {
+                    route::continue_at(route.clone(), place.clone());
+                },
+            ));
         }
         lines.extend(tools());
         (!lines.is_empty()).then(|| {
