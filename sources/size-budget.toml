@@ -201,4 +201,5 @@ largest_file_bytes = 30860000
 # Checking offline readiness and repairing app files, verifying restore records,
 # and fixing attack calculations (#1352) add 7,929 bytes over the 1.8.0 candidate
 # at cd8af430. Measured 5,616,245 bytes. The reviewed limit leaves 2,055 bytes.
-wasm_bytes = 5618300
+# Restoring focus to the rule link in a reopened attack roll (#1388) measures 5,618,307 bytes.
+wasm_bytes = 5618400
