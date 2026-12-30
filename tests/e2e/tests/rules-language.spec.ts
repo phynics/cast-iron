@@ -127,6 +127,7 @@ test("Translated entry text, previews and saved IDs work offline", async ({ page
     return size(node.querySelector('[lang="en"]')!) < size(node.querySelector('[lang="de"]')!);
   })).toBe(true);
   await expect(page.locator(".stat-block .rule-language-fallback")).toHaveCount(4);
+  await expect(page.locator(".stat-row .rule-language-fallback")).toHaveCSS("text-indent", "0px");
   await expect(page.locator(".stat-block").getByTitle("English fallback").first()).toBeVisible();
   await expect(page.locator(".translated-fields")).toHaveCount(0);
   await expect(page.locator(".stat-block")).not.toContainText("1 standard action");
