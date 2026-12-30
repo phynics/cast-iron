@@ -1,7 +1,7 @@
 //! Read one printed entry before installation. The catalog and notices live only as long as
 //! this visit. There is no Cache API write, pending download, activation or search index here.
 
-use crate::install::{fetch_manifest, plan::verify_file};
+use crate::install::{FetchedManifest, fetch_manifest, plan::verify_file};
 use crate::library::{Resolution, manifest_row, resolve_in};
 use crate::load_once::LoadOnce;
 use crate::{content_cache, gunzip, js};
@@ -12,7 +12,7 @@ use cast_iron_schema::{
 use std::rc::Rc;
 
 pub struct Visit {
-    manifest: ContentManifest,
+    manifest: FetchedManifest,
     pub catalog: Catalog,
     pub legal: Rc<LegalNotices>,
     aliases: LoadOnce<Rc<AliasIndex>>,

@@ -8,13 +8,13 @@
 
 use crate::app::{AppCtx, Boot, use_app};
 use crate::install::{
-    self, UpdateCheck,
+    self, FetchedManifest, UpdateCheck,
     plan::{Failure, FailureKind, Phase, Progress, update_check_message},
 };
 use crate::js;
 use crate::single_file::SINGLE_FILE;
 use crate::store::{self, ActiveLibrary, UpdateCheckRecord};
-use cast_iron_schema::{ContentManifest, ReleaseNotes};
+use cast_iron_schema::ReleaseNotes;
 use leptos::prelude::*;
 use leptos::task::spawn_local;
 use wasm_bindgen::JsCast;
@@ -216,14 +216,14 @@ pub struct LibraryUpdate {
     /// What this library and the ones before it changed. Settings leaves out the releases that
     /// the reader already has.
     pub notes: Vec<ReleaseNotes>,
-    pub manifest: Option<ContentManifest>,
+    pub manifest: Option<FetchedManifest>,
     /// Set when an earlier session started downloading this version and stopped. Nothing
     /// downloads until the reader taps Resume.
     pub paused: Option<PausedProgress>,
 }
 
 impl LibraryUpdate {
-    fn found(manifest: &ContentManifest, bytes: u64) -> Self {
+    fn found(manifest: &FetchedManifest, bytes: u64) -> Self {
         Self {
             version: manifest.content_version.clone(),
             bytes,
@@ -241,7 +241,7 @@ pub(crate) fn start_download(
     app: AppCtx,
     phase: RwSignal<Phase>,
     progress: RwSignal<Progress>,
-    found: ContentManifest,
+    found: FetchedManifest,
 ) {
     progress.set(Progress::default());
     phase.set(Phase::Scanning);

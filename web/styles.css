@@ -727,6 +727,53 @@ progress {
   margin-block: 0;
 }
 
+.rules-language-setting {
+  min-inline-size: 0;
+  padding: 0.625rem var(--space-2);
+  border-block-start: var(--border);
+  overflow-wrap: anywhere;
+}
+
+.rules-language-setting p {
+  margin-block: 0.5rem;
+}
+
+.rules-language-notice {
+  white-space: pre-wrap;
+}
+
+.rules-language-setting h4 {
+  margin-block: 0.75rem 0.5rem;
+}
+
+.rules-language-choice,
+.rules-language-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.rules-language-choice select {
+  flex: 0 1 auto;
+  margin-inline-start: auto;
+}
+
+.rules-language-file-label {
+  display: block;
+}
+
+.rules-language-setting input[type="file"] {
+  max-inline-size: 100%;
+  min-block-size: var(--touch);
+  font: inherit;
+  color: var(--ink);
+}
+
+.rules-language-actions {
+  margin-block: 0.5rem;
+}
+
 .settings-page .tool-row-value {
   color: var(--ink-muted);
   font-variant-numeric: tabular-nums;

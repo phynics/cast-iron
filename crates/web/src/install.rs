@@ -20,7 +20,7 @@ use plan::{
     backoff_ms, validate_manifest, verify_file,
 };
 use std::cell::{Cell, RefCell};
-use std::rc::Rc;
+use std::{ops::Deref, rc::Rc, sync::Arc};
 use web_sys::Cache;
 
 /// Called as the installer moves: the phase it is in and the files and bytes verified so far.
@@ -38,8 +38,27 @@ pub fn stored_manifest_path(version: &str) -> String {
     format!("{version}/manifest.json")
 }
 
+/// The parsed offer and the exact bytes received with it. Keep them together across an
+/// install or an update so a local pack can bind to the manifest that supplied the library.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FetchedManifest(Arc<ManifestResponse>);
+
+#[derive(Debug, PartialEq, Eq)]
+struct ManifestResponse {
+    parsed: ContentManifest,
+    bytes: Vec<u8>,
+}
+
+impl Deref for FetchedManifest {
+    type Target = ContentManifest;
+
+    fn deref(&self) -> &ContentManifest {
+        &self.0.parsed
+    }
+}
+
 /// Fetches and validates `content/manifest.json` from the network.
-pub async fn fetch_manifest() -> Result<ContentManifest, Failure> {
+pub async fn fetch_manifest() -> Result<FetchedManifest, Failure> {
     let bytes = content_cache::fetch_network("manifest.json", Rc::new(|_: u64| ()))
         .await
         .map_err(|e| match e {
@@ -52,7 +71,8 @@ pub async fn fetch_manifest() -> Result<ContentManifest, Failure> {
                 Failure::plain(FailureKind::Server, format!("manifest.json: {e}"))
             }
         })?;
-    let manifest: ContentManifest = serde_json::from_slice(&bytes.to_vec()).map_err(|e| {
+    let bytes = bytes.to_vec();
+    let manifest: ContentManifest = serde_json::from_slice(&bytes).map_err(|e| {
         Failure::new(
             FailureKind::Integrity,
             plan::DAMAGED_LIST,
@@ -60,13 +80,16 @@ pub async fn fetch_manifest() -> Result<ContentManifest, Failure> {
         )
     })?;
     validate_manifest(&manifest)?;
-    Ok(manifest)
+    Ok(FetchedManifest(Arc::new(ManifestResponse {
+        parsed: manifest,
+        bytes,
+    })))
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum UpdateCheck {
     UpToDate,
-    Available(ContentManifest),
+    Available(FetchedManifest),
 }
 
 /// Asks the network whether a newer library exists than `active_version`. Reads only the app's
@@ -84,11 +107,11 @@ pub async fn check_for_update(active_version: &str) -> Result<UpdateCheck, Failu
 /// files that are already cached and verify are skipped. Fails as [`FailureKind::Busy`], before it
 /// changes anything, when another tab is downloading.
 pub async fn install(
-    manifest: &ContentManifest,
+    manifest: &FetchedManifest,
     report: Report<'_>,
 ) -> Result<ActiveLibrary, Failure> {
     let version = manifest.content_version.clone();
-    let plan = Rc::new(RefCell::new(InstallPlan::new(manifest.clone())?));
+    let plan = Rc::new(RefCell::new(InstallPlan::new(manifest.0.parsed.clone())?));
     let say = |phase: Phase| report(phase, plan.borrow().progress());
     // Held until this function returns, whatever the outcome.
     let lock = js::hold_install_lock().await.ok_or_else(another_tab)?;
@@ -189,9 +212,7 @@ pub async fn install(
         return Err(failure);
     }
 
-    let stored = serde_json::to_vec(manifest)
-        .map_err(|e| Failure::plain(FailureKind::Storage, e.to_string()))?;
-    let stored = Uint8Array::from(stored.as_slice());
+    let stored = Uint8Array::from(manifest.0.bytes.as_slice());
     content_cache::put(&cache, &stored_manifest_path(&version), &stored)
         .await
         .map_err(storage_message)?;

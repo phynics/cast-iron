@@ -611,6 +611,8 @@ fn Reader(library: Library) -> impl IntoView {
     crate::reading_place::install(library.version());
     follow_book_choice(library.clone());
     provide_context(library.clone());
+    #[cfg(not(feature = "single-file"))]
+    crate::rules_language::RulesLanguage::provide(library.clone());
     provide_context(updates);
     let app = use_app();
     let current = use_route();

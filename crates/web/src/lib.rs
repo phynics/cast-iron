@@ -77,6 +77,8 @@ mod revisions;
 mod route;
 mod row_parents;
 mod rule_texts;
+#[cfg(not(feature = "single-file"))]
+pub mod rules_language;
 mod scroll_mark;
 mod search_run;
 mod short_view;
