@@ -5,6 +5,7 @@ use super::util::{kind_and_book, kind_name};
 use super::{stat_note, translated};
 use crate::library::{Library, Resolution};
 use crate::route::Route;
+#[cfg(not(feature = "single-file"))]
 use crate::rules_language::RulesLanguage;
 use crate::spell_row;
 use cast_iron_schema::headings::plain_text;
@@ -183,6 +184,7 @@ struct Preview {
     state: StoredValue<State, LocalStorage>,
     note: NodeRef<leptos::html::Span>,
     content: RwSignal<Option<Note>>,
+    #[cfg(not(feature = "single-file"))]
     language: Option<RulesLanguage>,
 }
 
@@ -274,10 +276,13 @@ impl Preview {
             return;
         };
         let library = library.clone();
+        #[cfg(not(feature = "single-file"))]
         let has_translation = self
             .language
             .and_then(RulesLanguage::active)
             .is_some_and(|pack| pack.overlay(&id).is_some());
+        #[cfg(feature = "single-file")]
+        let has_translation = false;
         let read = move || {
             spawn_local(async move {
                 if self.link_at(serial).is_none() {
@@ -658,7 +663,7 @@ fn preview_excerpt(note: &Note) -> AnyView {
             match locale_and_text {
                 Some((locale, text)) => view! { <span lang=locale>{text}</span> }.into_any(),
                 None => {
-                    let fallback = !stat && reading.as_ref().is_some_and(|reading| reading.pack().is_some());
+                    let fallback = !stat && reading.as_ref().is_some_and(translated::Reading::uses_pack);
                     view! {
                         <span lang="en">{english.clone()}</span>
                         {fallback.then(|| view! { " " <small>"English fallback"</small> })}
@@ -678,6 +683,7 @@ pub(super) fn prose(content: Vec<AnyView>, companion_sheet: bool, creature: bool
         state: StoredValue::new_local(State::default()),
         note: NodeRef::new(),
         content: RwSignal::new(None),
+        #[cfg(not(feature = "single-file"))]
         language: use_context::<RulesLanguage>(),
     };
     preview.global_events();

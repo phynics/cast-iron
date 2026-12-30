@@ -1,12 +1,15 @@
 //! Display-only rules overlays. Routes and mechanics use the English entry.
+#[cfg(not(feature = "single-file"))]
 use crate::rules_language::{Pack, RulesLanguage, use_rules_language};
 use cast_iron_schema::language_pack::{BodyBlock, Content, Inline as Text};
 use cast_iron_schema::{
     Block, EntryId, Inline, ParagraphStyle, Table, TableCell, TableRow, TypedFields,
 };
 use leptos::prelude::*;
+#[cfg(not(feature = "single-file"))]
 use std::rc::Rc;
 
+#[cfg(not(feature = "single-file"))]
 #[derive(Clone)]
 pub(crate) struct Reading {
     language: RulesLanguage,
@@ -14,11 +17,9 @@ pub(crate) struct Reading {
     english: RwSignal<bool>,
 }
 
+#[cfg(not(feature = "single-file"))]
 impl Reading {
     pub(super) fn new(id: EntryId) -> Option<Self> {
-        if crate::single_file::SINGLE_FILE {
-            return None;
-        }
         use_context::<RulesLanguage>()?;
         Some(Self {
             language: use_rules_language(),
@@ -27,7 +28,7 @@ impl Reading {
         })
     }
 
-    pub(super) fn pack(&self) -> Option<Rc<Pack>> {
+    fn pack(&self) -> Option<Rc<Pack>> {
         if self.english.get() {
             return None;
         }
@@ -37,6 +38,10 @@ impl Reading {
     pub(super) fn content<T>(&self, read: impl FnOnce(&Content, &str) -> Option<T>) -> Option<T> {
         let pack = self.pack()?;
         read(pack.overlay(&self.id)?, &pack.manifest.locale)
+    }
+
+    pub(super) fn uses_pack(&self) -> bool {
+        self.pack().is_some()
     }
 
     pub(super) fn control(&self) -> AnyView {
@@ -62,6 +67,30 @@ impl Reading {
                 }
             }}
         }.into_any()
+    }
+}
+
+// Prepared always reads the English library and has no pack state.
+#[cfg(feature = "single-file")]
+#[derive(Clone)]
+pub(crate) struct Reading;
+
+#[cfg(feature = "single-file")]
+impl Reading {
+    pub(super) fn new(_: EntryId) -> Option<Self> {
+        None
+    }
+
+    pub(super) fn content<T>(&self, _: impl FnOnce(&Content, &str) -> Option<T>) -> Option<T> {
+        None
+    }
+
+    pub(super) fn uses_pack(&self) -> bool {
+        false
+    }
+
+    pub(super) fn control(&self) -> AnyView {
+        ().into_any()
     }
 }
 
