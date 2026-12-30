@@ -281,3 +281,150 @@ fn original_language_packs_round_trip_and_fail_closed() {
     assert!(!invalid.exists());
     fs::remove_dir_all(&dir).unwrap();
 }
+
+#[test]
+fn chunked_pilot_round_trips_reviewed_titles_and_table() {
+    let dir = crate::tests::temp_tree("language-pilot");
+    let base = dir.join("english");
+    english(&base);
+    let (_, _, entries) = english_base(&base).unwrap();
+    let bell = EntryId::parse("ref/bell").unwrap();
+    let digest = review_digest(&entries[&bell]).unwrap();
+    let source = dir.join("source");
+    let mut german: Value = serde_json::from_str(include_str!(
+        "../../../../scripts/fixtures/foundry-conversion/bell-overlay.json"
+    ))
+    .unwrap();
+    german["title"] = json!("Blechglocke");
+    edit(&source, "de", &digest, "ref/bell", &german);
+
+    let pack = dir.join("pilot");
+    let repeat = dir.join("repeat");
+    pilot::compile(&base, &source, &pack).unwrap();
+    pilot::compile(&base, &source, &repeat).unwrap();
+    for file in fs::read_dir(&pack).unwrap() {
+        let file = file.unwrap();
+        assert_eq!(read(&file.path()), read(&repeat.join(file.file_name())));
+    }
+    let lookup = pilot::check(&base, &pack).unwrap();
+    for name in ["  TIN   BELL  ", "BLECHGLOCKE"] {
+        assert_eq!(
+            lookup.find(name).unwrap().iter().collect::<Vec<_>>(),
+            [&bell]
+        );
+    }
+    assert!(lookup.find("Paper Lantern").is_none());
+
+    let manifest_path = pack.join("manifest.json");
+    let manifest_bytes = read(&manifest_path).unwrap();
+    let mut manifest: Value = parse(&manifest_path, &manifest_bytes).unwrap();
+    assert_eq!(manifest["coverage"]["translated_entries"], 1);
+    assert_eq!(manifest["coverage"]["sections"], 1);
+    assert_eq!(manifest["format_version"], 2);
+
+    let chunk = pack.join("entries-000000.json.gz");
+    let stored = read(&chunk).unwrap();
+    let mut decoded = Vec::new();
+    use std::io::Read;
+    flate2::read::GzDecoder::new(stored.as_slice())
+        .read_to_end(&mut decoded)
+        .unwrap();
+    let records: Vec<Record> = parse(&chunk, &decoded).unwrap();
+    assert_eq!(json(&records).unwrap(), decoded);
+    let editable = read_record(&source.join("records/bell.translation")).unwrap();
+    assert_eq!(json(&records[0].content), json(&editable.content));
+    let decoded: Value = parse(&chunk, &decoded).unwrap();
+    let link = &decoded[0]["content"]["sections"]["sounds"]["body"][0]["rows"][0][1][0];
+    assert_eq!(link["target"], "ref/lantern");
+    assert_eq!(link["anchor"], "glow");
+
+    manifest["format_version"] = json!(1);
+    fs::write(&manifest_path, json(&manifest).unwrap()).unwrap();
+    assert!(
+        pilot::check(&base, &pack)
+            .err()
+            .unwrap()
+            .contains("unsupported")
+    );
+    manifest["format_version"] = json!(2);
+    manifest["base"]["manifest_sha256"] = json!("different");
+    fs::write(&manifest_path, json(&manifest).unwrap()).unwrap();
+    assert!(
+        pilot::check(&base, &pack)
+            .err()
+            .unwrap()
+            .contains("different English manifest")
+    );
+
+    fs::write(&manifest_path, &manifest_bytes).unwrap();
+    fs::remove_file(&chunk).unwrap();
+    assert!(
+        pilot::check(&base, &pack)
+            .err()
+            .unwrap()
+            .contains("missing")
+    );
+    let mut corrupt = stored.clone();
+    corrupt[10] ^= 1;
+    fs::write(&chunk, corrupt).unwrap();
+    assert!(
+        pilot::check(&base, &pack)
+            .err()
+            .unwrap()
+            .contains("stored size or hash")
+    );
+    fs::write(&chunk, &stored).unwrap();
+    let mut manifest: Value = parse(&manifest_path, &manifest_bytes).unwrap();
+    manifest["files"][0]["gzip"]["sha256"] = json!("wrong");
+    fs::write(&manifest_path, json(&manifest).unwrap()).unwrap();
+    assert!(
+        pilot::check(&base, &pack)
+            .err()
+            .unwrap()
+            .contains("decoded size or hash")
+    );
+
+    let mut manifest: Value = parse(&manifest_path, &manifest_bytes).unwrap();
+    let lookup = br#"{"blechglocke":["ref/bell","ref/bell"],"tin bell":["ref/bell"]}"#;
+    fs::write(pack.join("lookup.json"), lookup).unwrap();
+    manifest["files"][1]["sha256"] = json!(hash(lookup));
+    manifest["files"][1]["bytes"] = json!(lookup.len());
+    fs::write(&manifest_path, json(&manifest).unwrap()).unwrap();
+    assert!(
+        pilot::check(&base, &pack)
+            .err()
+            .unwrap()
+            .contains("lookup do not match")
+    );
+
+    edit(&source, "de", &"0".repeat(64), "ref/bell", &german);
+    let stale = dir.join("stale");
+    pilot::compile(&base, &source, &stale).unwrap();
+    let lookup = pilot::check(&base, &stale).unwrap();
+    assert!(lookup.find("Blechglocke").is_none());
+    assert!(lookup.find("Tin Bell").is_none());
+
+    german["sections"]["sounds"]["body"][0]["rows"][0][1][0]["anchor"] = json!("absent");
+    edit(&source, "de", &digest, "ref/bell", &german);
+    assert!(
+        pilot::compile(&base, &source, &dir.join("invalid"))
+            .unwrap_err()
+            .contains("unknown English link anchor")
+    );
+
+    edit(
+        &source,
+        "ja",
+        &digest,
+        "ref/bell",
+        &json!({"title": "ブリキの鐘"}),
+    );
+    let ja = dir.join("ja");
+    pilot::compile(&base, &source, &ja).unwrap();
+    let lookup = pilot::check(&base, &ja).unwrap();
+    assert_eq!(
+        lookup.find("ブリキの鐘").unwrap(),
+        lookup.find("Tin Bell").unwrap()
+    );
+    fs::remove_dir_all(&dir).unwrap();
+}

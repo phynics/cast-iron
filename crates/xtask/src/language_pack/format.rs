@@ -6,10 +6,10 @@ use std::collections::BTreeMap;
 #[derive(Debug, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct SourcePack {
-    format_version: u32,
+    pub(super) format_version: u32,
     pub(super) locale: String,
-    revision: String,
-    notices: BTreeMap<String, String>,
+    pub(super) revision: String,
+    pub(super) notices: BTreeMap<String, String>,
 }
 
 impl SourcePack {
@@ -112,7 +112,7 @@ enum Review {
 #[derive(Debug, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct Content {
-    title: Option<String>,
+    pub(super) title: Option<String>,
     body: Option<Vec<BodyBlock>>,
     #[serde(default)]
     sections: BTreeMap<String, Section>,
@@ -163,6 +163,25 @@ enum Inline {
     },
 }
 
+#[derive(PartialEq, Eq)]
+pub(super) enum Eligibility {
+    Stale,
+    Draft,
+    Usable,
+}
+
+impl Record {
+    pub(super) fn eligibility(&self, entry: &RuleEntry) -> Result<Eligibility> {
+        Ok(if self.metadata.english_sha256 != review_digest(entry)? {
+            Eligibility::Stale
+        } else if self.metadata.review == Review::Draft {
+            Eligibility::Draft
+        } else {
+            Eligibility::Usable
+        })
+    }
+}
+
 pub(super) fn validate_records(
     pack: &SourcePack,
     english: &English,
@@ -183,16 +202,16 @@ pub(super) fn validate_records(
         record
             .validate(pack, english, entry)
             .map_err(|e| format!("{id}: {e}"))?;
-        if record.metadata.english_sha256 != review_digest(entry)? {
-            coverage.stale += 1;
-        } else if record.metadata.review == Review::Draft {
-            coverage.draft += 1;
-        } else {
-            coverage.translated_entries += 1;
-            coverage.titles += usize::from(record.content.title.is_some());
-            coverage.bodies += usize::from(record.content.body.is_some());
-            coverage.sections += record.content.sections.len();
-            coverage.display_fields += record.content.display.len();
+        match record.eligibility(entry)? {
+            Eligibility::Stale => coverage.stale += 1,
+            Eligibility::Draft => coverage.draft += 1,
+            Eligibility::Usable => {
+                coverage.translated_entries += 1;
+                coverage.titles += usize::from(record.content.title.is_some());
+                coverage.bodies += usize::from(record.content.body.is_some());
+                coverage.sections += record.content.sections.len();
+                coverage.display_fields += record.content.display.len();
+            }
         }
     }
     Ok(coverage)

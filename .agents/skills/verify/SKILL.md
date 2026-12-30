@@ -176,6 +176,7 @@ Find the row for the change. Run the e2e tests in that area with `--grep`, and r
 | Legal: the license notices of the Rust libraries, offline (#1096) | `license notices` (`legal.spec.ts`) | `crates/web/src/views/legal.rs`, `crates/web/src/content_cache.rs`, `crates/xtask/src/notices.rs`, `sources/license-answers.json` |
 | Report a problem | whole file (`report-problem.spec.ts`; also `mobile-chromium`) | `crates/web/src/report.rs`, `crates/web/src/app.rs`, `.github/ISSUE_TEMPLATE/app-problem.yml` |
 | Publication scope | none: `python3 scripts/check-publication.py` after building the default | `scripts/check-publication.py`, `docs/research/licensing-audit.md` |
+| Local language pilot compiler and verification (#1385) | none: original fixtures in `cargo xtask check`; see `docs/research/foundry-german-conversion.md` for local pack and default build comparisons | `crates/xtask/src/language_pack/`, `crates/xtask/src/language_pack.rs`, `scripts/convert-foundry-german-nested.py` |
 | Content compiler and default library | none: `cargo test -p cast-iron-content-compiler`, CI determinism job (two corpus builds, same bytes) | `crates/content-compiler`, `crates/corpus`, `crates/xtask`, `sources/corpus.toml` |
 
 ## Keep this file current
