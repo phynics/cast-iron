@@ -19,13 +19,17 @@
 
 [[release]]
 version = "1.8.4"
-corpus = "v1.2.3"
+corpus = "v1.2.4"
 app = [
   "On narrow screens, Back from an Attack routine rule returns keyboard focus to the link in the roll.",
   "Mentioned in now leaves out section headings that only entries from inactive books link to.",
   "Mentioned in and its search results now follow the revised text of a feat.",
 ]
 library = [
+  "Symbol of Laughter now lists the 1,000 gp material cost.",
+  "The Juju mystery separates its two printings so you can tell which spells and revelations go together.",
+  "The insanity tables now link to the original rules for each condition.",
+  "Class options, spells and equipment now link to more of the abilities and items they mention.",
   "Groetus’s entry now states the restriction on his clerics.",
   "The Hellknight Orders index now summarizes each order’s focus.",
   "The Sorcerer Bloodlines index clarifies Wildblooded rules and corrects the Aerial mutation name.",
