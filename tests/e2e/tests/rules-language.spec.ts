@@ -5,7 +5,7 @@ import { gzipSync } from "node:zlib";
 import { DIST, GENERATED, expect, loadCorpus, test, type Page } from "./fixtures";
 import {
   activeLibrary, afterRouteFrame, bookSources, buildUpdatedLibrary, corpusEntry, installLibrary,
-  storedMeta, waitControlled, waitHomeIdle, waitReady, writeMeta,
+  storedMeta, waitControlled, waitHomeIdle, waitReady, waitResults, writeMeta,
 } from "./helpers";
 
 const manifestBytes = readFileSync(path.join(DIST, "content/manifest.json"));
@@ -237,7 +237,14 @@ test("Translated entry text, previews and saved IDs work offline", async ({ page
   await waitHomeIdle(page);
 
   const dodgeRoute = `#/entry/${dodge.id}`;
-  await page.goto(dodgeRoute);
+  const translatedName = "Geprüfter Ausweichschritt";
+  await page.goto(`#/search?q=${encodeURIComponent(translatedName)}&kind=feat`);
+  await waitResults(page, translatedName);
+  const result = page.locator(`.results a[href="${dodgeRoute}"]`);
+  await expect(result.locator(".hit-title > [lang=de]")).toHaveText(translatedName);
+  await expect(page.locator(`.results a[href="#/entry/${revisedDodge.id}"]`)).toHaveCount(0);
+  await result.click();
+  await expect(page).toHaveURL(new RegExp(`${dodgeRoute}$`));
   await expect(heading.locator('[lang="de"]')).toHaveText("Geprüfter Ausweichschritt");
   await expect(page.locator("article.entry > .rich > p[lang=de]")).toContainText("Aufmerksam weichst du Angriffen aus.");
   const original = page.locator(".rel-original");
@@ -359,6 +366,26 @@ test("Local rules packs install, switch, update, recover and remove offline", as
   await expect(language(page)).toHaveValue("pack");
   await expect(page.getByText(/Deutsch · revision fixture-1/)).toBeVisible();
 
+  // Interrupt the replacement after queuing the write, before the transaction commits.
+  await picker(page).setInputFiles(second);
+  await expect(preview(page)).toContainText("fixture-2");
+  await page.evaluate(() => {
+    const put = IDBObjectStore.prototype.put;
+    IDBObjectStore.prototype.put = function (value: unknown, key?: IDBValidKey) {
+      const request = put.call(this, value, key);
+      if (key === "rules_language") {
+        IDBObjectStore.prototype.put = put;
+        this.transaction.abort();
+      }
+      return request;
+    };
+  });
+  await page.getByRole("button", { name: "Update language pack" }).click();
+  await expect(alert(page)).toContainText("Couldn’t save");
+  await page.reload();
+  await expect(language(page)).toHaveValue("pack");
+  await expect(page.getByText(/Deutsch · revision fixture-1/)).toBeVisible();
+
   await picker(page).setInputFiles(second);
   await page.getByRole("button", { name: "Update language pack" }).click();
   await expect(page.getByText("Language pack updated.", { exact: true })).toBeVisible();
@@ -409,9 +436,11 @@ test("Refreshing English details is explicit and rolls back if manifest readback
 
   // The server now supplies different bytes for the same library version and file inventory.
   await server.unhook("content/manifest.json");
+  await server.clearLog();
   await page.goto("#/settings/about");
   await page.getByRole("button", { name: "Check now", exact: true }).click();
   await expect(page.getByTestId("update-status")).toHaveText("Up to date today");
+  expect((await server.requests()).filter((name) => name !== "sw.js")).toEqual(["content/manifest.json"]);
   await page.goto("#/settings");
   await expect(language(page)).toHaveValue("pack");
   const fresh = pack("current-manifest", secondTitle, null, manifestBytes.toString());
