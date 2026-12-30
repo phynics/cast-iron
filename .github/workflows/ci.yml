@@ -295,16 +295,16 @@ jobs:
   # by test count, and equal shards are not equal in time. The Chromium weights
   # below give the tests that install the library in each test a small shard of
   # their own; the sizing and the measurements are in
-  # docs/decisions/2026-11-23-chromium-ci-runs-in-four-shards.md.
+  # docs/decisions/2026-12-31-chromium-ci-runs-in-five-shards.md.
   e2e-chromium:
-    name: Chromium shard ${{ matrix.shard }}/4 (required)
+    name: Chromium shard ${{ matrix.shard }}/5 (required)
     needs: [site]
     runs-on: ubuntu-latest
     # The image carries the Playwright version's browsers and system libraries, so
     # the job installs neither. Keep its tag equal to the lock file (checked by the
-    # Rust job). With three shards the longest job took 15.0 minutes on run
-    # 45139208462, and a slow runner adds about 40 %. Four shards put the longest
-    # job at about 10 minutes. The limit only cuts a hang.
+    # Rust job). Across three full runs of 1.8.x the tests add up to 51 to 57 minutes,
+    # and with four shards the longest job took 20.0 of its 20 minutes. Five shards
+    # should put the longest job at 12 to 14 minutes. The limit only cuts a hang.
     container:
       image: mcr.microsoft.com/playwright:v1.65.2-noble
     timeout-minutes: 20
@@ -312,7 +312,7 @@ jobs:
       # Let every shard finish, so the merged report shows all failures.
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4]
+        shard: [1, 2, 3, 4, 5]
     steps:
       - uses: actions/checkout@v7
       - uses: actions/download-artifact@v8
@@ -333,16 +333,15 @@ jobs:
         env:
           PLAYWRIGHT_BLOB_OUTPUT_DIR: blob-report
           # Playwright's shard weights, one per shard, as shares of the test count.
-          # Shards 1 and 2 hold the desktop tests that share one installed library.
-          # Shard 3 holds the tests that install the library in each test, which are
-          # about four times slower, so it gets a small share. Shard 4 holds the
-          # mobile project. Measure again before changing the weights or the shard
-          # count.
-          PWTEST_SHARD_WEIGHTS: "3:3:1:2"
+          # Shards 1 to 3 hold the desktop tests that share one installed library.
+          # Shard 4 holds the tests that install the library in each test, which are
+          # slower, so it gets a smaller share. Shard 5 holds the mobile project.
+          # Measure again before changing the weights or the shard count.
+          PWTEST_SHARD_WEIGHTS: "6:5:6:4:6"
         run: >-
           npm --prefix tests/e2e test --
           --project=chromium --project=mobile-chromium
-          --shard=${{ matrix.shard }}/4
+          --shard=${{ matrix.shard }}/5
           --reporter=list,github,blob
           --output=test-results/chromium-${{ matrix.shard }}
       - name: Upload the blob report

@@ -27,7 +27,7 @@ JOBS = {'Rust checks': 'success', 'Content compiler': 'success', 'Build the site
         'WebKit shard 1/1 (informational)': 'failure'}
 # What GitHub lists for a run that a pull request started.
 PR_JOBS = {'Rust checks': 'success', 'Content compiler': 'skipped', 'Build the site': 'skipped',
-           'Size budget': 'skipped', 'Chromium shard ${{ matrix.shard }}/4 (required)': 'skipped'}
+           'Size budget': 'skipped', 'Chromium shard ${{ matrix.shard }}/5 (required)': 'skipped'}
 
 
 RELEASED = '''
