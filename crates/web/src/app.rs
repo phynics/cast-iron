@@ -100,6 +100,9 @@ pub struct AppCtx {
     /// answers. The report link reads it; Settings asks the same worker.
     pub app_version: RwSignal<Option<String>>,
     pub online: RwSignal<bool>,
+    /// The reopened Settings page asks for a new file selection after a stale pack preview.
+    #[cfg(not(feature = "single-file"))]
+    pub(crate) rules_language_reopened: StoredValue<bool>,
     /// The last restore of a backup, which Settings can take back until the page closes.
     pub(crate) restored: RwSignal<Option<crate::backup::Undo>>,
 }
@@ -331,6 +334,8 @@ pub fn App() -> impl IntoView {
         from_installer: StoredValue::new(false),
         app_version: RwSignal::new(None),
         online: RwSignal::new(online),
+        #[cfg(not(feature = "single-file"))]
+        rules_language_reopened: StoredValue::new(false),
         restored: RwSignal::new(None),
     };
     provide_context(app);

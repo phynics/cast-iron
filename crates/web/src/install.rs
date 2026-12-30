@@ -212,10 +212,13 @@ pub async fn install(
         return Err(failure);
     }
 
-    let stored = Uint8Array::from(manifest.0.bytes.as_slice());
-    content_cache::put(&cache, &stored_manifest_path(&version), &stored)
-        .await
-        .map_err(storage_message)?;
+    let previous = store::active_library().await.map_err(storage_failure)?;
+    let refreshed_manifest = if previous.is_some_and(|active| active.content_version == version) {
+        Some(stage_manifest(&cache, &version, &manifest.0.bytes).await?)
+    } else {
+        save_manifest(&cache, &stored_manifest_path(&version), &manifest.0.bytes).await?;
+        None
+    };
 
     let verify_started = diagnostics::now();
     verify_installed(manifest, report).await?;
@@ -228,6 +231,7 @@ pub async fn install(
         entry_count: manifest.entry_count,
         total_bytes: manifest.total_bytes,
         activated_at: js::now_ms(),
+        refreshed_manifest,
     };
     store::activate_library(&active)
         .await
@@ -285,13 +289,133 @@ pub async fn download_size(next: &ContentManifest) -> u64 {
     plan::download_bytes(next, installed.as_ref().map(|(_, library)| library))
 }
 
-/// The manifest that was stored with a version.
+/// The manifest that was stored with a version. Reuse needs only the original file inventory.
 async fn stored_manifest(cache: &Cache, version: &str) -> Result<ContentManifest, String> {
-    let bytes = content_cache::read(cache, &stored_manifest_path(version))
-        .await?
-        .ok_or_else(|| "the stored library manifest is missing".to_string())?;
+    parse_manifest(&read_manifest_bytes(cache, &stored_manifest_path(version)).await?)
+}
+
+fn parse_manifest(bytes: &Uint8Array) -> Result<ContentManifest, String> {
     serde_json::from_slice(&bytes.to_vec())
         .map_err(|e| format!("the stored manifest is damaged: {e}"))
+}
+
+async fn read_manifest_bytes(cache: &Cache, path: &str) -> Result<Uint8Array, String> {
+    content_cache::read(cache, path)
+        .await?
+        .ok_or_else(|| "the stored library manifest is missing".to_string())
+}
+
+fn refreshed_manifest_path(version: &str, hash: &str) -> String {
+    format!("{version}/manifest-for-{hash}.json")
+}
+
+/// An evicted refresh can fall back to the original manifest for the same verified files.
+pub(crate) async fn active_manifest_bytes(
+    cache: &Cache,
+    active: &ActiveLibrary,
+) -> Result<Uint8Array, String> {
+    if let Some(hash) = &active.refreshed_manifest
+        && hash.len() == 64
+        && hash.bytes().all(|byte| byte.is_ascii_hexdigit())
+        && let Ok(bytes) = read_manifest_bytes(
+            cache,
+            &refreshed_manifest_path(&active.content_version, hash),
+        )
+        .await
+        && js::sha256_hex(&bytes).await.as_ref() == Ok(hash)
+    {
+        return Ok(bytes);
+    }
+    read_manifest_bytes(cache, &stored_manifest_path(&active.content_version)).await
+}
+
+async fn save_manifest(cache: &Cache, path: &str, bytes: &[u8]) -> Result<(), Failure> {
+    content_cache::put(cache, path, &Uint8Array::from(bytes))
+        .await
+        .map_err(storage_message)?;
+    let saved = read_manifest_bytes(cache, path).await.map_err(unreadable)?;
+    if saved.to_vec() != bytes {
+        return Err(unreadable(
+            "the saved English manifest did not match its downloaded bytes".into(),
+        ));
+    }
+    Ok(())
+}
+
+async fn stage_manifest(cache: &Cache, version: &str, bytes: &[u8]) -> Result<String, Failure> {
+    let hash = js::sha256_hex(&Uint8Array::from(bytes))
+        .await
+        .map_err(unreadable)?;
+    save_manifest(cache, &refreshed_manifest_path(version, &hash), bytes).await?;
+    Ok(hash)
+}
+
+/// Explicitly adopts current manifest bytes for the same installed files. A different inventory
+/// belongs to the ordinary library installer. The working manifest stays selected until both
+/// the staged response and the Reader have verified.
+#[cfg(not(feature = "single-file"))]
+pub(crate) async fn refresh_manifest(
+    library: &crate::library::Library,
+) -> Result<Option<crate::library::Library>, Failure> {
+    let offered = fetch_manifest().await?;
+    let current = library.manifest();
+    if offered.content_version != current.content_version
+        || offered.schema_version != current.schema_version
+        || offered.entry_count != current.entry_count
+        || offered.total_bytes != current.total_bytes
+        || offered.files != current.files
+    {
+        return Err(Failure::new(
+            FailureKind::Integrity,
+            "The server offers a different English library. Use the library update controls.",
+            "",
+        ));
+    }
+
+    let _lock = js::hold_install_lock().await.ok_or_else(another_tab)?;
+    let active = library.active();
+    if store::active_library()
+        .await
+        .map_err(storage_failure)?
+        .as_ref()
+        != Some(active)
+    {
+        return Err(unreadable("another tab changed the English library".into()));
+    }
+    let cache = installed_cache(current).await?;
+    let previous = active_manifest_bytes(&cache, active)
+        .await
+        .map_err(unreadable)?;
+    if previous.to_vec() == offered.0.bytes {
+        return Ok(None);
+    }
+
+    verify_installed(&offered, &|_, _| {}).await?;
+    let hash = stage_manifest(&cache, &active.content_version, &offered.0.bytes).await?;
+    let refreshed = ActiveLibrary {
+        refreshed_manifest: Some(hash),
+        ..active.clone()
+    };
+    let reader = crate::library::Library::load(&refreshed)
+        .await
+        .map_err(|error| unreadable(error.to_string()))?;
+    if active_manifest_bytes(&cache, &refreshed)
+        .await
+        .map_err(unreadable)?
+        .to_vec()
+        != offered.0.bytes
+    {
+        return Err(unreadable(
+            "the refreshed English manifest could not be read back".into(),
+        ));
+    }
+    if !store::activate_refreshed_manifest(active, &refreshed)
+        .await
+        .map_err(storage_failure)?
+    {
+        return Err(unreadable("another tab changed the English library".into()));
+    }
+    Ok(Some(reader))
 }
 
 /// Runs `work` to its end and calls `tick` every [`PROGRESS_TICK_MS`] on the way.
@@ -554,7 +678,7 @@ pub async fn check_installed_with_cache(
     let cache = content_cache::open_existing(version)
         .await?
         .ok_or_else(|| format!("the cache for library {version} is gone"))?;
-    let manifest = stored_manifest(&cache, version).await?;
+    let manifest = parse_manifest(&active_manifest_bytes(&cache, active).await?)?;
     validate_manifest(&manifest).map_err(|e| e.to_string())?;
     if manifest.content_version != *version || manifest.schema_version != active.schema_version {
         return Err("the stored manifest does not match the active library".into());
