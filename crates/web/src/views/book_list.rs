@@ -387,7 +387,7 @@ fn kind_part(book: &Book, kind: EntryKind, state: State) -> AnyView {
                         needle,
                         false,
                         &mut named,
-                        stubs.iter().map(|stub| &stub.id),
+                        stubs.iter().map(|stub| (&stub.id, None)),
                     );
                     named
                 };

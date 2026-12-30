@@ -3,7 +3,10 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { gzipSync } from "node:zlib";
 import { DIST, GENERATED, expect, loadCorpus, test, type Page } from "./fixtures";
-import { corpusEntry, installLibrary, openManagedGroup, waitControlled, waitResults } from "./helpers";
+import {
+  bookSources, corpusEntry, installLibrary, openManagedGroup, waitControlled,
+  waitHomeIdle, waitResults, writeMeta,
+} from "./helpers";
 
 const spell = corpusEntry("spell", "Fireball");
 const collision = corpusEntry("spell", "Burning Hands");
@@ -13,6 +16,9 @@ const title = "Prüflicht, Flammenentfaltungsversuchsbezeichnung";
 const draftTitle = "Eigenes Entwurfswort";
 const staleTitle = "Eigenes veraltetes Wort";
 const revision = "bilingual";
+const dodge = loadCorpus().entries.get("ref/feat/dodge")!;
+const dodgeRevision = loadCorpus().entries.get("ref/feat/dodge/teitr")!;
+const dodgeTitle = "Geprüfter Ausweichschritt";
 
 const sha = (bytes: Buffer) => createHash("sha256").update(bytes).digest("hex");
 const json = (value: unknown) => Buffer.from(JSON.stringify(value));
@@ -37,14 +43,20 @@ function pack() {
   };
   const records = [
     record(collision, title, "reviewed"), record(spell, title, "reviewed"),
+    record(dodgeRevision, dodgeTitle, "reviewed"),
     record(stale, staleTitle, "reviewed", true), record(draft, draftTitle, "draft"),
   ].sort((a, b) => a.metadata.target < b.metadata.target ? -1 : 1);
-  const titles = [collision, spell].map(({ id, title: english }) => ({ target: id, english, localized: title }));
+  const titles = [
+    { target: dodgeRevision.id, english: dodgeRevision.title, localized: dodgeTitle },
+    ...[collision, spell].map(({ id, title: english }) => ({ target: id, english, localized: title })),
+  ];
   const decoded = json(records);
   const chunk = gzipSync(decoded, { level: 6 });
   const lookup = {
     [collision.title.toLowerCase()]: [collision.id],
+    [dodgeRevision.title.toLowerCase()]: [dodgeRevision.id],
     [spell.title.toLowerCase()]: [spell.id],
+    [dodgeTitle.toLowerCase()]: [dodgeRevision.id],
     [title.toLowerCase()]: [collision.id, spell.id],
   };
   const payloads = new Map([
@@ -61,7 +73,7 @@ function pack() {
       manifest_sha256: sha(manifestBytes),
     },
     coverage: {
-      english_entries: english.entry_count, translated_entries: 2, titles: 2,
+      english_entries: english.entry_count, translated_entries: titles.length, titles: titles.length,
       bodies: 0, sections: 0, display_fields: 0, stale: 1, draft: 1,
     },
     record_count: records.length,
@@ -132,6 +144,31 @@ test("Bilingual title lookup and list name filters use the verified pack offline
   await expect(listed).toBeVisible();
   await expect(page.locator(".spell-row")).toHaveCount(1);
   await expect(field).toBeFocused();
+
+  const revisionBook = dodgeRevision.source_ids[0];
+  const baseBook = dodge.source_ids[0];
+  await page.goto("#/");
+  await waitHomeIdle(page);
+  await writeMeta(page, "disabled_books", bookSources().filter((id) => id !== baseBook && id !== revisionBook));
+  await page.reload();
+  await waitHomeIdle(page);
+
+  const featList = "#/browse/kind/feat";
+  const typedTitle = encodeURIComponent(dodgeTitle);
+  await page.goto(`${featList}?name=${typedTitle}`);
+  const entryLink = (entry: typeof dodge) => page.locator(`main .entry-list a[href="#/entry/${entry.id}"]`);
+  await expect(entryLink(dodge)).toBeVisible();
+  await expect(entryLink(dodgeRevision)).toHaveCount(0);
+
+  await page.goto(`${featList}?source=${baseBook}&name=${typedTitle}`);
+  await expect(page.getByText(`No feats match "${dodgeTitle}".`, { exact: true })).toBeVisible();
+  await expect(entryLink(dodge)).toHaveCount(0);
+  await page.goto(`${featList}?source=${revisionBook}&name=${typedTitle}`);
+  await expect(entryLink(dodgeRevision)).toBeVisible();
+
+  await search(dodgeTitle, "&kind=feat");
+  await expect(result(dodge).locator(".hit-other-name")).toHaveText(dodgeTitle);
+  await expect(result(dodgeRevision)).toHaveCount(0);
 
   const book = spell.source_ids[0];
   const source = loadCorpus().catalog.sources.find((source) => source.id === book)!;

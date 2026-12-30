@@ -281,22 +281,28 @@ pub(crate) fn include_localized_names<'a>(
     needle: &str,
     words_in_any_order: bool,
     mask: &mut [bool],
-    ids: impl Iterator<Item = &'a cast_iron_schema::EntryId>,
+    ids: impl Iterator<
+        Item = (
+            &'a cast_iron_schema::EntryId,
+            Option<&'a cast_iron_schema::EntryId>,
+        ),
+    >,
 ) {
     if let Some(pack) = language.installed() {
-        for (matched, id) in mask.iter_mut().zip(ids) {
+        for (matched, (id, revision)) in mask.iter_mut().zip(ids) {
             if !*matched {
-                *matched = pack
-                    .overlay(id)
-                    .and_then(|overlay| overlay.title.as_deref())
-                    .is_some_and(|title| {
-                        let title = normalize(title);
-                        if words_in_any_order {
-                            contains_words(&title, needle)
-                        } else {
-                            title.contains(needle)
-                        }
-                    });
+                *matched = std::iter::once(id).chain(revision).any(|id| {
+                    pack.overlay(id)
+                        .and_then(|overlay| overlay.title.as_deref())
+                        .is_some_and(|title| {
+                            let title = normalize(title);
+                            if words_in_any_order {
+                                contains_words(&title, needle)
+                            } else {
+                                title.contains(needle)
+                            }
+                        })
+                });
             }
         }
     }

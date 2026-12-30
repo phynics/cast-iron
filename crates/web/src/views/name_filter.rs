@@ -44,7 +44,7 @@ impl RuleNames {
                 needle,
                 false,
                 &mut matching,
-                self.ids.iter(),
+                self.ids.iter().map(|id| (id, None)),
             );
             matching
         };

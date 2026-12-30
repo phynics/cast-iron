@@ -646,7 +646,9 @@ fn ListPage(lists: Shared<SpellLists>, class: String, library: Library) -> impl 
                     &wanted,
                     false,
                     &mut named,
-                    places.iter().map(|&(_, at)| &lists.spells[at as usize].0),
+                    places
+                        .iter()
+                        .map(|&(_, at)| (&lists.spells[at as usize].0, None)),
                 );
                 named
             };

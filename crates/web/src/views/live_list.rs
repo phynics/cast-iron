@@ -398,6 +398,8 @@ fn page(
     let language = crate::rules_language::use_rules_language();
     let named = {
         let (all, names) = (all.clone(), Shared::new(OnceCell::<Names>::new()));
+        #[cfg(not(feature = "single-file"))]
+        let revisions = revisions.clone();
         Memo::new(move |_| {
             wanted.with(|needle| {
                 if needle.is_empty() {
@@ -424,7 +426,14 @@ fn page(
                         needle,
                         kind == EntryKind::Creature,
                         &mut named,
-                        all.iter().map(|stub| &stub.id),
+                        all.iter().map(|stub| {
+                            let revision = revisions
+                                .as_ref()
+                                .and_then(|state| state.view().in_force(&stub.id))
+                                .filter(|active| active.is_revised())
+                                .map(|active| &active.revision);
+                            (&stub.id, revision)
+                        }),
                     );
                     named
                 };

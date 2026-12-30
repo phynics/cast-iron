@@ -1117,10 +1117,9 @@ pub fn Search() -> impl IntoView {
                             .eq(query.text.split_whitespace().map(str::to_lowercase))
                     };
                     let mut promote = false;
-                    let names: Vec<u32> = pack
-                        .iter()
-                        .flat_map(|pack| pack.lookup(&query.text).map(|id| (pack, id)))
-                        .flat_map(|(pack, id)| {
+                    let mut names = Vec::new();
+                    if let Some(pack) = &pack {
+                        for id in pack.lookup(&query.text) {
                             let ordinals = ready.index.ordinals(id.as_str());
                             if pack
                                 .overlay(id)
@@ -1133,9 +1132,9 @@ pub fn Search() -> impl IntoView {
                             {
                                 promote = true;
                             }
-                            ordinals
-                        })
-                        .collect();
+                            names.extend(ordinals);
+                        }
+                    }
                     (names, promote)
                 };
                 let options = Options {

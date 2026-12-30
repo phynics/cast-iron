@@ -946,6 +946,27 @@ mod tests {
                 .collect::<Vec<_>>()
         };
         assert_eq!(rest(&found.rows), rest(&baseline.rows));
+
+        for (source, matched_printing) in [("a", BASE), ("b", REVISION)] {
+            query.filters.sources = vec![source.into()];
+            let found = find(
+                &ready,
+                Some(&revisions),
+                &query,
+                options,
+                &mut cache,
+                || 0.0,
+            );
+            let counts = found.counts.unwrap();
+            assert_eq!(counts.total, 2, "selected source {source}");
+            assert_eq!(counts.sources.get("a"), Some(&2));
+            assert_eq!(counts.sources.get("b"), Some(&2));
+            let canonical = found.rows.iter().find(|row| row.hit.id == BASE).unwrap();
+            assert_eq!(
+                ready.index.doc(canonical.hit.ord).unwrap().id,
+                matched_printing
+            );
+        }
     }
 
     #[test]
