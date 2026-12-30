@@ -3,6 +3,7 @@
 mod aon_coverage;
 mod docs_index;
 mod feature_map;
+mod language_pack;
 mod legacy_sections;
 mod notices;
 mod single_file;
@@ -49,6 +50,12 @@ cargo xtask <command>
                              generated/content) as the client does and fail when a word or a link
                              is lost, drawn twice or drawn under another label. `content` runs it after
                              the compile
+  language-pack digest <english dir> <entry id>
+                             Print the English review digest for an entry
+  language-pack compile <english dir> <source dir> <new output dir>
+                             Compile editable records against an exact English library
+  language-pack check <english dir> <pack dir>
+                             Verify an offline pack against an exact English library
   build-site                 Build dist/ from generated/content (dist/content gets the manifest
                              and the stored .gz files only). Every address in dist/ is
                              relative, so the site runs in any folder of a host
@@ -103,6 +110,7 @@ fn main() -> ExitCode {
             [dir] => entries_round_trip(Path::new(dir)),
             _ => Err("usage: entries-round-trip [content dir]".into()),
         },
+        Some("language-pack") => language_pack::command(&args[1..]),
         Some("stat-blocks") => match &args[1..] {
             [] => stat_blocks(&root().join("generated/content")),
             [dir] => stat_blocks(Path::new(dir)),
@@ -2119,7 +2127,7 @@ mod tests {
         assert_eq!(toml_string(text, "missing"), None);
     }
 
-    fn temp_tree(name: &str) -> PathBuf {
+    pub(super) fn temp_tree(name: &str) -> PathBuf {
         let dir =
             std::env::temp_dir().join(format!("cast-iron-xtask-{name}-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
