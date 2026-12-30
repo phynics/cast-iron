@@ -140,9 +140,10 @@ test("Bilingual title lookup and list name filters use the verified pack offline
   await page.goto("#/spells/Wizard/3");
   const field = page.getByRole("searchbox", { name: "Find by name" });
   await field.fill("prüflicht");
-  const listed = page.locator(`main a[href^="#/entry/${spell.id}"]`);
-  await expect(listed).toBeVisible();
-  await expect(page.locator(".spell-row")).toHaveCount(1);
+  for (const entry of [spell, collision]) {
+    await expect(page.locator(`main a[href="#/entry/${entry.id}"]`)).toBeVisible();
+  }
+  await expect(page.locator(".spell-row:not(.mythic-row)")).toHaveCount(2);
   await expect(field).toBeFocused();
 
   const revisionBook = dodgeRevision.source_ids[0];
