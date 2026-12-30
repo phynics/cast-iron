@@ -159,6 +159,14 @@ class Conversion(unittest.TestCase):
         self.assertNotEqual(tokens("1,000,000"), tokens("1,000"))
         self.assertEqual(tokens("1,000,000"), tokens("1.000.000"))
 
+    def test_dice_modifiers_keep_their_sign(self):
+        tokens = CONVERT["number_tokens"]
+        self.assertEqual(tokens("2d4+1"), tokens("2W4 + 1"))
+        self.assertEqual(tokens("2d4-1"), tokens("2 W 4 − 1"))
+        self.assertNotEqual(tokens("2d4+1"), tokens("2W4-1"))
+        self.assertNotEqual(tokens("2d4+1"), tokens("2W4, +1"))
+        self.assertEqual(tokens("−2"), tokens("-2"))
+
     def test_original_archives_convert_repeatably(self):
         fixtures = runpy.run_path(str(Path(__file__).with_name("test-foundry-german-nested.py")))
         archive, entry, record = (fixtures[key] for key in ("archive", "entry", "record"))
