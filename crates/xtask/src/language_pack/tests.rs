@@ -149,18 +149,33 @@ fn original_language_packs_round_trip_and_fail_closed() {
     fs::create_dir(&invalid_pack).unwrap();
     let mut invalid_manifest = ja_manifest.clone();
     invalid_manifest["coverage"]["draft"] = json!(0);
-    fs::write(invalid_pack.join("manifest.json"), json(&invalid_manifest).unwrap()).unwrap();
+    fs::write(
+        invalid_pack.join("manifest.json"),
+        json(&invalid_manifest).unwrap(),
+    )
+    .unwrap();
     fs::write(invalid_pack.join(RECORDS), &payload).unwrap();
-    assert!(check(&base, &invalid_pack).unwrap_err().contains("coverage does not match"));
+    assert!(
+        check(&base, &invalid_pack)
+            .unwrap_err()
+            .contains("coverage does not match")
+    );
 
     let mut reordered: Vec<Record> = parse(Path::new(RECORDS), &payload).unwrap();
     reordered.reverse();
     let reordered = json(&reordered).unwrap();
     invalid_manifest["files"] = json!([inventory(&reordered)]);
-    fs::write(invalid_pack.join("manifest.json"), json(&invalid_manifest).unwrap()).unwrap();
+    fs::write(
+        invalid_pack.join("manifest.json"),
+        json(&invalid_manifest).unwrap(),
+    )
+    .unwrap();
     fs::write(invalid_pack.join(RECORDS), reordered).unwrap();
-    assert!(check(&base, &invalid_pack).unwrap_err().contains("unsorted target"));
-
+    assert!(
+        check(&base, &invalid_pack)
+            .unwrap_err()
+            .contains("unsorted target")
+    );
 
     let other = dir.join("different-base");
     english(&other);
