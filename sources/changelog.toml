@@ -19,9 +19,14 @@
 
 [[release]]
 version = "1.8.4"
-corpus = "v1.2.2"
+corpus = "v1.2.3"
 app = ["On narrow screens, Back from an Attack routine rule returns keyboard focus to the link in the roll."]
-library = []
+library = [
+  "Groetus’s entry now states the restriction on his clerics.",
+  "The Hellknight Orders index now summarizes each order’s focus.",
+  "The Sorcerer Bloodlines index clarifies Wildblooded rules and corrects the Aerial mutation name.",
+  "Order of the Chain and Boarded in Mediogalti now cite the correct pages.",
+]
 
 [[release]]
 version = "1.8.3"
