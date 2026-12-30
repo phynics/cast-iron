@@ -76,7 +76,7 @@ def build(english, output):
             raise SystemExit(result.stderr)
         print(f"{pack.name}: {result.stderr.strip()}", flush=True)
         coverage = json.loads((pack / "manifest.json").read_bytes())["coverage"]
-        expected = {"translated_entries": 6, "titles": 4, "bodies": 2, "sections": 2, "draft": 1, "stale": 0}
+        expected = {"translated_entries": 7, "titles": 5, "bodies": 3, "sections": 2, "draft": 1, "stale": 0}
         if any(coverage[key] != count for key, count in expected.items()):
             raise SystemExit(f"{pack.name}: unexpected coverage {coverage}")
     for title in ["  BURNING   Hands ", "Flammenfächer"]:

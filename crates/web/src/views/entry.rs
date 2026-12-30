@@ -944,8 +944,14 @@ fn EntryView(
             .into_fresh()
         }
     };
-    let reading = super::translated::Reading::new(entry.id.clone());
-    let translated_body = reading.clone().filter(|_| revision.is_none());
+    // The displayed text and fields belong to the effective printing. Keep the base ID
+    // for the route and stars even when a revision supplies the language overlay.
+    let printing = revision.as_ref().filter(|page| page.active.is_revised());
+    let overlay_id = printing.map_or(&entry.id, |page| &page.revision_entry.id);
+    let reading = super::translated::Reading::new(overlay_id.clone());
+    let translated_body = reading
+        .clone()
+        .filter(|_| revision.is_none() || printing.is_some());
     let title = super::translated::name(reading.clone(), entry.title.clone());
     let language_control = reading.as_ref().map(super::translated::Reading::control);
     let translated_fields = translated_body

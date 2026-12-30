@@ -3,7 +3,10 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { gzipSync } from "node:zlib";
 import { DIST, GENERATED, expect, loadCorpus, test, type Page } from "./fixtures";
-import { afterRouteFrame, corpusEntry, installLibrary, storedMeta, waitControlled, waitReady } from "./helpers";
+import {
+  afterRouteFrame, bookSources, corpusEntry, installLibrary, storedMeta, waitControlled,
+  waitHomeIdle, waitReady, writeMeta,
+} from "./helpers";
 
 const manifestBytes = readFileSync(path.join(DIST, "content/manifest.json"));
 const english = JSON.parse(manifestBytes.toString());
@@ -214,6 +217,39 @@ test("Translated entry text, previews and saved IDs work offline", async ({ page
   await page.reload();
   await expect(heading).toContainText("Flammenfächer");
   await expect(page.locator(".bookmark-toggle")).toHaveAttribute("aria-pressed", "true");
+  const dodge = loadCorpus().entries.get("ref/feat/dodge")!;
+  const revisedDodge = loadCorpus().entries.get("ref/feat/dodge/teitr")!;
+  const baseBook = dodge.source_ids[0];
+  const revisionBook = revisedDodge.source_ids[0];
+  await page.goto("#/");
+  await waitHomeIdle(page);
+  await writeMeta(page, "disabled_books", bookSources().filter((id) => id !== baseBook && id !== revisionBook));
+  await page.reload();
+  await waitHomeIdle(page);
+
+  const dodgeRoute = `#/entry/${dodge.id}`;
+  await page.goto(dodgeRoute);
+  await expect(heading.locator('[lang="de"]')).toHaveText("Geprüfter Ausweichschritt");
+  await expect(page.locator("article.entry > .rich > p[lang=de]")).toContainText("Aufmerksam weichst du Angriffen aus.");
+  const original = page.locator(".rel-original");
+  await original.getByText(/Original text/).click();
+  await expect(original).toContainText("You gain a +1 dodge bonus");
+  await expect(original.locator('[lang="de"]')).toHaveCount(0);
+  await expect(page).toHaveURL(new RegExp(`#/entry/${dodge.id}$`));
+  await page.locator(".bookmark-toggle").click();
+  await expect(page.locator(".bookmark-toggle")).toHaveAttribute("aria-pressed", "true");
+
+  await page.goto("#/");
+  await waitHomeIdle(page);
+  await expect(page.getByRole("region", { name: "Starred" }).getByRole("link", { name: /Dodge/ })).toHaveAttribute("href", dodgeRoute);
+  await writeMeta(page, "disabled_books", bookSources().filter((id) => id !== baseBook));
+  await page.reload();
+  await waitHomeIdle(page);
+  await page.goto(dodgeRoute);
+  await expect(heading).toHaveText("Dodge");
+  await expect(page.getByText("English fallback · No translation available", { exact: true })).toBeVisible();
+  await expect(page.locator(".bookmark-toggle")).toHaveAttribute("aria-pressed", "true");
+
   expect(errors).toEqual([]);
   expect((await server.requests()).filter((name) => name !== "sw.js")).toEqual([]);
 });

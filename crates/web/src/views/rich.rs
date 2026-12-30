@@ -351,11 +351,16 @@ impl BodyOverlay {
             .filter(|block| matches!(block, Block::Heading { .. }));
         // The outer option distinguishes a keyless section from the entry's opening span.
         let mut section = Some(None);
+        let mut note_span = false;
         for span in body.split(|block| matches!(block, Block::Heading { .. })) {
             let blocks = span
                 .iter()
                 .skip_while(|block| matches!(block, Block::StatBlock { .. }));
-            if let Some(key) = section
+            // A note heading and its first paragraph move into the Notes group. Keep
+            // that whole span in English so extraction cannot discard a replacement
+            // or any paragraphs after the note.
+            if !note_span
+                && let Some(key) = section
                 && blocks.clone().all(|block| {
                     let ptr = std::ptr::from_ref(block);
                     translated::prose_block(block)
@@ -379,6 +384,7 @@ impl BodyOverlay {
             let Some(heading) = headings.next() else {
                 break;
             };
+            note_span = footnotes::is_note_heading(heading);
             section = renderer
                 .keys
                 .get(&std::ptr::from_ref(heading))
@@ -1490,6 +1496,7 @@ impl Renderer {
         view! {
             <aside class="notes" aria-labelledby=title_id.clone()>
                 <h2 class="notes-title" id=title_id.clone()>"Notes"</h2>
+                {self.overlay.is_some().then(|| translated::fallback("English fallback · Notes"))}
                 <ul class="notes-list">{rows}</ul>
             </aside>
         }
@@ -2009,6 +2016,43 @@ mod tests {
 
     fn text(s: &str) -> Inline {
         Inline::text(s)
+    }
+
+    #[test]
+    fn the_span_of_an_extracted_note_keeps_the_note_and_following_paragraphs() {
+        let paragraph = |text| Block::Paragraph {
+            style: ParagraphStyle::Normal,
+            content: vec![Inline::text(text)],
+        };
+        let heading = |level, anchor: &str| Block::Heading {
+            level,
+            anchor: Some(anchor.to_owned()),
+            content: vec![Inline::text(anchor)],
+        };
+        let body = [
+            heading(6, "footnote-1"),
+            paragraph("Printed note."),
+            paragraph("English prose after the note."),
+            heading(2, "later"),
+            paragraph("Later section."),
+        ];
+        let content = serde_json::from_value(serde_json::json!({
+            "sections": {
+                "footnote-1": { "body": [{ "type": "paragraph", "content": [{ "type": "text", "text": "Anmerkung." }] }] },
+                "later": { "body": [{ "type": "paragraph", "content": [{ "type": "text", "text": "Später." }] }] },
+            }
+        })).unwrap();
+        let renderer = Renderer::new(&body);
+        let overlay = BodyOverlay::new(&body, &renderer, &content, "de");
+        let split = footnotes::split(&body);
+        assert_eq!(split.notes[0].text, &body[1]);
+        assert_eq!(split.main[0], &body[2]);
+        assert!(!overlay.prose.contains_key(&std::ptr::from_ref(&body[1])));
+        assert!(!overlay.prose.contains_key(&std::ptr::from_ref(&body[2])));
+        assert!(matches!(
+            overlay.prose.get(&std::ptr::from_ref(&body[4])),
+            Some(ProseOverlay::Replace(_))
+        ));
     }
 
     #[test]
