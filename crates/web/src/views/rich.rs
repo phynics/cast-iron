@@ -1974,9 +1974,12 @@ pub(super) fn RichBody(
             // Keep the preview container and render the visible blocks directly into it. The
             // reading-place code measures those blocks and expects their actual geometry.
             let overlay = Memo::new(move |_| reading.snapshot());
+            let render = StoredValue::new_local(render);
             (move || {
                 overlay.with(|value| {
-                    untrack(|| render(value.as_ref().and_then(translated::Snapshot::content)))
+                    render.with_value(|render| {
+                        untrack(|| render(value.as_ref().and_then(translated::Snapshot::content)))
+                    })
                 })
             })
             .into_any()
