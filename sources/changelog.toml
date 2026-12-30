@@ -20,7 +20,11 @@
 [[release]]
 version = "1.8.4"
 corpus = "v1.2.3"
-app = ["On narrow screens, Back from an Attack routine rule returns keyboard focus to the link in the roll."]
+app = [
+  "On narrow screens, Back from an Attack routine rule returns keyboard focus to the link in the roll.",
+  "Mentioned in now leaves out section headings that only entries from inactive books link to.",
+  "Mentioned in and its search results now follow the revised text of a feat.",
+]
 library = [
   "Groetus’s entry now states the restriction on his clerics.",
   "The Hellknight Orders index now summarizes each order’s focus.",
