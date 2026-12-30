@@ -84,6 +84,7 @@ jobs:
           python3 scripts/test-release-archive.py
           python3 scripts/test-merge-pr.py
           python3 scripts/test-cross-check.py
+          python3 scripts/test-foundry-german-nested.py
       # A share code names book slots, so sources/published-books.txt may only append to the
       # file on the base branch. The checkout has no history, so fetch the base commit itself.
       - name: Book slots only grow
