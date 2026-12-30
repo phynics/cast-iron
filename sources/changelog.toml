@@ -30,7 +30,7 @@ library = [
   "Fractal Etch requires a DC 18 Fortitude save.",
   "Soldier’s Peace requires a DC 15 Will save.",
   "Hellknight Ancestry, Lost Nobility and Nonchalant Thuggery now say who can take them.",
-  "Equipment entries distinguish pack weights from the weight of a single item.",
+  "Equipment listings clarify pack weights and correct the page references for bleeding arrows.",
 ]
 
 [[release]]
