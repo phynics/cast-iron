@@ -1376,6 +1376,25 @@ impl Library {
             .map(|(_, state)| state.clone())
     }
 
+    /// The printing a saved feat opens under the current book selection. While the revision
+    /// graph is loading, English is safer than displaying a translation of the wrong printing.
+    #[cfg(not(feature = "single-file"))]
+    pub(crate) fn saved_printing(&self, id: &EntryId) -> Option<EntryId> {
+        let revision = self.0.selection_revision.get();
+        if self.stub(id)?.kind != EntryKind::Feat || !self.has_third_party_on() {
+            return Some(id.clone());
+        }
+        self.0.revisions_loaded.track();
+        let state = self.ready_revisions(revision)?;
+        Some(
+            state
+                .as_ref()
+                .and_then(|state| state.view().in_force(id))
+                .filter(|active| active.is_revised())
+                .map_or_else(|| id.clone(), |active| active.revision.clone()),
+        )
+    }
+
     /// The short texts of the terms in stat blocks, preloaded with a creature. `Ok(None)` for
     /// a library built before the file (#1155).
     pub async fn stat_texts(&self) -> Result<Option<Rc<StatTexts>>, LibraryError> {

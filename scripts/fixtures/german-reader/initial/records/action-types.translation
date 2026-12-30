@@ -1,0 +1,15 @@
++++
+target = "ref/rule/actions-in-combat"
+source_locator = "cast-iron/german-reader-sample/action-types"
+source_revision = "1"
+edition = "original local acceptance fixture"
+rights_basis = "original"
+notice = "original"
+review = "reviewed"
+english_sha256 = "69f713d0547485b55291aeffdfc1b9a12fcab3b24f536c2c790fedd4ed38f40b"
++++
+{
+  "sections": {
+    "sec-action-types": { "title": "Handlungen im Kampf" }
+  }
+}

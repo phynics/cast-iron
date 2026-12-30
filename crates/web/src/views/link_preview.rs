@@ -1,10 +1,12 @@
 //! One transient, offline rule preview for the entry body.
 
 use super::sources::{SourceRow, citation_text};
-use super::stat_note;
 use super::util::{kind_and_book, kind_name};
+use super::{stat_note, translated};
 use crate::library::{Library, Resolution};
 use crate::route::Route;
+#[cfg(not(feature = "single-file"))]
+use crate::rules_language::RulesLanguage;
 use crate::spell_row;
 use cast_iron_schema::headings::plain_text;
 use cast_iron_schema::stat_terms::first_sentence;
@@ -22,6 +24,10 @@ const HOVER_DELAY: Duration = Duration::from_millis(350);
 const LEAVE_DELAY: Duration = Duration::from_millis(180);
 
 struct Note {
+    id: EntryId,
+    /// A canonical section key, or the opening span when there is no key.
+    section: Option<String>,
+    stat: bool,
     title: String,
     credit: String,
     excerpt: String,
@@ -37,6 +43,9 @@ impl Note {
             kind_name(library.stub(id)?.kind)
         };
         Some(Self {
+            id: id.clone(),
+            section: None,
+            stat: true,
             title,
             credit: kind_and_book(kind, (!place.is_empty()).then_some(&place)),
             excerpt,
@@ -44,7 +53,7 @@ impl Note {
         })
     }
 
-    async fn read(library: Library, id: &EntryId) -> Option<Self> {
+    async fn read(library: Library, id: &EntryId, translated: bool) -> Option<Self> {
         let entry = library.entry(id).await.ok()?;
         let line = if spell_row::is_spell(entry.kind.slug(), id.as_str()) {
             library
@@ -56,7 +65,30 @@ impl Note {
         } else {
             None
         };
-        let excerpt = line.or_else(|| opening_sentence(&entry))?;
+        let excerpt = match line.or_else(|| opening_sentence(&entry)) {
+            Some(excerpt) => excerpt,
+            None if translated => String::new(),
+            None => return None,
+        };
+        let section = opening_block(&entry).and_then(|opening| {
+            let start = entry
+                .body
+                .iter()
+                .position(|block| std::ptr::eq(block, opening))?;
+            let heading = entry.body[..start]
+                .iter()
+                .rev()
+                .find(|block| matches!(block, Block::Heading { .. }))?;
+            cast_iron_schema::headings::keyed_headings(&entry.body)
+                .into_iter()
+                .find_map(|(block, key)| {
+                    if std::ptr::eq(block, heading) {
+                        key
+                    } else {
+                        None
+                    }
+                })
+        });
         let source = match entry.source_ids.first() {
             Some(publication) => {
                 let title = library.source(publication)?.title.clone();
@@ -75,6 +107,9 @@ impl Note {
             None => None,
         };
         Some(Self {
+            id: id.clone(),
+            section,
+            stat: false,
             title: entry.title,
             credit: kind_and_book(kind_name(entry.kind), source.as_deref()),
             excerpt,
@@ -149,6 +184,8 @@ struct Preview {
     state: StoredValue<State, LocalStorage>,
     note: NodeRef<leptos::html::Span>,
     content: RwSignal<Option<Note>>,
+    #[cfg(not(feature = "single-file"))]
+    language: Option<RulesLanguage>,
 }
 
 impl State {
@@ -239,6 +276,13 @@ impl Preview {
             return;
         };
         let library = library.clone();
+        #[cfg(not(feature = "single-file"))]
+        let has_translation = self
+            .language
+            .and_then(RulesLanguage::active)
+            .is_some_and(|pack| pack.overlay(&id).is_some());
+        #[cfg(feature = "single-file")]
+        let has_translation = false;
         let read = move || {
             spawn_local(async move {
                 if self.link_at(serial).is_none() {
@@ -247,7 +291,7 @@ impl Preview {
                 let note = if stat {
                     Note::stat(&library, &id, None)
                 } else {
-                    Note::read(library, &id).await
+                    Note::read(library, &id, has_translation).await
                 };
                 if self.link_at(serial).is_none() {
                     return;
@@ -598,7 +642,39 @@ fn position(link: &Element, note: &HtmlElement) -> bool {
     true
 }
 
-pub(super) fn prose(content: Vec<AnyView>, companion_sheet: bool, creature: bool) -> AnyView {
+fn preview_excerpt(note: &Note) -> AnyView {
+    let reading = translated::Reading::new(note.id.clone());
+    let english = note.excerpt.clone();
+    let section = note.section.clone();
+    let stat = note.stat;
+    view! {
+        <span id="preview-text">{move || {
+            let locale_and_text = reading.as_ref().and_then(|reading| reading.content(|content, locale| {
+                if stat { return None; }
+                let body = translated::body(content, section.as_deref())?;
+                let text = body.iter().find_map(|block| match block {
+                    cast_iron_schema::language_pack::BodyBlock::Paragraph { content } => {
+                        first_sentence(&plain_text(&translated::inlines(content)))
+                    }
+                    _ => None,
+                })?;
+                Some((locale.to_owned(), text))
+            }));
+            match locale_and_text {
+                Some((locale, text)) => view! { <span lang=locale>{text}</span> }.into_any(),
+                None => {
+                    let fallback = !stat && reading.as_ref().is_some_and(translated::Reading::uses_pack);
+                    view! {
+                        <span lang="en">{english.clone()}</span>
+                        {fallback.then(|| view! { " " <small>"English fallback"</small> })}
+                    }.into_any()
+                }
+            }
+        }}</span>
+    }.into_any()
+}
+
+pub(super) fn prose(content: AnyView, companion_sheet: bool, creature: bool) -> AnyView {
     let Some(library) = use_context::<Library>() else {
         return view! { <div class="rich" class:companion-sheet=companion_sheet>{content}</div> }
             .into_any();
@@ -607,6 +683,8 @@ pub(super) fn prose(content: Vec<AnyView>, companion_sheet: bool, creature: bool
         state: StoredValue::new_local(State::default()),
         note: NodeRef::new(),
         content: RwSignal::new(None),
+        #[cfg(not(feature = "single-file"))]
+        language: use_context::<RulesLanguage>(),
     };
     preview.global_events();
     // Keep the floating note outside the rules body so its final Notes group stays last.
@@ -651,9 +729,9 @@ pub(super) fn prose(content: Vec<AnyView>, companion_sheet: bool, creature: bool
             hidden=move || preview.content.with(Option::is_none)
         >
             {move || preview.content.with(|content| content.as_ref().map(|note| view! {
-                <strong>{note.title.clone()}</strong>
+                <strong>{translated::name(translated::Reading::new(note.id.clone()), note.title.clone())}</strong>
                 <small>{note.credit.clone()}</small>
-                <span id="preview-text">{note.excerpt.clone()}</span>
+                {preview_excerpt(note)}
                 {note.open.clone().map(|href| view! {
                     <a id="open-stat-rule" aria-describedby="preview-text" href=href>{format!("Open {}", note.title)}</a>
                 })}

@@ -14571,3 +14571,25 @@ button.cast-cell:enabled {
 .search-editor .error:empty {
   display: none;
 }
+
+.entry-title-row h1:has([lang]),
+.translated-fields dd {
+  overflow-wrap: anywhere;
+}
+
+.translated-fields {
+  margin-block: 1rem;
+}
+
+.rule-language-fallback {
+  display: block;
+}
+
+.translated-fields dt {
+  font-weight: 600;
+}
+
+.translated-fields dd {
+  margin-inline-start: 0;
+  margin-block-end: .5rem;
+}

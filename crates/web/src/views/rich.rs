@@ -3,7 +3,7 @@
 //! tests.
 
 use super::class_cart::ClassPage;
-use super::{footnotes, icons, progression, stat_note};
+use super::{footnotes, icons, progression, stat_note, translated};
 use crate::bold_features::Named;
 use crate::class_sections::Section;
 use crate::library::Library;
@@ -320,9 +320,99 @@ pub fn spell_columns(table: &Table) -> AnyView {
     Renderer::new(&[]).rules_table(table, Some("progression-table"), Some(region))
 }
 
+enum ProseOverlay {
+    Replace(Vec<Block>),
+    Covered,
+    Fallback,
+}
+
+struct BodyOverlay {
+    locale: String,
+    titles: BTreeMap<String, String>,
+    prose: BTreeMap<*const Block, ProseOverlay>,
+}
+
+impl BodyOverlay {
+    fn new(
+        body: &[Block],
+        renderer: &Renderer,
+        content: &cast_iron_schema::language_pack::Content,
+        locale: &str,
+    ) -> Self {
+        let titles = cast_iron_sort::map_of(
+            content
+                .sections
+                .iter()
+                .filter_map(|(key, section)| Some((key.clone(), section.title.clone()?))),
+        );
+        let mut prose = BTreeMap::new();
+        let mut headings = body
+            .iter()
+            .filter(|block| matches!(block, Block::Heading { .. }));
+        // The outer option distinguishes a keyless section from the entry's opening span.
+        let mut section = Some(None);
+        let mut note_span = false;
+        for span in body.split(|block| matches!(block, Block::Heading { .. })) {
+            let blocks = span
+                .iter()
+                .skip_while(|block| matches!(block, Block::StatBlock { .. }));
+            // A note heading and its first paragraph move into the Notes group. Keep
+            // that whole span in English so extraction cannot discard a replacement
+            // or any paragraphs after the note.
+            if note_span {
+                let remaining = match span {
+                    [Block::Paragraph { .. }, following @ ..] => following,
+                    _ => span,
+                };
+                if let Some(first) = remaining
+                    .iter()
+                    .find(|block| translated::prose_block(block))
+                {
+                    prose.insert(std::ptr::from_ref(first), ProseOverlay::Fallback);
+                }
+            } else if let Some(key) = section
+                && blocks.clone().all(|block| {
+                    let ptr = std::ptr::from_ref(block);
+                    translated::prose_block(block)
+                        && !renderer.layouts.contains_key(&ptr)
+                        && !renderer.named.contains_key(&ptr)
+                })
+            {
+                let mut blocks = blocks;
+                if let Some(first) = blocks.next() {
+                    let first = std::ptr::from_ref(first);
+                    if let Some(localized) = translated::body(content, key) {
+                        prose.insert(first, ProseOverlay::Replace(translated::blocks(localized)));
+                        prose.extend(
+                            blocks.map(|block| (std::ptr::from_ref(block), ProseOverlay::Covered)),
+                        );
+                    } else {
+                        prose.insert(first, ProseOverlay::Fallback);
+                    }
+                }
+            }
+            let Some(heading) = headings.next() else {
+                break;
+            };
+            note_span = footnotes::is_note_heading(heading);
+            section = renderer
+                .keys
+                .get(&std::ptr::from_ref(heading))
+                .and_then(|key| key.as_deref().map(Some));
+        }
+        Self {
+            locale: locale.to_owned(),
+            titles,
+            prose,
+        }
+    }
+}
+
 /// Renders a body. Each heading finds its key by identity in the table that [`keyed_headings`]
 /// built from the same slice, so the ids cannot drift from the keys whatever order it renders in.
 struct Renderer {
+    overlay: Option<BodyOverlay>,
+    locale: Option<String>,
     keys: BTreeMap<*const Block, Option<String>>,
     /// The element each heading renders as, and the level whose look it keeps (#12, L3). A power
     /// name is keyed by the block that it starts at.
@@ -459,6 +549,8 @@ impl Renderer {
                 .map(|(block, key)| (std::ptr::from_ref(block), key)),
         );
         Self {
+            overlay: None,
+            locale: None,
             keys,
             levels: outline_of(body, plan),
             layouts: cast_iron_sort::map_of(
@@ -705,7 +797,25 @@ impl Renderer {
                 out.push(view);
                 continue;
             }
-            out.push(self.block(item, top));
+            let translation = self.overlay.as_mut().and_then(|overlay| {
+                overlay
+                    .prose
+                    .remove(&std::ptr::from_ref(item))
+                    .map(|prose| (prose, &overlay.locale))
+            });
+            match translation {
+                Some((ProseOverlay::Replace(body), locale)) => {
+                    let mut renderer = Renderer::new(&body);
+                    renderer.locale = Some(locale.clone());
+                    out.extend(renderer.blocks_of(body.iter(), true, None));
+                }
+                Some((ProseOverlay::Covered, _)) => {}
+                Some((ProseOverlay::Fallback, _)) => {
+                    out.push(translated::fallback("English fallback · Text"));
+                    out.push(self.block(item, top));
+                }
+                None => out.push(self.block(item, top)),
+            }
             if top && self.slot_open {
                 out.extend(self.take_slot());
             }
@@ -758,9 +868,32 @@ impl Renderer {
                     self.slot_open = true;
                 }
                 let level = self.level_of(item, *level);
-                match self.feature_of(explicit.as_deref()) {
-                    Some(gained) => feature_head(level, id, section, gained, content),
-                    None => heading(level, id, section, None, inlines(content)),
+                let title = self.overlay.as_ref().and_then(|overlay| {
+                    Some((overlay.titles.get(key.as_ref()?)?, overlay.locale.clone()))
+                });
+                let nodes = match title.as_ref() {
+                    Some((title, locale)) => {
+                        vec![
+                            view! { <span lang=locale.clone()>{(*title).clone()}</span> }
+                                .into_any(),
+                        ]
+                    }
+                    None => inlines(content),
+                };
+                let head = match self.feature_of(explicit.as_deref()) {
+                    Some(gained) => {
+                        let localized = title
+                            .as_ref()
+                            .map(|(title, locale)| ((*title).as_str(), locale.as_str()));
+                        feature_head(level, id, section, gained, content, localized)
+                    }
+                    None => heading(level, id, section, None, nodes),
+                };
+                if self.overlay.is_some() && key.is_some() && title.is_none() {
+                    let fallback = translated::fallback("English fallback · Section name");
+                    view! { {head}{fallback} }.into_any()
+                } else {
+                    head
                 }
             }
             // Its text stands in the stat block beside it.
@@ -811,6 +944,7 @@ impl Renderer {
                     <p
                         id=id
                         class=class
+                        lang=self.locale.clone()
                         data-rule-prose=prose.then_some("")
                         data-class-section=section.map(Section::slug)
                         tabindex=section.map(|_| "-1")
@@ -824,9 +958,9 @@ impl Renderer {
                     .map(|cell| view! { <li>{self.blocks(cell)}</li> }.into_any())
                     .collect();
                 if *ordered {
-                    view! { <ol>{rows}</ol> }.into_any()
+                    view! { <ol lang=self.locale.clone()>{rows}</ol> }.into_any()
                 } else {
-                    view! { <ul>{rows}</ul> }.into_any()
+                    view! { <ul lang=self.locale.clone()>{rows}</ul> }.into_any()
                 }
             }
             Block::Table(table) => match progression::split(table) {
@@ -1007,16 +1141,23 @@ fn feature_head(
     section: Option<Section>,
     gained: Option<u8>,
     content: &[Inline],
+    localized: Option<(&str, &str)>,
 ) -> AnyView {
     // The printed text is unchanged: the name, one space and the tag read as the heading did.
     let (name, tag) = split_heading_tag(content);
-    let content: Vec<AnyView> = match tag {
+    let name = match localized {
+        Some((title, locale)) => {
+            vec![view! { <span lang=locale.to_owned()>{title.to_owned()}</span> }.into_any()]
+        }
+        None => inlines(&name),
+    };
+    let content = match tag {
         Some(tag) => vec![
-            view! { <span class="feature-name">{inlines(&name)}</span> }.into_any(),
+            view! { <span class="feature-name">{name}</span> }.into_any(),
             " ".into_any(),
             view! { <span class="ability-tag">{tag}</span> }.into_any(),
         ],
-        None => inlines(&name),
+        None => name,
     };
     let heading = heading(level, id, section, Some("power-name"), content);
     view! { <div class="power-head feature-head">{heading}{level_tail(gained)}</div> }.into_any()
@@ -1034,7 +1175,7 @@ pub(super) fn class_head(
     }
     let id = Some(heading_dom_id(anchor));
     match gained {
-        Some(level_gained) => feature_head(level, id, None, level_gained, content),
+        Some(level_gained) => feature_head(level, id, None, level_gained, content, None),
         None => heading(level, id, None, None, inlines(content)),
     }
 }
@@ -1365,6 +1506,7 @@ impl Renderer {
         view! {
             <aside class="notes" aria-labelledby=title_id.clone()>
                 <h2 class="notes-title" id=title_id.clone()>"Notes"</h2>
+                {self.overlay.is_some().then(|| translated::fallback("English fallback · Notes"))}
                 <ul class="notes-list">{rows}</ul>
             </aside>
         }
@@ -1653,7 +1795,7 @@ impl Renderer {
             None => "rules-table".to_string(),
         };
         view! {
-            <div class="table-wrap" role="region" tabindex="0" aria-labelledby=labelled_by aria-label=label>
+            <div class="table-wrap" lang=self.locale.clone() role="region" tabindex="0" aria-labelledby=labelled_by aria-label=label>
                 <table class=table_class>{caption}{head}{body}{foot}</table>
             </div>
         }
@@ -1767,7 +1909,8 @@ pub fn chapter_text(body: &[Block], entry: &EntryId, place: &InChapter<'_>) -> V
 /// of 340 cells) renders in under 40 ms, and 60 ms with the CPU throttled 4x, so the whole body
 /// renders at once. With an anchor, the view scrolls to it after the first frame.
 #[component]
-pub fn RichBody(
+pub(super) fn RichBody(
+    #[prop(optional_no_strip)] reading: Option<translated::Reading>,
     body: Vec<Block>,
     anchor: Option<String>,
     /// Lowercase labels of stat rows that a revision changed.
@@ -1815,27 +1958,50 @@ pub fn RichBody(
         body
     };
     let changed: BTreeSet<_> = cast_iron_sort::set_of(changed);
-    let plan = power_title
-        .map(|title| powers::plan_for(&title, &body, &features))
-        .unwrap_or_default();
-    let mut renderer = Renderer::planned(&body, &plan)
-        .with_changed(changed)
-        .with_marks(marks)
-        .with_features_lead(&body, features_lead)
-        .with_named(&body, &named)
-        .with_stat_lines(&body, stat_lines)
-        .with_features(&features)
-        .with_inserts(&body, inserts)
-        .with_slot(archetype_list);
-    renderer.class_page = class_page;
-    renderer.feat = feat;
     let creature = entry.as_ref().is_some_and(|id| {
         use_context::<Library>().and_then(|lib| lib.stub(id).map(|stub| stub.kind))
             == Some(EntryKind::Creature)
     });
-    let content = match entry {
-        Some(entry) => renderer.entry_body(&body, entry, book, &plan),
-        None => renderer.blocks(&body),
+    let render = move |overlay: Option<(&cast_iron_schema::language_pack::Content, &str)>| {
+        let plan = power_title
+            .as_ref()
+            .map(|title| powers::plan_for(title, &body, &features))
+            .unwrap_or_default();
+        let mut renderer = Renderer::planned(&body, &plan)
+            .with_changed(changed.clone())
+            .with_marks(marks.clone())
+            .with_features_lead(&body, features_lead)
+            .with_named(&body, &named)
+            .with_stat_lines(&body, stat_lines.clone())
+            .with_features(&features)
+            .with_inserts(&body, inserts.clone())
+            .with_slot(archetype_list.clone());
+        renderer.class_page = class_page;
+        renderer.feat = feat;
+        if let Some((content, locale)) = overlay {
+            renderer.overlay = Some(BodyOverlay::new(&body, &renderer, content, locale));
+        }
+        match &entry {
+            Some(entry) => renderer.entry_body(&body, entry.clone(), book.clone(), &plan),
+            None => renderer.blocks(&body),
+        }
+    };
+    let content = match reading {
+        Some(reading) => {
+            // Keep the preview container and render the visible blocks directly into it. The
+            // reading-place code measures those blocks and expects their actual geometry.
+            let overlay = Memo::new(move |_| reading.snapshot());
+            let render = StoredValue::new_local(render);
+            (move || {
+                overlay.with(|value| {
+                    render.with_value(|render| {
+                        untrack(|| render(value.as_ref().and_then(translated::Snapshot::content)))
+                    })
+                })
+            })
+            .into_any()
+        }
+        None => render(None).into_any(),
     };
     if let Some(anchor) = anchor {
         let ticket = crate::focus_guard::FocusTicket::take();
@@ -1860,6 +2026,89 @@ mod tests {
 
     fn text(s: &str) -> Inline {
         Inline::text(s)
+    }
+
+    #[test]
+    fn the_span_of_an_extracted_note_keeps_the_note_and_following_paragraphs() {
+        let paragraph = |text| Block::Paragraph {
+            style: ParagraphStyle::Normal,
+            content: vec![Inline::text(text)],
+        };
+        let heading = |level, anchor: &str| Block::Heading {
+            level,
+            anchor: Some(anchor.to_owned()),
+            content: vec![Inline::text(anchor)],
+        };
+        let body = [
+            heading(6, "footnote-1"),
+            paragraph("Printed note."),
+            paragraph("English prose after the note."),
+            heading(2, "later"),
+            paragraph("Later section."),
+        ];
+        let content = serde_json::from_value(serde_json::json!({
+            "sections": {
+                "footnote-1": { "body": [{ "type": "paragraph", "content": [{ "type": "text", "text": "Anmerkung." }] }] },
+                "later": { "body": [{ "type": "paragraph", "content": [{ "type": "text", "text": "Später." }] }] },
+            }
+        })).unwrap();
+        let renderer = Renderer::new(&body);
+        let overlay = BodyOverlay::new(&body, &renderer, &content, "de");
+        let split = footnotes::split(&body);
+        assert_eq!(split.notes[0].text, &body[1]);
+        assert_eq!(split.main[0], &body[2]);
+        assert!(!overlay.prose.contains_key(&std::ptr::from_ref(&body[1])));
+        assert!(matches!(
+            overlay.prose.get(&std::ptr::from_ref(&body[2])),
+            Some(ProseOverlay::Fallback)
+        ));
+        assert!(matches!(
+            overlay.prose.get(&std::ptr::from_ref(&body[4])),
+            Some(ProseOverlay::Replace(_))
+        ));
+    }
+
+    #[test]
+    fn an_unkeyed_heading_does_not_reuse_a_span_or_skip_a_later_key() {
+        let head = |title: &str, key: Option<&str>| Block::Heading {
+            level: 2,
+            anchor: key.map(str::to_owned),
+            content: vec![Inline::text(title)],
+        };
+        let paragraph = || Block::Paragraph {
+            style: ParagraphStyle::Normal,
+            content: vec![Inline::text("English.")],
+        };
+        let body = [
+            paragraph(),
+            head("First", Some("first")),
+            paragraph(),
+            head("—", None),
+            paragraph(),
+            head("Last", Some("last")),
+            paragraph(),
+        ];
+        let content = serde_json::from_value(serde_json::json!({
+            "sections": {
+                "first": { "body": [{ "type": "paragraph", "content": [{ "type": "text", "text": "Erster Absatz." }] }] },
+                "last": { "body": [{ "type": "paragraph", "content": [{ "type": "text", "text": "Letzter Absatz." }] }] },
+            }
+        })).unwrap();
+        let renderer = Renderer::new(&body);
+        let overlay = BodyOverlay::new(&body, &renderer, &content, "de");
+        assert!(matches!(
+            overlay.prose.get(&std::ptr::from_ref(&body[0])),
+            Some(ProseOverlay::Fallback)
+        ));
+        assert!(matches!(
+            overlay.prose.get(&std::ptr::from_ref(&body[2])),
+            Some(ProseOverlay::Replace(_))
+        ));
+        assert!(!overlay.prose.contains_key(&std::ptr::from_ref(&body[4])));
+        assert!(matches!(
+            overlay.prose.get(&std::ptr::from_ref(&body[6])),
+            Some(ProseOverlay::Replace(_))
+        ));
     }
 
     #[test]

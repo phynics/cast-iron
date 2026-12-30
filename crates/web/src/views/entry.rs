@@ -944,6 +944,19 @@ fn EntryView(
             .into_fresh()
         }
     };
+    // The displayed text and fields belong to the effective printing. Keep the base ID
+    // for the route and stars even when a revision supplies the language overlay.
+    let printing = revision.as_ref().filter(|page| page.active.is_revised());
+    let overlay_id = printing.map_or(&entry.id, |page| &page.revision_entry.id);
+    let reading = super::translated::Reading::new(overlay_id.clone());
+    let translated_body = reading
+        .clone()
+        .filter(|_| revision.is_none() || printing.is_some());
+    let title = super::translated::name(reading.clone(), entry.title.clone());
+    let language_control = reading.as_ref().map(super::translated::Reading::control);
+    let translated_fields = translated_body
+        .clone()
+        .map(|reading| super::translated::display(reading, &entry.fields));
     let disabled_book = !library.is_entry_active(&entry.id);
     // The line follows the text on screen. A revision in force supplies its own citations;
     // an unconverted revision with none keeps the base's rows. The original-text disclosure
@@ -1534,7 +1547,7 @@ fn EntryView(
         <EntryCrumbs library=library.clone() id=entry.id.clone() book=book.clone() facts=trail_facts />
         <header class="entry-head">
             <div class="entry-title-row">
-                <h1 data-testid="entry-title">{entry.title.clone()}{ability_tag}</h1>
+                <h1 data-testid="entry-title">{title}{ability_tag}</h1>
                 {super::share_entry::control(&entry, revision.is_some(), destinations.clone())}
                 {stars.button(None, entry.title.clone())}
             </div>
@@ -1544,6 +1557,7 @@ fn EntryView(
                 {more_sources}
                 {addon_base}
             </div>
+            {language_control}
             {facts}
             {stars.heading_picker(&entry, destinations, race_page)}
             {combines}
@@ -1559,7 +1573,8 @@ fn EntryView(
         {page_head.map(|(head, _)| head)}
         {stat_sets}
         {contents}
-        <RichBody feat=kind == EntryKind::Feat body=rendered_body class_page anchor=live_anchor changed=changed_labels marks=section_marks features_lead named stat_lines entry=entry.id.clone() book=live_book power_title archetype_list=archetype_slot features inserts=body_inserts companion_sheet />
+        {translated_fields}
+        <RichBody reading=translated_body feat=kind == EntryKind::Feat body=rendered_body class_page anchor=live_anchor changed=changed_labels marks=section_marks features_lead named stat_lines entry=entry.id.clone() book=live_book power_title archetype_list=archetype_slot features inserts=body_inserts companion_sheet />
         {source_line(&body_sources, &library, None)}
         {expanded_line(&entry.expanded_in, &library)}
         {printings_line(&library, &entry.id, &indexes.printings)}

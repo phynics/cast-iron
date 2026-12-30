@@ -211,6 +211,11 @@ impl RulesLanguage {
         })
     }
 
+    pub(crate) fn stored_pack_unavailable(self) -> bool {
+        self.state
+            .with(|state| state.token.is_some() && state.unreadable.is_some())
+    }
+
     pub(crate) fn snapshot(self) -> State {
         self.state.with(|state| State::clone(state))
     }

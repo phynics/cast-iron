@@ -93,6 +93,7 @@ pub struct Stop {
     pub book: String,
     /// The entry where they stopped.
     pub entry: String,
+    pub entry_id: EntryId,
     pub route: Route,
     pub place: Option<Place>,
 }
@@ -116,6 +117,7 @@ pub async fn latest(library: &Library) -> Option<Stop> {
         book: library.source(&point.source)?.title.clone(),
         entry: library.stub(&point.entry_id)?.title.clone(),
         route: point.route(),
+        entry_id: point.entry_id,
         place: point.place,
     })
 }

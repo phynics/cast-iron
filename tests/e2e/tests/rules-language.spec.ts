@@ -3,7 +3,10 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { gzipSync } from "node:zlib";
 import { DIST, GENERATED, expect, loadCorpus, test, type Page } from "./fixtures";
-import { activeLibrary, buildUpdatedLibrary, corpusEntry, installLibrary, storedMeta, waitControlled, waitReady } from "./helpers";
+import {
+  activeLibrary, afterRouteFrame, bookSources, buildUpdatedLibrary, corpusEntry, installLibrary,
+  storedMeta, waitControlled, waitHomeIdle, waitReady, writeMeta,
+} from "./helpers";
 
 const manifestBytes = readFileSync(path.join(DIST, "content/manifest.json"));
 const english = JSON.parse(manifestBytes.toString());
@@ -13,7 +16,7 @@ const notice = "Original test wording by the Cast Iron fixture authors.";
 const spell = corpusEntry("spell", "Fireball");
 const draft = corpusEntry("spell", "Magic Missile");
 const stale = corpusEntry("spell", "Light");
-const title = "Prüflicht, erstes Beispiel";
+const title = "Prüflicht, Flammenentfaltungsversuchsbezeichnung";
 const secondTitle = "Prüflicht, zweites Beispiel";
 
 const sha = (bytes: Buffer | string) => createHash("sha256").update(bytes).digest("hex");
@@ -88,6 +91,181 @@ const language = (page: Page) => page.getByRole("combobox", { name: "Rules langu
 const preview = (page: Page) => page.getByRole("region", { name: "Language pack preview" });
 const alert = (page: Page) => page.getByRole("alert").filter({ hasText: "Couldn’t" });
 
+test("Translated entry text, previews and saved IDs work offline", async ({ page, context, server, browserName }, testInfo) => {
+  test.setTimeout(180_000);
+  const sample = process.env.GERMAN_READER_SAMPLE;
+  test.skip(!sample, "Set GERMAN_READER_SAMPLE to the initial folder from scripts/german-reader-sample.py.");
+  const burning = "ref/spell/burning-hands";
+  const saves = "ref/rule/saving-throws";
+  const heading = page.getByTestId("entry-title");
+  const errors: string[] = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+
+  await installLibrary(page);
+  await waitControlled(page);
+  await server.clearLog();
+  await context.setOffline(true);
+  await page.goto("#/settings");
+  await picker(page).setInputFiles([
+    "manifest.json", "entries-000000.json.gz", "titles.json", "lookup.json", "notices.json",
+  ].map((name) => path.join(sample!, name)));
+  await page.getByRole("button", { name: "Install language pack", exact: true }).click();
+  await expect(language(page)).toHaveValue("pack");
+  await page.goto("#/entry/ref/eq-reagent/alchemists-fire");
+  const borrowed = page.locator(".rich").getByRole("link", { name: "Burning Hands", exact: true });
+  await borrowed.hover();
+  const tip = page.locator("#rule-link-preview");
+  await expect(tip.locator("strong")).toContainText("Flammenfächer");
+  await expect(tip.locator('#preview-text [lang="de"]')).toContainText("Aus den Fingerspitzen");
+  await borrowed.click();
+  await expect(page).toHaveURL(new RegExp(burning));
+  await expect(heading.locator('[lang="de"]')).toHaveText("Flammenfächer");
+  await expect(heading.locator('[lang="en"]')).toHaveText("Burning Hands");
+  await expect(page.getByText("1 Standardaktion", { exact: true })).toHaveAttribute("lang", "de");
+  await expect(page.getByRole("definition").filter({ hasText: "English fallback" }).first()).toBeVisible();
+  await expect(page.locator(".rich").getByText("Casting time", { exact: true })).toBeVisible();
+  const link = page.getByRole("link", { name: "Reflexwurf", exact: true });
+  await expect(link).toBeVisible();
+  await expect(page.locator("article.entry > .rich > p[lang=de]").first()).toContainText("Aus den Fingerspitzen");
+  // The preview dismisses on scroll, so settle the viewport before moving the pointer.
+  await link.evaluate((node) => node.scrollIntoView({ block: "center" }));
+  await afterRouteFrame(page);
+  await page.mouse.move(0, 0);
+  await link.hover();
+  await expect(page.locator("#rule-link-preview")).toContainText("English fallback");
+  await link.click();
+  await expect(page).toHaveURL(new RegExp(saves));
+  await expect(page.getByText("English fallback · No translation available", { exact: true })).toBeVisible();
+  await page.goBack();
+  await expect(heading).toContainText("Flammenfächer");
+  await page.getByRole("button", { name: "Show English", exact: true }).click();
+  await expect(heading).toHaveText("Burning Hands");
+  await expect(page.locator("article.entry > .rich > p").first()).toContainText("A cone of searing flame");
+  await expect(link).toBeHidden();
+  await page.getByRole("button", { name: "Show translation", exact: true }).click();
+  await expect(link).toBeVisible();
+
+  await page.locator(".bookmark-toggle").click();
+  await expect(page.locator(".bookmark-toggle")).toHaveAttribute("aria-pressed", "true");
+  await page.goto("#/entry/ref/spell/detect-magic");
+  await expect(heading).toHaveText("Detect Magic");
+  await expect(page.getByText("English fallback · No translation available", { exact: true })).toBeVisible();
+  await page.goto("#/entry/ref/spell/light");
+  await expect(heading.locator('[lang="de"]')).toHaveText("Lichtschein");
+  await expect(page.getByText("English fallback · Display fields", { exact: true })).toBeVisible();
+  await expect(page.getByText("English fallback · Text", { exact: true })).toBeVisible();
+
+  const drain = "ref/rule/ability-damage-drain";
+  const drainInBook = `#/entry/${drain}?book=core-rulebook`;
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto(drainInBook);
+  await expect(page.getByText("English fallback · Name", { exact: true })).toBeVisible();
+  await expect(page.locator("#h-sec-ability-drain")).toHaveText("Ability Drain");
+  await expect(page.getByText("English fallback · Section name", { exact: true })).toBeVisible();
+  const drainText = page.locator("article.entry > .rich > p[lang=de]");
+  await expect(drainText).toContainText("Ein Attributsentzug");
+  await expect(drainText.getByRole("link", { name: "Genesung" })).toHaveAttribute("href", "#/entry/ref/spell/restoration");
+  await drainText.scrollIntoViewIfNeeded();
+  await afterRouteFrame(page);
+  const beforeContinue = await page.evaluate(() => scrollY);
+  expect(beforeContinue).toBeGreaterThan(0);
+  await page.goto("#/");
+  await expect.poll(async () => {
+    const points = (await storedMeta(page, "continue_points")) as { entry_id: string; place?: unknown }[] | undefined;
+    return points?.find((point) => point.entry_id === drain)?.place;
+  }).toBeTruthy();
+  await page.locator(".home-continue").locator(`a[href="${drainInBook}"]`).click();
+  await expect(drainText).toBeVisible();
+  await expect.poll(async () => Math.abs(await page.evaluate(() => scrollY) - beforeContinue)).toBeLessThan(20);
+
+  const actions = "ref/rule/actions-in-combat";
+  await page.goto(`#/entry/${actions}`);
+  await expect(page.locator('#h-sec-action-types [lang="de"]')).toHaveText("Handlungen im Kampf");
+  await page.getByRole("button", { name: "Star a heading" }).click();
+  await page.getByRole("combobox", { name: "Heading to star" }).selectOption("sec-action-types");
+  const headingStar = page.locator(".heading-star").getByRole("button", { name: /Star .*Action Types/ });
+  await headingStar.click();
+  await expect(headingStar).toHaveAttribute("aria-pressed", "true");
+  await page.goto("#/");
+  const savedHeading = page.getByRole("region", { name: "Starred" }).getByRole("link", { name: /Handlungen im Kampf.*Action Types/ });
+  await expect(savedHeading).toHaveAttribute("href", `#/entry/${actions}?a=sec-action-types`);
+  await savedHeading.click();
+  await expect(page).toHaveURL(/a=sec-action-types/);
+  await expect(page.locator("#h-sec-action-types")).toHaveText("Handlungen im Kampf");
+
+  await page.goto("#/entry/ref/spell/magic-missile");
+  await expect(heading.locator('[lang="de"]')).toHaveText("Arkanes Geschoss");
+  await expect(page.getByText("English fallback · Text", { exact: true })).toBeVisible();
+  await page.goto("#/settings");
+  await language(page).selectOption("english");
+  await expect(page.getByText("English selected.", { exact: true })).toBeVisible();
+  await page.goto(`#/entry/${burning}`);
+  await expect(heading).toHaveText("Burning Hands");
+  await expect(page.locator(".bookmark-toggle")).toHaveAttribute("aria-pressed", "true");
+  await page.goto("#/settings");
+  await language(page).selectOption("pack");
+  await expect(page.getByText("Language pack selected.", { exact: true })).toBeVisible();
+  await page.goto("#/");
+  const star = page.getByRole("region", { name: "Starred" }).getByRole("link", { name: /Flammenfächer.*Burning Hands/ });
+  await expect(star).toHaveAttribute("href", `#/entry/${burning}`);
+  await star.click();
+
+  for (const width of [320, 390, 1280]) {
+    await page.setViewportSize({ width, height: 844 });
+    for (const colorScheme of ["light", "dark"] as const) {
+      await page.emulateMedia({ colorScheme });
+      await expect(heading).toContainText("Flammenfächer");
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+      // Playwright's screenshot stylesheet trips WebKit's real CSP guard.
+      if (browserName === "chromium") {
+        await page.screenshot({ path: testInfo.outputPath(`reader-${width}-${colorScheme}.png`) });
+      }
+    }
+  }
+
+  await page.reload();
+  await expect(heading).toContainText("Flammenfächer");
+  await expect(page.locator(".bookmark-toggle")).toHaveAttribute("aria-pressed", "true");
+  const dodge = loadCorpus().entries.get("ref/feat/dodge")!;
+  const revisedDodge = loadCorpus().entries.get("ref/feat/dodge/teitr")!;
+  const baseBook = dodge.source_ids[0];
+  const revisionBook = revisedDodge.source_ids[0];
+  await page.goto("#/");
+  await waitHomeIdle(page);
+  await writeMeta(page, "disabled_books", bookSources().filter((id) => id !== baseBook && id !== revisionBook));
+  await page.reload();
+  await waitHomeIdle(page);
+
+  const dodgeRoute = `#/entry/${dodge.id}`;
+  await page.goto(dodgeRoute);
+  await expect(heading.locator('[lang="de"]')).toHaveText("Geprüfter Ausweichschritt");
+  await expect(page.locator("article.entry > .rich > p[lang=de]")).toContainText("Aufmerksam weichst du Angriffen aus.");
+  const original = page.locator(".rel-original");
+  await original.getByText(/Original text/).click();
+  await expect(original).toContainText("You gain a +1 dodge bonus");
+  await expect(original.locator('[lang="de"]')).toHaveCount(0);
+  await expect(page).toHaveURL(new RegExp(`#/entry/${dodge.id}$`));
+  await page.locator(".bookmark-toggle").click();
+  await expect(page.locator(".bookmark-toggle")).toHaveAttribute("aria-pressed", "true");
+
+  await page.goto("#/");
+  await waitHomeIdle(page);
+  await expect(page.getByRole("region", { name: "Starred" }).getByRole("link", { name: /Geprüfter Ausweichschritt.*Dodge/ })).toHaveAttribute("href", dodgeRoute);
+  await writeMeta(page, "disabled_books", bookSources().filter((id) => id !== baseBook));
+  await page.reload();
+  await waitHomeIdle(page);
+  await page.goto(dodgeRoute);
+  await expect(heading).toHaveText("Dodge");
+  await expect(page.getByText("English fallback · No translation available", { exact: true })).toBeVisible();
+  await expect(page.locator(".bookmark-toggle")).toHaveAttribute("aria-pressed", "true");
+  await page.goto("#/");
+  const baseStar = page.getByRole("region", { name: "Starred" }).getByRole("link", { name: "Dodge", exact: true });
+  await expect(baseStar).toHaveAttribute("href", dodgeRoute);
+
+  expect(errors).toEqual([]);
+  expect((await server.requests()).filter((name) => name !== "sw.js")).toEqual([]);
+});
+
 test("Local rules packs install, switch, update, recover and remove offline", async ({ page, context, server }) => {
   await server.hook("content/manifest.json", "rewrite", {
     from: '"schema_version":', to: '"schema_version": ',
@@ -113,6 +291,17 @@ test("Local rules packs install, switch, update, recover and remove offline", as
   await expect(language(page)).toHaveValue("english");
   await page.getByRole("button", { name: "Install language pack", exact: true }).click();
   await expect(language(page)).toHaveValue("pack");
+
+  const initialViewport = page.viewportSize()!;
+  await page.setViewportSize({ width: 320, height: 844 });
+  await page.goto(`#/entry/${spell.id}`);
+  await expect(page.getByTestId("entry-title").locator('[lang="de"]')).toHaveText(title);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
+  await page.goto(`#/entry/${stale.id}`);
+  await expect(page.getByTestId("entry-title")).toHaveText(stale.title);
+  await expect(page.getByText("English fallback · No translation available", { exact: true })).toBeVisible();
+  await page.setViewportSize(initialViewport);
+  await page.goto("#/settings");
 
   await page.reload();
   await expect(language(page)).toHaveValue("pack");

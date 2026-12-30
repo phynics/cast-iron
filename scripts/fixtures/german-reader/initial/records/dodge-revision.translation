@@ -1,0 +1,20 @@
++++
+target = "ref/feat/dodge/teitr"
+source_locator = "cast-iron/german-reader-sample/dodge-revision"
+source_revision = "1"
+edition = "original local acceptance fixture"
+rights_basis = "original"
+notice = "original"
+review = "reviewed"
+english_sha256 = "090bdac13e74ae97214ed6c77d158f4c21321851a9f0d7472909ffff25feffc0"
++++
+{
+  "title": "Geprüfter Ausweichschritt",
+  "body": [{
+    "type": "paragraph",
+    "content": [{
+      "type": "text",
+      "text": "Aufmerksam weichst du Angriffen aus. Voraussetzung ist Geschicklichkeit 13. Du erhältst einen Ausweichbonus von +1 auf deine Rüstungsklasse. Gegen Gelegenheitsangriffe durch deine Bewegung in oder aus einem bedrohten Feld steigt der Bonus auf +5. Verlierst du deinen Geschicklichkeitsbonus auf die Rüstungsklasse, verlierst du auch diesen Vorteil."
+    }]
+  }]
+}
