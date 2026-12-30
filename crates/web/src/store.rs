@@ -119,6 +119,9 @@ pub struct ActiveLibrary {
     pub total_bytes: u64,
     /// Milliseconds since the Unix epoch.
     pub activated_at: f64,
+    /// An explicitly refreshed manifest, verified before this pointer was saved.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub refreshed_manifest: Option<String>,
 }
 
 /// Set when a download starts and cleared on activation. It lets the next launch say
@@ -636,6 +639,67 @@ pub async fn compare_meta(
     compared.and_then(|other| committed.map(|()| other))
 }
 
+// Keep the complete pack and preference together as a structured clone of typed byte arrays.
+#[cfg(not(feature = "single-file"))]
+pub(crate) async fn rules_language_record() -> Result<JsValue> {
+    let tx = Tx::begin(&[META], false).await?;
+    let store = tx.store(META)?;
+    let value = request(
+        store
+            .get(&JsValue::from_str("rules_language"))
+            .map_err(Into::into),
+    )
+    .await?;
+    tx.finish().await?;
+    Ok(value)
+}
+
+#[cfg(not(feature = "single-file"))]
+pub(crate) enum RulesLanguageWrite {
+    Saved,
+    PackChanged,
+    LibraryChanged(Option<ActiveLibrary>),
+}
+
+#[cfg(not(feature = "single-file"))]
+pub(crate) async fn write_rules_language(
+    english: &ActiveLibrary,
+    expected: Option<&str>,
+    next: Option<&js_sys::Array>,
+) -> Result<RulesLanguageWrite> {
+    let tx = Tx::begin(&[META], true).await?;
+    all_or_nothing(tx, async |tx| {
+        let store = tx.store(META)?;
+        let current: Option<ActiveLibrary> = from_js(
+            request(
+                store
+                    .get(&JsValue::from_str(KEY_ACTIVE_LIBRARY))
+                    .map_err(Into::into),
+            )
+            .await?,
+        )?;
+        if current.as_ref() != Some(english) {
+            return Ok(RulesLanguageWrite::LibraryChanged(current));
+        }
+
+        let key = JsValue::from_str("rules_language");
+        let current = request(store.get(&key).map_err(Into::into)).await?;
+        let token = current
+            .dyn_ref::<js_sys::Array>()
+            .and_then(|array| array.get(0).as_string());
+        if token.as_deref() != expected {
+            return Ok(RulesLanguageWrite::PackChanged);
+        }
+        let change = match next {
+            Some(next) => store.put_with_key(next, &key),
+            None => store.delete(&key),
+        };
+        request(change.map_err(Into::into)).await?;
+        Ok(RulesLanguageWrite::Saved)
+    })
+    .await
+}
+
 pub async fn remove_meta(key: &str) -> Result<()> {
     let tx = Tx::begin(&[META], true).await?;
     let store = tx.store(META)?;
@@ -705,6 +769,28 @@ pub async fn activate_library(library: &ActiveLibrary) -> Result<()> {
     )
     .await?;
     tx.finish().await
+}
+
+/// Switches the manifest pointer without touching a pending download or reader data.
+#[cfg(not(feature = "single-file"))]
+pub(crate) async fn activate_refreshed_manifest(
+    expected: &ActiveLibrary,
+    refreshed: &ActiveLibrary,
+) -> Result<bool> {
+    let tx = Tx::begin(&[META], true).await?;
+    all_or_nothing(tx, async |tx| {
+        let store = tx.store(META)?;
+        let key = JsValue::from_str(KEY_ACTIVE_LIBRARY);
+        let current: Option<ActiveLibrary> =
+            from_js(request(store.get(&key).map_err(Into::into)).await?)?;
+        if current.as_ref() != Some(expected) {
+            return Ok(false);
+        }
+        let value = to_js(refreshed)?;
+        request(store.put_with_key(&value, &key).map_err(Into::into)).await?;
+        Ok(true)
+    })
+    .await
 }
 
 pub async fn theme_preference() -> Result<Option<String>> {
@@ -1362,19 +1448,18 @@ async fn read_device(tx: &Tx) -> Result<Device> {
     let text = |value: &JsValue| js_sys::JSON::stringify(value).ok()?.as_string();
     let stars = request(tx.store(BOOKMARKS)?.get_all().map_err(Into::into)).await?;
     let meta = tx.store(META)?;
-    // Both answers are in the order of the keys.
     let keys = request(meta.get_all_keys().map_err(Into::into)).await?;
-    let values = request(meta.get_all().map_err(Into::into)).await?;
     let mut device = Device::default();
     for star in js_sys::Array::from(&stars) {
         device.stars.extend(text(&star));
     }
-    let values = js_sys::Array::from(&values);
-    for (key, value) in js_sys::Array::from(&keys).iter().zip(values.iter()) {
-        if let Some(key) = key.as_string().filter(|key| backup::is_in(key))
-            && let Some(value) = text(&value)
-        {
-            device.meta.insert(key, value);
+    for key in js_sys::Array::from(&keys) {
+        let Some(name) = key.as_string().filter(|name| backup::is_in(name)) else {
+            continue;
+        };
+        let value = request(meta.get(&key).map_err(Into::into)).await?;
+        if let Some(value) = text(&value) {
+            device.meta.insert(name, value);
         }
     }
     Ok(device)
@@ -1893,6 +1978,7 @@ mod tests {
             entry_count: 1,
             total_bytes: 1,
             activated_at: 1.0,
+            refreshed_manifest: None,
         };
         assert!(reader_is_current(Some(&active("v1")), "v1"));
         assert!(!reader_is_current(Some(&active("v2")), "v1"));

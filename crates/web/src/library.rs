@@ -541,6 +541,35 @@ impl Library {
         &self.0.manifest
     }
 
+    #[cfg(not(feature = "single-file"))]
+    pub(crate) async fn language_base(
+        &self,
+    ) -> Result<cast_iron_schema::language_pack::Base, String> {
+        let bytes = install::active_manifest_bytes(&self.0.cache, self.active()).await?;
+        Ok(cast_iron_schema::language_pack::Base {
+            schema_version: self.manifest().schema_version,
+            content_version: self.version().into(),
+            manifest_sha256: crate::js::sha256_hex(&bytes).await?,
+        })
+    }
+
+    #[cfg(not(feature = "single-file"))]
+    pub(crate) async fn verified_language_shard(&self, path: &str) -> Result<Vec<u8>, String> {
+        let manifest = self.manifest();
+        let row = manifest_row(manifest, path).ok_or("missing English shard inventory")?;
+        let bytes = read_file_bytes(&self.0.cache, manifest, path)
+            .await
+            .map_err(|e| e.to_string())?;
+        let (size, sha256) = row
+            .gzip
+            .as_ref()
+            .map_or((row.bytes, &row.sha256), |row| (row.bytes, &row.sha256));
+        if u64::from(bytes.length()) != size || crate::js::sha256_hex(&bytes).await? != *sha256 {
+            return Err(format!("English shard {path} does not match its manifest"));
+        }
+        Ok(bytes.to_vec())
+    }
+
     pub fn catalog(&self) -> &Catalog {
         &self.0.catalog
     }

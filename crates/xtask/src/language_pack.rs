@@ -1,15 +1,34 @@
-mod format;
 mod pilot;
 
 use crate::{Result, read_library_file};
-use cast_iron_schema::{ContentManifest, EntryId, RuleEntry, manifest_check::validate_manifest};
-use format::{Base, Inventory, Manifest, Record, SourcePack};
+use cast_iron_schema::{
+    ContentManifest, EntryId, RuleEntry, language_pack as format, manifest_check::validate_manifest,
+};
+use format::{Base, Coverage, English, Record, SourcePack};
+use serde::{Deserialize, Serialize};
+
 use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
 use std::io::{self, Write};
 use std::{fs, path::Path};
 
-const VERSION: u32 = 1;
+#[derive(Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct Inventory {
+    pub(super) path: String,
+    pub(super) bytes: u64,
+    pub(super) sha256: String,
+}
+
+#[derive(Debug, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct Manifest {
+    pub(super) pack: SourcePack,
+    pub(super) base: Base,
+    pub(super) coverage: Coverage,
+    pub(super) files: Vec<Inventory>,
+}
+
 const RECORDS: &str = "records.json";
 
 pub(super) fn command(args: &[String]) -> Result {
@@ -117,8 +136,6 @@ fn read_record(path: &Path) -> Result<Record> {
     })
 }
 
-type English = BTreeMap<EntryId, RuleEntry>;
-
 fn english_base(dir: &Path) -> Result<(Base, Option<String>, English)> {
     let path = dir.join("manifest.json");
     let bytes = read(&path)?;
@@ -166,7 +183,8 @@ fn english_base(dir: &Path) -> Result<(Base, Option<String>, English)> {
 fn compile(english: &Path, source: &Path, output: &Path) -> Result {
     let (base, _, entries) = english_base(english)?;
     let (pack, records) = read_source(source)?;
-    let coverage = format::validate_records(&pack, &entries, &records)?;
+    let (coverage, _) =
+        format::validate_records(&pack, &entries, &records, entries.len(), review_digest)?;
     let payload = json(&records)?;
     let manifest = Manifest {
         pack,
@@ -243,7 +261,13 @@ fn check(english: &Path, pack: &Path) -> Result {
         return Err("language pack file inventory, size or hash mismatch".into());
     }
     let records: Vec<Record> = parse(&path, &payload)?;
-    let coverage = format::validate_records(&manifest.pack, &entries, &records)?;
+    let (coverage, _) = format::validate_records(
+        &manifest.pack,
+        &entries,
+        &records,
+        entries.len(),
+        review_digest,
+    )?;
     if manifest.coverage != coverage {
         return Err("language pack coverage does not match its records".into());
     }

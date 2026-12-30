@@ -18,15 +18,25 @@
 # `cargo xtask check` validates this file.
 
 [[release]]
+version = "1.9.0"
+corpus = "v1.2.2"
+app = ["Install and manage a local rules language pack offline from Reading settings."]
+library = []
+
+[[release]]
 version = "1.8.3"
+date = "2026-12-30"
 corpus = "v1.2.2"
 app = []
 library = [
   "Each metamagic rod now lists the highest spell level it can affect.",
   "The warpriest spell list now includes Lesser Spellcasting Contract at 5th level.",
-  "Life Current now gives the limits on the width and length of the current.",
+  "Ectoplasmic Hand has a range of 25 feet plus 5 feet per caster level.",
+  "Life Current affects an area up to 20 feet wide and 100 feet long.",
+  "Fractal Etch requires a DC 18 Fortitude save.",
+  "Soldier’s Peace requires a DC 15 Will save.",
   "Hellknight Ancestry, Lost Nobility and Nonchalant Thuggery now say who can take them.",
-  "Equipment entries correct weights and page references, including those for bleeding arrows.",
+  "Equipment listings clarify pack weights and correct the page references for bleeding arrows.",
 ]
 
 [[release]]

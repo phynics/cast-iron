@@ -4,6 +4,8 @@
 
 mod about;
 mod library_check;
+#[cfg(not(feature = "single-file"))]
+mod rules_language;
 mod updates;
 
 pub use about::About;
@@ -166,9 +168,14 @@ fn reading_rows() -> AnyView {
     });
     let themes = Theme::ALL.map(Theme::label);
     let densities = Density::ALL.map(Density::label);
+    #[cfg(not(feature = "single-file"))]
+    let language = view! { <rules_language::RulesLanguageSettings /> }.into_any();
+    #[cfg(feature = "single-file")]
+    let language = ().into_any();
     rows(vec![
         segments_noted("Theme", "", true, &themes, theme, set_theme),
         segments_noted("Spell rows", "", true, &densities, density, set_density),
+        language,
         Row::link("Books", Route::books_manage().href())
             .value(books)
             .view(),

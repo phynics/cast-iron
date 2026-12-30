@@ -2,9 +2,9 @@
 //! inflates it with `miniz_oxide`.
 //!
 //! The compiler writes a fixed 10-byte header with no optional field, but this reader parses
-//! all of them (FEXTRA, FNAME, FCOMMENT, FHCRC), so a file that another tool gzipped still
-//! reads. It checks the trailer's size. It does not compute the CRC-32: the caller compares the
-//! SHA-256 of the result with the manifest, which covers every bit the CRC covers.
+//! all of them (FEXTRA, FNAME, FCOMMENT, FHCRC). The library fallback checks the size and relies
+//! on the caller to compare SHA-256. The local language pack reader also verifies the member's
+//! CRCs to match the native pilot verifier.
 
 use miniz_oxide::inflate::TINFLStatus;
 use miniz_oxide::inflate::core::inflate_flags::{
@@ -63,6 +63,27 @@ fn deflate_range(member: &[u8]) -> Result<(usize, usize), &'static str> {
 /// member (one member only).
 pub fn gunzip(member: &[u8], size: usize) -> Result<Vec<u8>, &'static str> {
     let (start, end) = deflate_range(member)?;
+    inflate(member, size, start, end)
+}
+
+/// The local pack contract also checks the member's CRCs, as the native verifier does.
+#[cfg(not(feature = "single-file"))]
+pub fn gunzip_checked(member: &[u8], size: usize) -> Result<Vec<u8>, &'static str> {
+    let (start, end) = deflate_range(member)?;
+    if member[3] & FHCRC != 0 {
+        let expected = u16::from_le_bytes([member[start - 2], member[start - 1]]);
+        if crc32fast::hash(&member[..start - 2]) as u16 != expected {
+            return Err("invalid gzip header checksum");
+        }
+    }
+    let decoded = inflate(member, size, start, end)?;
+    if crc32fast::hash(&decoded).to_le_bytes() != member[end..end + 4] {
+        return Err("invalid gzip checksum");
+    }
+    Ok(decoded)
+}
+
+fn inflate(member: &[u8], size: usize, start: usize, end: usize) -> Result<Vec<u8>, &'static str> {
     let mut decoded = vec![0; size];
     // One call is the whole member: the input is complete and the output has its full size.
     let (status, consumed, written) = decompress(
