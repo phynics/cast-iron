@@ -1383,6 +1383,7 @@ impl Library {
 
     /// The printing a saved feat opens under the current book selection. While the revision
     /// graph is loading, English is safer than displaying a translation of the wrong printing.
+    #[cfg(not(feature = "single-file"))]
     pub(crate) fn saved_printing(&self, id: &EntryId) -> Option<EntryId> {
         let revision = self.0.selection_revision.get();
         if self.stub(id)?.kind != EntryKind::Feat || !self.has_third_party_on() {
