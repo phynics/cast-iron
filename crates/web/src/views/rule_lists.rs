@@ -7,14 +7,14 @@
 use crate::facets::facet_label;
 use crate::fmt;
 use crate::library::{Library, use_library};
-use crate::list_filter::{FacetValue, Names, RowFacets, needle};
+use crate::list_filter::{FacetValue, RowFacets, needle};
 use crate::route::{ListSort, Route, RuleListPage, use_route};
 use crate::views::browse::focus_heading_later;
 use crate::views::filter_menu::MenuSpec;
 use crate::views::fresh::IntoFresh as _;
 use crate::views::list_controls::{Controls, Filters, LIST_ID, TITLE_ID, controls_row};
 use crate::views::live_list::{Facets, RouteWith};
-use crate::views::name_filter::{FILTER_BY_NAME, NameEdit};
+use crate::views::name_filter::{FILTER_BY_NAME, NameEdit, RuleNames};
 use crate::views::tool::{Sheets, live, memo, on};
 use crate::views::util::{Shared, local_resource, set_title, sort_key};
 use cast_iron_schema::EntryId;
@@ -183,7 +183,7 @@ fn page(library: &Library, lists: &RuleLists, list: RuleListPage) -> AnyView {
             _ => previous.cloned().unwrap_or_default(),
         },
     );
-    let names = Names::new(rows.iter().map(|row| row.title.as_str()));
+    let names = RuleNames::new(rows.iter().map(|row| (&row.id, row.title.as_str())));
     let (controls, shown) = controls(
         list.noun(),
         facets,
@@ -253,7 +253,7 @@ fn page(library: &Library, lists: &RuleLists, list: RuleListPage) -> AnyView {
 pub(super) fn controls(
     noun: (&'static str, &'static str),
     facets: RowFacets,
-    names: Names,
+    names: RuleNames,
     state: Memo<(Facets, String)>,
     route_with: RouteWith,
 ) -> (Controls, Memo<Vec<usize>>) {

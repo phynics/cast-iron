@@ -7,7 +7,7 @@ use crate::linked::Linked;
 use crate::revisions::{self, EffectiveRevisions};
 use cast_iron_schema::EntryKind;
 use cast_iron_search::{
-    BOOK_SECTION_KIND, FilterCounts, Hit, HitSummary, Query, SearchIndex, Snippet,
+    BOOK_SECTION_KIND, FilterCounts, Hit, HitSummary, NameMatch, Query, SearchIndex, Snippet,
 };
 use std::collections::BTreeMap;
 
@@ -37,6 +37,10 @@ pub(crate) struct Options<'a> {
     pub(crate) kinds: &'a [EntryKind],
     /// Add the matches of the inactive books after the others.
     pub(crate) include_inactive: bool,
+    /// Sorted document ordinals named by the installed pack.
+    pub(crate) names: &'a [u32],
+    /// The query names a localized title. Give its exact matches the first rows.
+    pub(crate) promote_names: bool,
 }
 
 /// The values that the filters offer depend on the library, the active books and whether the
@@ -46,7 +50,16 @@ type FacetCache = Option<((u64, bool), BTreeMap<String, Vec<String>>)>;
 /// What the rows of each kind depend on: the active books, whether their revisions are known,
 /// whether the inactive books are shown, the words, the books that the reader chose and the limit.
 /// The chosen kinds and their filters are not part of it.
-type KindKey = (u64, bool, bool, String, Vec<String>, Option<Linked>);
+type KindKey = (
+    u64,
+    bool,
+    bool,
+    String,
+    Vec<String>,
+    Option<Linked>,
+    Vec<u32>,
+    bool,
+);
 
 /// What a page keeps between runs.
 #[derive(Default)]
@@ -100,11 +113,14 @@ pub(crate) fn find<S: Shelf>(
         hits = revisions::effective_hits(hits, revisions.view(), |id| ready.is_eligible(id));
     }
     names_first(&mut hits, &query.text);
+    add_names(ready, query, options, revisions, false, &mut hits);
     // Whether the reader can see the entry while the revisions are in force.
     let shown = |id: &str| revisions.is_none_or(|state| !state.hides(id));
     let Options {
         kinds,
         include_inactive: include,
+        names,
+        ..
     } = options;
     // The strip names the sections beside every kind, whichever is chosen.
     let mut of_books = query.clone();
@@ -114,17 +130,18 @@ pub(crate) fn find<S: Shelf>(
     // The hint needs only the number of distinct rows. Rank and materialize the
     // inactive printings only when the reader asks to see them.
     let mut total = hits.len();
-    let mut rows = grouped_hits(hits, |id| {
+    let mut rows = grouped_named_hits(hits, names, |id| {
         ready.shelf.printing_version(id, &query.filters.sources)
     });
     let active_rows = rows.len();
     let inactive_count = if !ready.shelf.has_inactive_books() {
         0
-    } else if include || query.limit != usize::MAX {
+    } else if include || query.limit != usize::MAX || !names.is_empty() {
         let mut extra = ready.inactive_summaries(query);
+        add_names(ready, query, options, None, true, &mut extra);
         extra.retain(|hit| shown(&hit.id));
         let n = extra.len();
-        let hidden = grouped_hits(extra, |_| None);
+        let hidden = grouped_named_hits(extra, names, |_| None);
         let count = hidden.len();
         if include {
             total += n;
@@ -151,23 +168,29 @@ pub(crate) fn find<S: Shelf>(
         ready,
         revisions,
         query,
-        kinds,
         &rows,
-        include,
         shown,
+        options,
         &mut cache.kinds,
     );
     let engine_ms = now() - started;
+    let counted_names = names_for_counts(ready, revisions, options);
     let counts = if include {
         let mask = ready.index.eligible_mask(|doc| {
             doc.kind != BOOK_SECTION_KIND && ready.in_limit(doc.id) && counted(doc.id)
         });
         ready
             .index
-            .filter_counts_masked(&query.text, &query.filters, &mask)
+            .filter_counts_with_names(&query.text, &query.filters, &mask, &counted_names)
     } else {
         let has_revisions = u64::from(revisions.is_some());
-        ready.filter_counts_counted_cached(&query.text, &query.filters, has_revisions, counted)
+        ready.filter_counts_counted_cached(
+            &query.text,
+            &query.filters,
+            &counted_names,
+            has_revisions,
+            counted,
+        )
     };
     Found {
         rows,
@@ -181,6 +204,93 @@ pub(crate) fn find<S: Shelf>(
         facets: facet_values(ready, kinds, include, shown, &mut cache.facets),
         engine_ms,
     }
+}
+
+/// Count a named revision through its printable document, under the same canonical row.
+fn names_for_counts<S: Shelf>(
+    ready: &Ready<S>,
+    revisions: Option<&EffectiveRevisions>,
+    options: Options<'_>,
+) -> Vec<NameMatch> {
+    options
+        .names
+        .iter()
+        .copied()
+        .filter_map(|ordinal| {
+            let doc = ready.index.doc(ordinal)?;
+            if ready.masks.entries.allows(ordinal as usize) {
+                let replaces = revisions.and_then(|state| {
+                    let id = cast_iron_schema::EntryId::parse(doc.id).ok()?;
+                    let view = state.view();
+                    let revision = view.for_revision(&id)?;
+                    let base = revision.base.as_str();
+                    (view.in_force(&revision.base).is_some()
+                        && ready.is_eligible(base)
+                        && ready.in_limit(base))
+                    .then(|| ready.index.ordinals(base).next())
+                    .flatten()
+                });
+                Some(NameMatch { ordinal, replaces })
+            } else if options.include_inactive
+                && ready.masks.inactive.allows(ordinal as usize)
+                && revisions.is_none_or(|state| !state.hides(doc.id))
+            {
+                Some(NameMatch {
+                    ordinal,
+                    replaces: None,
+                })
+            } else {
+                None
+            }
+        })
+        .collect()
+}
+
+fn add_names<S: Shelf>(
+    ready: &Ready<S>,
+    query: &Query,
+    options: Options<'_>,
+    revisions: Option<&EffectiveRevisions>,
+    inactive: bool,
+    hits: &mut Vec<HitSummary>,
+) {
+    if options.names.is_empty() {
+        return;
+    }
+    let mask = if inactive {
+        &ready.masks.inactive
+    } else {
+        &ready.masks.entries
+    };
+    let mut extra: Vec<_> = ready
+        .index
+        .named_summaries(options.names, &query.filters, mask)
+        .collect();
+    if let Some(revisions) = revisions {
+        extra = revisions::effective_hits(extra, revisions.view(), |id| ready.is_eligible(id));
+    }
+    merge_names(hits, extra, options.promote_names);
+}
+
+/// Put exact translated-title rows first. The English engine's other rows keep their order.
+fn merge_names(hits: &mut Vec<HitSummary>, mut named: Vec<HitSummary>, promote: bool) {
+    if promote {
+        hits.retain(|ranked| !named.iter().any(|hit| hit.id == ranked.id));
+        named.append(hits);
+        *hits = named;
+    } else {
+        for hit in named {
+            if !hits.iter().any(|ranked| ranked.id == hit.id) {
+                hits.push(hit);
+            }
+        }
+    }
+}
+
+/// The printing that supplied the title, even when the route points at its base.
+#[cfg(not(feature = "single-file"))]
+pub(crate) fn printing_id(index: &SearchIndex, hit: &Hit) -> Option<cast_iron_schema::EntryId> {
+    cast_iron_schema::EntryId::parse(index.doc(hit.ord)?.id).ok()
 }
 
 /// How many of `rows` each kind has, in the order of the first one.
@@ -200,17 +310,21 @@ fn count_kinds<'a>(rows: impl Iterator<Item = &'a SearchHit>) -> Vec<(EntryKind,
 
 /// The rows of every kind. A search over everything has them in `rows`. One that is narrowed to a
 /// kind asks again without the kind, once for the same words.
-#[allow(clippy::too_many_arguments)]
 fn kind_rows<S: Shelf>(
     ready: &Ready<S>,
     revisions: Option<&EffectiveRevisions>,
     query: &Query,
-    kinds: &[EntryKind],
     rows: &[SearchHit],
-    include: bool,
     shown: impl Fn(&str) -> bool,
+    options: Options<'_>,
     cache: &mut Option<(KindKey, Vec<(EntryKind, usize)>)>,
 ) -> Vec<(EntryKind, usize)> {
+    let Options {
+        names,
+        kinds,
+        include_inactive: include,
+        ..
+    } = options;
     let has_words = query.text.contains(char::is_alphanumeric);
     let every = || EntryKind::ALL.map(|kind| kind.slug().to_string()).to_vec();
     let mut wide = query.clone();
@@ -223,6 +337,8 @@ fn kind_rows<S: Shelf>(
         wide.text.clone(),
         wide.filters.sources.clone(),
         ready.limit.as_ref().map(|limit| limit.linked.clone()),
+        names.to_vec(),
+        options.promote_names,
     );
     if let Some((cached, counts)) = cache
         && *cached == key
@@ -236,13 +352,15 @@ fn kind_rows<S: Shelf>(
         if let Some(revisions) = revisions {
             hits = revisions::effective_hits(hits, revisions.view(), |id| ready.is_eligible(id));
         }
-        let mut all = grouped_hits(hits, |id| {
+        add_names(ready, &wide, options, revisions, false, &mut hits);
+        let mut all = grouped_named_hits(hits, names, |id| {
             ready.shelf.printing_version(id, &query.filters.sources)
         });
         if include && ready.shelf.has_inactive_books() {
             let mut extra = ready.inactive_summaries(&wide);
+            add_names(ready, &wide, options, None, true, &mut extra);
             extra.retain(|hit| shown(&hit.id));
-            all.extend(grouped_hits(extra, |_| None));
+            all.extend(grouped_named_hits(extra, names, |_| None));
         }
         count_kinds(all.iter())
     };
@@ -389,15 +507,29 @@ fn names_first(hits: &mut [HitSummary], typed: &str) {
 
 /// Keep the first match's rank, but use the newest matching active record for a confirmed
 /// family. An older printing that alone matches the query still opens its own text.
+#[cfg(test)]
 pub(crate) fn grouped_hits(
     hits: Vec<HitSummary>,
+    version: impl Fn(&str) -> Option<crate::printings::Version>,
+) -> Vec<SearchHit> {
+    grouped_named_hits(hits, &[], version)
+}
+
+fn grouped_named_hits(
+    hits: Vec<HitSummary>,
+    names: &[u32],
     version: impl Fn(&str) -> Option<crate::printings::Version>,
 ) -> Vec<SearchHit> {
     let mut positions = BTreeMap::new();
     let mut groups: Vec<SearchHit> = Vec::new();
     for summary in hits {
         let printing = version(&summary.id);
-        let key = fold_key(&summary.kind, &summary.title, printing);
+        // A bilingual title may refer to unrelated rules. Preserve each matching canonical ID.
+        let key = if names.len() > 1 && names.binary_search(&summary.ord).is_ok() {
+            (String::new(), summary.id.clone())
+        } else {
+            fold_key(&summary.kind, &summary.title, printing)
+        };
         let position = *positions.entry(key).or_insert(groups.len());
         if position == groups.len() {
             groups.push(summary.into());
@@ -591,6 +723,8 @@ mod tests {
             Options {
                 kinds,
                 include_inactive,
+                names: &[],
+                promote_names: false,
             },
             &mut RunCache::default(),
             || 0.0,
@@ -706,6 +840,136 @@ mod tests {
     }
 
     #[test]
+    fn verified_title_matches_share_the_filters_and_keep_distinct_ids() {
+        let ready = ready();
+        let named: Vec<_> = ["ref/feat/power", "ref/feat/power/b"]
+            .into_iter()
+            .flat_map(|id| ready.index.ordinals(id))
+            .collect();
+        let options = Options {
+            kinds: &[EntryKind::Feat],
+            include_inactive: false,
+            names: &named,
+            promote_names: true,
+        };
+        let mut cache = RunCache::default();
+        let mut query = query("power attack");
+        query.filters.kinds.push("feat".into());
+        let found = find(&ready, None, &query, options, &mut cache, || 0.0);
+        assert_eq!(ids(&found), ["ref/feat/power", "ref/feat/power/b"]);
+        assert_eq!(found.counts.unwrap().total, 2);
+
+        query.text = "Kraftprobe".into();
+        query.filters.sources.push("a".into());
+        let found = find(&ready, None, &query, options, &mut cache, || 0.0);
+        assert_eq!(ids(&found), ["ref/feat/power"]);
+        assert_eq!(found.kind_rows, [(EntryKind::Feat, 1)]);
+        assert_eq!(found.counts.unwrap().total, 1);
+
+        let removed = Options {
+            names: &[],
+            ..options
+        };
+        let found = find(&ready, None, &query, removed, &mut cache, || 0.0);
+        assert!(found.rows.is_empty() && found.kind_rows.is_empty());
+    }
+
+    #[test]
+    fn a_revision_title_keeps_its_printing_and_counts_under_the_original_route() {
+        let ready = ready();
+        let named: Vec<_> = ready.index.ordinals(REVISION).collect();
+        let options = Options {
+            kinds: &[EntryKind::Feat],
+            include_inactive: false,
+            names: &named,
+            promote_names: true,
+        };
+        let revisions = revisions();
+        let mut cache = RunCache::default();
+        let mut query = query("Ausweichprobe");
+        query.filters.kinds.push("feat".into());
+        query.filters.sources.push("b".into());
+        let found = find(
+            &ready,
+            Some(&revisions),
+            &query,
+            options,
+            &mut cache,
+            || 0.0,
+        );
+        assert_eq!(ids(&found), [BASE]);
+        assert_eq!(found.kind_rows, [(EntryKind::Feat, 1)]);
+        assert_eq!(ready.index.doc(found.rows[0].hit.ord).unwrap().id, REVISION);
+        #[cfg(not(feature = "single-file"))]
+        assert_eq!(
+            printing_id(&ready.index, &found.rows[0].hit)
+                .unwrap()
+                .as_str(),
+            REVISION
+        );
+        let counts = found.counts.unwrap();
+        assert_eq!(counts.total, 1);
+        assert_eq!(counts.sources.get("b"), Some(&1));
+
+        // English body matches can still surface the same canonical ID. Its named
+        // printing comes first and the existing English-only hits keep their order.
+        query.text = "strike".into();
+        query.filters.sources.clear();
+        let baseline = find(
+            &ready,
+            Some(&revisions),
+            &query,
+            Options {
+                names: &[],
+                promote_names: false,
+                ..options
+            },
+            &mut cache,
+            || 0.0,
+        );
+        let found = find(
+            &ready,
+            Some(&revisions),
+            &query,
+            options,
+            &mut cache,
+            || 0.0,
+        );
+        assert_eq!(found.rows[0].hit.id, BASE);
+        let counts = found.counts.unwrap();
+        assert_eq!(counts.total, baseline.counts.unwrap().total);
+        assert_eq!(counts.sources.get("b"), Some(&2));
+        let rest = |rows: &[SearchHit]| {
+            rows.iter()
+                .filter(|row| row.hit.id != BASE)
+                .map(|row| row.hit.id.clone())
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(rest(&found.rows), rest(&baseline.rows));
+
+        for (source, matched_printing) in [("a", BASE), ("b", REVISION)] {
+            query.filters.sources = vec![source.into()];
+            let found = find(
+                &ready,
+                Some(&revisions),
+                &query,
+                options,
+                &mut cache,
+                || 0.0,
+            );
+            let counts = found.counts.unwrap();
+            assert_eq!(counts.total, 2, "selected source {source}");
+            assert_eq!(counts.sources.get("a"), Some(&2));
+            assert_eq!(counts.sources.get("b"), Some(&2));
+            let canonical = found.rows.iter().find(|row| row.hit.id == BASE).unwrap();
+            assert_eq!(
+                ready.index.doc(canonical.hit.ord).unwrap().id,
+                matched_printing
+            );
+        }
+    }
+
+    #[test]
     fn a_page_offers_a_correction_and_the_filter_values() {
         let found = page("flankng", &[], false);
         assert!(found.rows.is_empty());
@@ -725,6 +989,8 @@ mod tests {
         let options = Options {
             kinds: &kinds,
             include_inactive: false,
+            names: &[],
+            promote_names: false,
         };
         find(&ready, None, &query("strike"), options, &mut cache, || 0.0);
         // A value that only the cache holds shows that the next run did not read the index.
@@ -765,6 +1031,8 @@ mod tests {
         let options = Options {
             kinds: &kinds,
             include_inactive: false,
+            names: &[],
+            promote_names: false,
         };
         let mut narrowed = query("strike");
         narrowed.filters.kinds = vec!["feat".into()];

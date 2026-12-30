@@ -958,11 +958,15 @@ pub fn Search() -> impl IntoView {
         }
     };
 
+    #[cfg(not(feature = "single-file"))]
+    let rules_language = crate::rules_language::use_rules_language();
     let dropped_filter = RwSignal::new(None::<Route>);
     // The search itself. Stale answers are dropped by sequence number.
     {
         let library = library.clone();
         Effect::new(move |previous: Option<SearchState>| {
+            #[cfg(not(feature = "single-file"))]
+            let pack = rules_language.installed();
             let revision = library.selection_revision().get();
             let discovery = library.discovery();
             let revision_state = revisions.get().flatten();
@@ -1015,6 +1019,7 @@ pub fn Search() -> impl IntoView {
                         counts.set(Some(ready.filter_counts_counted_cached(
                             "",
                             &Filters::default(),
+                            &[],
                             has_revisions,
                             counts_row,
                         )));
@@ -1103,9 +1108,46 @@ pub fn Search() -> impl IntoView {
                 }
                 let began = now();
                 let index_wait_ms = began - search_began;
+                #[cfg(not(feature = "single-file"))]
+                let (names, promote_names) = {
+                    let same_title = |title: &str| {
+                        title
+                            .split_whitespace()
+                            .map(str::to_lowercase)
+                            .eq(query.text.split_whitespace().map(str::to_lowercase))
+                    };
+                    let mut promote = false;
+                    let mut names = Vec::new();
+                    if let Some(pack) = &pack {
+                        for id in pack.lookup(&query.text) {
+                            let ordinals = ready.index.ordinals(id.as_str());
+                            if pack
+                                .overlay(id)
+                                .and_then(|content| content.title.as_deref())
+                                .is_some_and(same_title)
+                                && ready
+                                    .index
+                                    .doc(ordinals.start)
+                                    .is_some_and(|doc| !same_title(doc.title))
+                            {
+                                promote = true;
+                            }
+                            names.extend(ordinals);
+                        }
+                    }
+                    (names, promote)
+                };
                 let options = Options {
                     kinds: &current.kinds,
                     include_inactive: include,
+                    #[cfg(not(feature = "single-file"))]
+                    names: &names,
+                    #[cfg(feature = "single-file")]
+                    names: &[],
+                    #[cfg(not(feature = "single-file"))]
+                    promote_names,
+                    #[cfg(feature = "single-file")]
+                    promote_names: false,
                 };
                 let Some(found) = run_cache.try_update_value(|cache| {
                     find(
@@ -2049,6 +2091,13 @@ pub fn Search() -> impl IntoView {
                 library: hits_library.clone(),
                 chosen,
                 notes: searched.then_some(rule_notes),
+                #[cfg(not(feature = "single-file"))]
+                installed: rules_language.installed(),
+                #[cfg(not(feature = "single-file"))]
+                index: cached_pages
+                    .with_value(|slot| slot.as_ref().map(|cache| cache.index.clone())),
+                #[cfg(not(feature = "single-file"))]
+                prefer_localized: rules_language.active().is_some(),
                 spell_lists,
             };
             // An add-on names its label where the kind would stand, and a class option its group.
@@ -2704,10 +2753,49 @@ struct Rows {
     /// The books that the reader chose.
     chosen: Vec<String>,
     notes: Option<RwSignal<RuleNotes>>,
+    #[cfg(not(feature = "single-file"))]
+    installed: Option<Rc<crate::rules_language::Pack>>,
+    #[cfg(not(feature = "single-file"))]
+    index: Option<Rc<SearchIndex>>,
+    #[cfg(not(feature = "single-file"))]
+    prefer_localized: bool,
     spell_lists: ReadSignal<Option<Option<Rc<SpellLists>>>, LocalStorage>,
 }
 
 impl Rows {
+    fn title(&self, hit: &Hit) -> AnyView {
+        let english = marked(&hit.title, &hit.title_matches);
+        #[cfg(not(feature = "single-file"))]
+        if let Some(pack) = &self.installed {
+            let localized = self
+                .index
+                .as_deref()
+                .and_then(|index| crate::search_run::printing_id(index, hit))
+                .and_then(|id| pack.overlay(&id))
+                .and_then(|overlay| overlay.title.clone());
+            let locale = &pack.source.locale;
+            return match (self.prefer_localized, localized) {
+                (true, Some(title)) => view! {
+                    <span lang=locale.clone()>{title}</span>
+                    <small class="hit-other-name" lang="en">{english}</small>
+                }
+                .into_any(),
+                (false, Some(title)) => view! {
+                    {english}
+                    <small class="hit-other-name" lang=locale.clone()>{title}</small>
+                }
+                .into_any(),
+                (true, None) => view! {
+                    <span lang="en">{english}</span>
+                    <small class="hit-other-name">"English fallback"</small>
+                }
+                .into_any(),
+                (false, None) => english.into_any(),
+            };
+        }
+        english.into_any()
+    }
+
     /// The title of the book of a row: the book that revised it, else the one that the reader chose,
     /// else one member book, the first while it is active, else the best active one
     /// (`Library::row_book`). The entry header applies the same rule to the full `source_ids`.
@@ -2811,7 +2899,7 @@ impl Rows {
             Some(notes) => notes.with(|notes| link(note_on(notes, &note_id))),
             None => link(None),
         };
-        let title = marked(&hit.title, &hit.title_matches);
+        let title = self.title(hit);
         let (described_by, excerpt) = self.excerpt(hit, None, spell_title);
         let inactive = inactive_hit(&self.library, hit);
         let label = with_inactive(label, inactive);
@@ -2831,7 +2919,7 @@ impl Rows {
     fn group(&self, result: &SearchHit, label: &str) -> AnyView {
         let hit = &result.hit;
         let inactive = inactive_hit(&self.library, hit);
-        let title = marked(&hit.title, &hit.title_matches);
+        let title = self.title(hit);
         // The heading that matches says why a title without the typed word is here (#975), unless the
         // words of the text say it.
         let heading = result.heading.as_ref();

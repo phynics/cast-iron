@@ -296,6 +296,14 @@ impl Highlighter {
     }
 }
 
+/// A title match that the caller has already checked against its selection.
+#[derive(Clone, Copy)]
+pub struct NameMatch {
+    pub ordinal: u32,
+    /// The counted document this printing replaces under the same canonical route.
+    pub replaces: Option<u32>,
+}
+
 impl SearchIndex {
     pub(crate) fn passes(&self, ord: usize, f: &Filters) -> bool {
         let d = &self.meta.docs[ord];
@@ -510,6 +518,31 @@ impl SearchIndex {
         })
     }
 
+    /// The ordinals of a permanent ID in the index's ID-sorted document table.
+    pub fn ordinals(&self, id: &str) -> std::ops::Range<u32> {
+        let docs = &self.meta.docs;
+        let start = docs.partition_point(|doc| doc.id.as_str() < id);
+        let len = docs[start..].iter().take_while(|doc| doc.id == id).count();
+        start as u32..(start + len) as u32
+    }
+
+    /// Additional title matches, subject to the same scope and filters as text results.
+    pub fn named_summaries(
+        &self,
+        named: &[u32],
+        filters: &Filters,
+        mask: &crate::EligibleMask,
+    ) -> impl Iterator<Item = HitSummary> {
+        named
+            .iter()
+            .copied()
+            .filter(move |&ord| {
+                let i = ord as usize;
+                i < self.meta.docs.len() && mask.allows(i) && self.passes(i, filters)
+            })
+            .map(move |ord| self.summary(ord, 0.0))
+    }
+
     /// Every matching document, without scoring, sorting, or applying a page limit.
     /// The caller can count folded rows without making a hit for each hidden printing.
     pub fn matching_documents<'a>(
@@ -572,6 +605,17 @@ impl SearchIndex {
         filters: &Filters,
         mask: &crate::EligibleMask,
     ) -> FilterCounts {
+        self.filter_counts_with_names(text, filters, mask, &[])
+    }
+
+    /// Counts the union of text matches and additional title matches.
+    pub fn filter_counts_with_names(
+        &self,
+        text: &str,
+        filters: &Filters,
+        mask: &crate::EligibleMask,
+        named: &[NameMatch],
+    ) -> FilterCounts {
         let n = self.meta.docs.len();
 
         // Nothing is filtered: the precomputed library totals are the answer.
@@ -579,7 +623,17 @@ impl SearchIndex {
             return self.doc_lists().totals.clone();
         }
 
-        let base = self.text_matches(text, mask, true);
+        let mut base = self.text_matches(text, mask, true);
+        if !named.is_empty() {
+            base.extend(
+                named
+                    .iter()
+                    .map(|hit| hit.ordinal)
+                    .filter(|&ord| (ord as usize) < n),
+            );
+            cast_iron_sort::sort(&mut base);
+            base.dedup();
+        }
         if base.is_empty() {
             return FilterCounts::default();
         }
@@ -642,17 +696,34 @@ impl SearchIndex {
         // those lists counts every chip, however many documents match.
         const OUT: u64 = u64::MAX;
         let mut fails = vec![OUT; n];
-        let mut counts = FilterCounts::default();
-        for ord in base {
-            let fail = fail_mask(ord, &self.meta.docs[ord as usize]);
-            fails[ord as usize] = fail;
-            counts.total += u32::from(fail == 0);
+        for &ord in &base {
+            fails[ord as usize] = fail_mask(ord, &self.meta.docs[ord as usize]);
         }
+        let canonical = cast_iron_sort::map_of(
+            named
+                .iter()
+                .filter_map(|hit| hit.replaces.map(|base| (hit.ordinal, base))),
+        );
         // A chip leaves out its own group, so a document counts that fails nothing else.
+        // A base and its named revision can both supply a chip, but their route counts once.
         let count = |ords: &[u32], own: Option<u64>| {
             let own = own.unwrap_or(0);
-            let passes = |&&ord: &&u32| fails[ord as usize] == 0 || fails[ord as usize] == own;
-            ords.iter().filter(passes).count() as u32
+            let passing = ords
+                .iter()
+                .copied()
+                .filter(|&ord| fails[ord as usize] == 0 || fails[ord as usize] == own);
+            if canonical.is_empty() {
+                passing.count() as u32
+            } else {
+                cast_iron_sort::set_of(
+                    passing.map(|ord| canonical.get(&ord).copied().unwrap_or(ord)),
+                )
+                .len() as u32
+            }
+        };
+        let mut counts = FilterCounts {
+            total: count(&base, None),
+            ..FilterCounts::default()
         };
         let lists = self.doc_lists();
         let named = |lists: &BTreeMap<String, Vec<u32>>, own| {

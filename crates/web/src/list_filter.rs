@@ -263,8 +263,48 @@ impl Names {
 
     /// Which rows hold every word of `needle` in their title, in any order.
     pub fn matching_words(&self, needle: &str) -> Vec<bool> {
-        let holds = |title: &String| needle.split(' ').all(|word| title.contains(word));
-        self.0.iter().map(holds).collect()
+        self.0
+            .iter()
+            .map(|title| contains_words(title, needle))
+            .collect()
+    }
+}
+
+fn contains_words(title: &str, needle: &str) -> bool {
+    needle.split(' ').all(|word| title.contains(word))
+}
+
+/// Include translated titles from the verified installation in a list's name mask.
+#[cfg(not(feature = "single-file"))]
+pub(crate) fn include_localized_names<'a>(
+    language: crate::rules_language::RulesLanguage,
+    needle: &str,
+    words_in_any_order: bool,
+    mask: &mut [bool],
+    ids: impl Iterator<
+        Item = (
+            &'a cast_iron_schema::EntryId,
+            Option<&'a cast_iron_schema::EntryId>,
+        ),
+    >,
+) {
+    if let Some(pack) = language.installed() {
+        for (matched, (id, revision)) in mask.iter_mut().zip(ids) {
+            if !*matched {
+                *matched = std::iter::once(id).chain(revision).any(|id| {
+                    pack.overlay(id)
+                        .and_then(|overlay| overlay.title.as_deref())
+                        .is_some_and(|title| {
+                            let title = normalize(title);
+                            if words_in_any_order {
+                                contains_words(&title, needle)
+                            } else {
+                                title.contains(needle)
+                            }
+                        })
+                });
+            }
+        }
     }
 }
 

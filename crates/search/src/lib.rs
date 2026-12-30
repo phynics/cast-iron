@@ -24,7 +24,7 @@ pub use correct::{CORRECTION_MAX_HITS, Correction, CorrectionWarmer};
 pub use mask::EligibleMask;
 #[cfg(feature = "profile")]
 pub use query::SearchTiming;
-pub use query::{Highlighter, HitSummary};
+pub use query::{Highlighter, HitSummary, NameMatch};
 pub use store::{IndexError, IndexLoader};
 pub use text::{for_each_word, normalize, tokenize};
 

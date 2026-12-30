@@ -367,6 +367,8 @@ fn kind_part(book: &Book, kind: EntryKind, state: State) -> AnyView {
 
     // The numbers decide the page order of a book with chapters, so its rows wait for all of them.
     let waits = book.chaptered;
+    #[cfg(not(feature = "single-file"))]
+    let language = crate::rules_language::use_rules_language();
     let shown = {
         let (stubs, names) = (stubs.clone(), Shared::new(OnceCell::<Names>::new()));
         Memo::new(move |_| {
@@ -374,9 +376,22 @@ fn kind_part(book: &Book, kind: EntryKind, state: State) -> AnyView {
                 if needle.is_empty() {
                     return (0..stubs.len()).collect();
                 }
-                names
+                let named = names
                     .get_or_init(|| Names::new(stubs.iter().map(|stub| stub.title.as_str())))
-                    .matching(needle)
+                    .matching(needle);
+                #[cfg(not(feature = "single-file"))]
+                let named = {
+                    let mut named = named;
+                    crate::list_filter::include_localized_names(
+                        language,
+                        needle,
+                        false,
+                        &mut named,
+                        stubs.iter().map(|stub| (&stub.id, None)),
+                    );
+                    named
+                };
+                named
                     .into_iter()
                     .enumerate()
                     .filter_map(|(row, matches)| matches.then_some(row))
