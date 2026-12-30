@@ -1,8 +1,8 @@
 # Top-50 result ids for the 50 queries of tests/e2e/measure-library.mjs.
 # Regenerate with `cargo xtask search-golden` (after `cargo xtask content`) in every corpus-pin PR.
-# corpus a33938a4a365e4861122c6dda7a1f409ce325a85
-# tag v1.2.1
-# content vca3dffcad4b992a6
+# corpus 87ffd701b687fe3e5b1e4c65af32c6d818720fa4
+# tag v1.2.2
+# content v7015913f8a1a8100
 # Format: `query: <text>` starts a block; each other line is a result id.
 query: fire
 ref/domain/fire
@@ -291,8 +291,8 @@ ref/monster/goblin-monkey-goblin
 ref/feat/prone-shooter
 ref/feat/mobility
 ref/trait/expert-duelist-organized-play-4-3
-ref/trait/defender-of-the-society
 ref/trait/expert-duelist-guild-guide-8-0
+ref/trait/defender-of-the-society
 ref/feat/pinpoint-targeting
 ref/feat/scale-and-skin
 ref/arc-summoner/synthesist
@@ -507,8 +507,8 @@ ref/spell/baphomets-blessing
 ref/talent/founders-blessing
 ref/trait/priest-blessed
 ref/magic-wondrous/redemptors-blessing
-ref/feat/polytheistic-blessing
 ref/feat/sunder-blessing
+ref/feat/polytheistic-blessing
 ref/trait/besmaras-blessing
 ref/magic-fetish/black-blessing
 ref/feat/dawns-blessing
@@ -600,7 +600,6 @@ ref/eq-misc/reagent-extractor
 ref/rule/type-f
 ref/discovery/dilution
 ref/magic-weapon/battlepot-cauldron
-ref/rule/type-g
 ref/eq-misc/sureseal-bladder-mundane
 ref/magic-wondrous/volatile-vaporizer-1st
 ref/magic-wondrous/volatile-vaporizer-2nd
@@ -609,6 +608,7 @@ ref/carried/ultimate-equipment/rules/wondrous-items/slotless/slotless-wondrous-i
 ref/magic-wondrous/cauldron-of-transmutation
 ref/magic-wondrous/flask-of-endless-sake
 ref/spell/deathwine
+ref/rule/type-g
 ref/magic-wondrous/bountiful-bottle
 ref/magic-wondrous/formula-alembic
 ref/hex/witchs-brew
@@ -1332,23 +1332,23 @@ ref/rule/armor-pieces-for-unusual-creatures
 ref/feat/armor-of-the-pit
 query: arrow
 ref/eq-weapon/arrow
-ref/eq-weapon/arrow-lodestone
-ref/eq-weapon/arrow-pheromone
 ref/magic-weapon/arrow-splitter
-ref/eq-weapon/arrow-trip
-ref/eq-weapon/arrow-raining
+ref/eq-weapon/arrow-lodestone
 ref/eq-weapon/arrow-durable
 ref/arc-swashbuckler/arrow-champion
-ref/eq-weapon/arrow-tangleshot
-ref/eq-weapon/arrow-dye
 ref/spell/arrow-eruption
-ref/eq-weapon/arrow-splintercloud
+ref/eq-weapon/arrow-pheromone
 ref/carried/advanced-players-guide/rules/gear/weapons/arrow/blunt
-ref/eq-weapon/arrow-slow-burn
 ref/magic-wondrous/arrow-magnet
 ref/magic-wondrous/arrow-of-latching
-ref/eq-weapon/arrow-bleeding
+ref/eq-weapon/arrow-trip
+ref/eq-weapon/arrow-raining
+ref/eq-weapon/arrow-tangleshot
 ref/magic-enh/arrow-collecting
+ref/eq-weapon/arrow-dye
+ref/eq-weapon/arrow-splintercloud
+ref/eq-weapon/arrow-bleeding
+ref/eq-weapon/arrow-slow-burn
 ref/magic-weapon/arrow-of-charming
 ref/magic-weapon/arrow-slicer
 ref/spell/arrow-of-law
@@ -1373,7 +1373,6 @@ ref/magic-weapon/blightburn-arrow
 ref/eq-weapon/thistle-arrow
 ref/eq-siegeengine/springal-arrow
 ref/eq-weapon/incendiary-arrow
-ref/eq-weapon/smoke-arrow
 ref/eq-weapon/barbed-arrow
 ref/npc/chaos-arrow
 ref/magic-weapon/sizzling-arrow
@@ -1381,6 +1380,7 @@ ref/carried/ultimate-equipment/rules/magic-arms-and-armor/specific-magic-weapons
 ref/carried/core-rulebook/rules/magic-items/weapons/specific-weapons/slaying-arrow
 ref/magic-weapon/searing-arrow
 ref/magic-artifact/fortunes-arrow
+ref/magic-weapon/hushing-arrow-normal
 query: bard
 ref/class/bard
 ref/template/bard
@@ -2043,7 +2043,7 @@ ref/rule/disease-templates
 ref/disease/bluespit
 ref/eq-poison/lengs-tears
 ref/eq-poison/nights-eye-dust
-ref/infestation/soldiers-peace
+ref/eq-poison/halo-mushroom-toxin
 query: darkness
 ref/spelldef/darkness
 ref/domain/darkness
