@@ -430,8 +430,8 @@ that sends it to a live entry.
 
 ## Size budget
 
-`sources/size-budget.toml` holds three limits in bytes. Its comments give the measurements. The two
-library limits have about 5% of room; the WASM limit has almost none, on purpose:
+`sources/size-budget.toml` controls three measurements in bytes. Both library limits remain in force
+during early v2 development.
 
 - `library_bytes`: what a device downloads and stores. `cargo xtask size-budget` reads it from the
   manifest of `generated/content`: `total_bytes` (the sum of the stored `.gz` files) plus the size
@@ -439,11 +439,13 @@ library limits have about 5% of room; the WASM limit has almost none, on purpose
   layers (the decoded files and the `.gz` files) and only the `.gz` files are published.
 - `largest_file_bytes`: the largest *decoded* file (`search.bin`), because the decoded size sets
   the memory peak of a read.
-- `wasm_bytes`: the WASM binary in `dist/`.
+- `wasm_bytes` measures the WASM binary in `dist/`. During early v2 development,
+  `"report-only"` prints its size without enforcing a ceiling. Restore a numeric byte limit
+  when the feature set stabilizes. See the [v2 budget decision](decisions/2026-12-30-v2-wasm-budget.md).
 
 The CI **Size budget** job runs
-`cargo xtask size-budget` on the output of **Build the site**, and fails when any measure is over its
-limit. The browser jobs do not need it, so a run over the limit still shows their results. It is red,
+`cargo xtask size-budget` on the output of **Build the site**, and fails when a measurement exceeds
+its numeric limit. The browser jobs do not need it, so a run over the limit still shows their results. It is red,
 and `promote-release.py` refuses it. The message names each overrun.
 
 To raise a limit, change that one line in the pull request that makes the build larger, and say

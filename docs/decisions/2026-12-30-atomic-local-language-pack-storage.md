@@ -19,7 +19,13 @@ and its selection in one IndexedDB record. Verify all files before attempting to
 record. One transaction makes the preference and files durable together. The verifier checks
 the stored snapshot again when the Reader starts and binds it to that Reader's English manifest.
 The English installer retains the exact fetched manifest bytes when activating a library.
-This avoids a staged cache and cleanup pass for the pilot, at the cost of loading the whole
+An explicit refresh can adopt different manifest bytes for the same verified library files.
+Stage the new manifest alongside the original, read it back, and switch its pointer in
+IndexedDB only after validation. Preserve the original for readers whose refresh did not
+commit and for recovery when the staged manifest is missing. Daily checks cannot switch
+this pointer.
+
+Keeping the pack and preference together avoids a staged pack cache and cleanup pass for the pilot, at the cost of loading the whole
 optional pack for verification. English remains available throughout.
 
 See the [installed site and reader API](../language-pack-format.md#installed-site-and-reader-api).

@@ -1,7 +1,8 @@
 //! Optional local rules overlays for the current English Reader.
 mod verify;
 
-use crate::{library::Library, store};
+use crate::library::Library;
+use crate::store::{self, ActiveLibrary, RulesLanguageWrite};
 use cast_iron_schema::EntryId;
 use cast_iron_schema::language_pack::{Content, Lookup, MAX_STORED, PilotManifest, SourcePack};
 use js_sys::{Array, Uint8Array};
@@ -108,6 +109,10 @@ impl Candidate {
         Self::verify(library, manifest, files).await
     }
 
+    pub(crate) fn usable(&self) -> bool {
+        self.pack.manifest.coverage.translated_entries != 0
+    }
+
     fn storage_value(&self, token: &str, selected: bool) -> Array {
         let files = Array::new();
         for (name, bytes) in self.files.iter() {
@@ -155,6 +160,11 @@ pub(crate) struct State {
     pub ready: bool,
     pub unreadable: Option<String>,
     token: Option<String>,
+}
+
+pub(crate) enum SaveError {
+    LibraryChanged(Option<ActiveLibrary>),
+    Other(String),
 }
 
 /// Reactive state scoped to the current English Reader.
@@ -219,8 +229,7 @@ impl RulesLanguage {
                 match stored_files(&value) {
                     Ok((selected, files)) => match Candidate::restore(&library, files).await {
                         Ok(candidate) => {
-                            state.selected = selected
-                                && candidate.pack.manifest.coverage.translated_entries != 0;
+                            state.selected = selected && candidate.usable();
                             state.installed = Some(candidate);
                         }
                         Err(error) => state.unreadable = Some(error),
@@ -239,18 +248,27 @@ impl RulesLanguage {
         library: Library,
         candidate: Option<Candidate>,
         selected: bool,
-    ) -> Result<(), String> {
+    ) -> Result<(), SaveError> {
+        let selected = selected && candidate.as_ref().is_some_and(Candidate::usable);
         let expected = self.state.with_untracked(|state| state.token.clone());
         let token = format!("{}-{}", js_sys::Date::now(), js_sys::Math::random());
         let next = candidate
             .as_ref()
             .map(|candidate| candidate.storage_value(&token, selected));
-        let matched = store::write_rules_language(expected.as_deref(), next.as_ref())
+        match store::write_rules_language(library.active(), expected.as_deref(), next.as_ref())
             .await
-            .map_err(|e| e.to_string())?;
-        if !matched {
-            self.load(library).await;
-            return Err("another tab changed the saved language pack. Try again.".into());
+            .map_err(|error| SaveError::Other(error.to_string()))?
+        {
+            RulesLanguageWrite::Saved => {}
+            RulesLanguageWrite::PackChanged => {
+                self.load(library).await;
+                return Err(SaveError::Other(
+                    "another tab changed the saved language pack. Try again.".into(),
+                ));
+            }
+            RulesLanguageWrite::LibraryChanged(current) => {
+                return Err(SaveError::LibraryChanged(current));
+            }
         }
         self.state.try_set(SendWrapper::new(State {
             installed: candidate,

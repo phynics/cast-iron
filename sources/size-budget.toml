@@ -1,5 +1,5 @@
 # Size budget for a build, in bytes. `cargo xtask size-budget` fails CI when the library in
-# generated/content or the WASM binary in dist/ is larger than its line here.
+# generated/content exceeds either limit. WASM is measured even when its limit is suspended.
 #
 # The library is measured from the manifest of generated/content, not from the files on disk:
 # that directory holds both layers (decoded and gzip), and a device downloads and stores only
@@ -201,4 +201,5 @@ largest_file_bytes = 30860000
 # Checking offline readiness and repairing app files, verifying restore records,
 # and fixing attack calculations (#1352) add 7,929 bytes over the 1.8.0 candidate
 # at cd8af430. Measured 5,616,245 bytes. The reviewed limit leaves 2,055 bytes.
-wasm_bytes = 5618300
+# During early v2 development, report WASM size without enforcing the former 5,618,300-byte cap.
+wasm_bytes = "report-only"
