@@ -122,6 +122,10 @@ test("Translated entry text, previews and saved IDs work offline", async ({ page
   const link = page.getByRole("link", { name: "Reflexwurf", exact: true });
   await expect(link).toBeVisible();
   await expect(page.locator("article.entry > .rich > p[lang=de]").first()).toContainText("Aus den Fingerspitzen");
+  // The preview dismisses on scroll, so settle the viewport before moving the pointer.
+  await link.evaluate((node) => node.scrollIntoView({ block: "center" }));
+  await afterRouteFrame(page);
+  await page.mouse.move(0, 0);
   await link.hover();
   await expect(page.locator("#rule-link-preview")).toContainText("English fallback");
   await link.click();
