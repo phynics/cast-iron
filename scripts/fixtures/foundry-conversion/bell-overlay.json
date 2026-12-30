@@ -1,0 +1,28 @@
+{
+  "sections": {
+    "sounds": {
+      "title": "Klang",
+      "body": [{
+        "type": "table",
+        "headings": [
+          [{"type": "text", "text": "Klang"}],
+          [{"type": "text", "text": "Anzeige"}]
+        ],
+        "rows": [
+          [
+            [{"type": "emphasis", "content": [{"type": "text", "text": "Hoher Ton"}]}],
+            [{"type": "link", "target": "ref/lantern", "anchor": "glow", "label": "Papierlaterne"}]
+          ],
+          [
+            [{"type": "text", "text": "2 m"}],
+            [
+              {"type": "strong", "content": [{"type": "text", "text": "2W4+1"}]},
+              {"type": "break"},
+              {"type": "link", "target": "ref/lantern", "label": "Laterne"}
+            ]
+          ]
+        ]
+      }]
+    }
+  }
+}

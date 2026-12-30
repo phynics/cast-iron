@@ -1,0 +1,218 @@
+#!/usr/bin/env python3
+"""Original fixtures for local Foundry conversion."""
+
+import hashlib
+import json
+from pathlib import Path
+import runpy
+import subprocess
+import sys
+import tempfile
+import tomllib
+import zipfile
+import unittest
+
+CONVERT = runpy.run_path(str(Path(__file__).with_name("convert-foundry-german-nested.py")))
+HTML = CONVERT["HTML"]
+Unsupported = HTML["Unsupported"]
+FIXTURES = Path(__file__).with_name("fixtures") / "foundry-conversion"
+
+
+def text(value):
+    return {"t": "text", "v": value}
+
+
+def cell(*content):
+    return {"content": list(content)}
+
+
+def link(label, anchor=None):
+    return {"t": "link", "target": "ref/lantern", "anchor": anchor, "c": [text(label)]}
+
+
+class Conversion(unittest.TestCase):
+    def setUp(self):
+        self.context = {"headings": [("sounds", 1)], "entry": {"body": [
+            {"t": "stat_block", "rows": []},
+            {"t": "heading", "level": 2},
+            {"t": "stat_block", "rows": []},
+            {"t": "table",
+             "head": [{"cells": [cell(text("Sound")), cell(text("Indicator"))]}],
+             "body": [{"cells": [cell(text("High note")), cell(link("Paper Lantern", "glow"))]},
+                      {"cells": [cell(text("2 m")), cell(text("2d4+1 "), link("Lantern"))]}]},
+        ]}}
+        records = {"fixture.tools.lantern": {"pack": "fixture.tools", "category": "items",
+                                           "title": "Paper Lantern"}}
+        self.resolve = CONVERT["resolver"](records, {"fixture.tools.lantern": {"ref/lantern"}},
+                                           {"ref/lantern": {"headings": [("glow", 0)]}})
+
+    def test_original_table_repeatable_with_untranslated_target(self):
+        raw = (FIXTURES / "bell.html").read_text(encoding="utf-8")
+        expected = json.loads((FIXTURES / "bell-overlay.json").read_bytes())
+        outputs = []
+        for _ in range(2):
+            typed = HTML["parse"](raw, self.resolve)
+            overlay = CONVERT["body_overlays"](typed, self.context)
+            self.assertEqual(overlay, expected)
+            outputs.append(CONVERT["dump"](overlay))
+        self.assertEqual(*outputs)
+
+        for changed, error in [
+            (raw.replace("2W4", "2W6"), "numeric discrepancy"),
+            (raw.replace("@Compendium[fixture.tools.lantern]{Laterne}", "Laterne"), "links omitted"),
+            (raw.replace("#glow", "#absent"), "unknown canonical section"),
+            (raw.replace("Item.lantern", "Item.lantern.JournalEntryPage.other"), "unknown address"),
+            (raw.replace('id="sounds"', ""), "unrepresentable"),
+        ]:
+            with self.subTest(error=error), self.assertRaisesRegex(Unsupported, error):
+                CONVERT["body_overlays"](HTML["parse"](changed, self.resolve), self.context)
+
+    def test_unsafe_or_lossy_html_and_foundry_actions_are_rejected(self):
+        for raw in [
+            "<p><script>window.invalid()</script></p>",
+            "<p><a href='https://example.invalid'>X</a></p>",
+            "<p onclick='run()'>X</p>",
+            "<p><sup>2</sup></p>",
+            "<p>[[/r @level + 1]]</p>",
+            "<p>@Macro[Other]</p>",
+            "<p>[[/r 2W4+1]]{Schaden}</p>",
+            "<p>@UUID[Compendium.fixture.tools.Item.lantern]{[[/r @level + 1]]}</p>",
+            "<p>@UUID[Compendium.fixture.tools.Item.lantern]{@Macro[Run]}</p>",
+            "<p>@Compendium[fixture.tools.lantern]{   }</p>",
+            "<p>@UUID[Actor.abc]{X}</p>",
+            "<p>@UUID[Compendium.fixture.tools.Item.lantern]{<b>X</b>}</p>",
+            "<table><tr><th>A</th></tr><tr><td colspan='2'>B</td></tr></table>",
+        ]:
+            with self.subTest(raw=raw), self.assertRaises(Unsupported):
+                HTML["parse"](raw, self.resolve)
+
+    def test_title_collision_and_changed_source_hash(self):
+        with self.assertRaisesRegex(Unsupported, "ambiguous_mapping"):
+            CONVERT["select"]({"status": "ambiguous_mapping", "reviewed": [],
+                               "candidates": {"Bell": "exact"}}, {})
+        identity, record, pack = "ref/bell", "pf1.feats.key", "pf1.feats"
+        value = {"name": "Glocke"}
+        inventory = CONVERT["INVENTORY"]
+        row = {"english_id": identity, "record": record, "pack": pack, "key": "Bell",
+               "english_sha256": "old-source-hash", "translation_sha256": inventory["value_sha"](value),
+               "evidence": "Original test fixture"}
+        with self.assertRaisesRegex(ValueError, "stale reviewed mapping"):
+            inventory["validate_overrides"]({"mappings": [row]},
+                {identity: {"kind": "feat", "english_sha256": "new-source-hash"}},
+                {pack: {"Bell": value}}, {record: {"title": "Bell", "pack": pack, "type": "feat"}})
+
+    def test_class_drift_withholds_body_even_when_numeric_prose_matches(self):
+        mapping = {"key": "Lantern Spark"}
+        value = {"name": "Laternenfunke", "description": "<p>Die Laterne leuchtet 1 Runde.</p>",
+                 "actions": [{"save": "Reflex, halbiert"}]}
+        system = {"description": {"value": "<p>The lantern shines for 1 round.</p>"},
+                  "learnedAt": {"class": {"wizard": 2}}}
+        context = {"headings": [], "entry": {
+            "body": [{"t": "paragraph", "content": [text("The lantern shines for 1 round.")]}],
+            "fields": {"kind": "spell", "levels": [{"class": "Wizard", "level": 1}],
+                       "saving_throw": "Reflex half"}}}
+        content, issues = CONVERT["differences"](mapping, value, system, context, self.resolve)
+        self.assertEqual(content, {"title": "Laternenfunke", "display": {"saving_throw": "Reflex, halbiert"}})
+        self.assertEqual(issues[0]["field"], "system.learnedAt.class")
+        system["learnedAt"]["class"]["wizard"] = 1
+        content, _ = CONVERT["differences"](mapping, value, system, context, self.resolve)
+        self.assertIn("body", content)
+
+    def test_prerequisite_discrepancy_preserves_canonical_requirement(self):
+        mapping = {"key": "Bell Ringing"}
+        value = {"name": "Glockenspiel",
+                 "description": "<p><b>Voraussetzung:</b> Geschick 14.</p><p><b>Vorteil:</b> Die Glocke klingt.</p>"}
+        english = "Prerequisite: Dexterity 13. Benefit: The bell rings."
+        system = {"description": {"value": f"<p>{english}</p>"}}
+        context = {"headings": [], "entry": {
+            "body": [{"t": "paragraph", "content": [text(english)]}],
+            "fields": {"kind": "feat", "prerequisites": "Dexterity 13.", "benefit": "The bell rings."}}}
+        content, issues = CONVERT["differences"](mapping, value, system, context, self.resolve)
+        self.assertEqual(content, {"title": "Glockenspiel"})
+        self.assertIn("description.prerequisites", {issue["field"] for issue in issues})
+
+
+    def test_multiblock_feat_and_matching_prerequisites(self):
+        mapping = {"key": "Bell Ringing"}
+        english = "Prerequisite: Dexterity 13. Benefit: The bell rings. Listen."
+        value = {"name": "Glockenspiel",
+                 "description": "<p><b>Voraussetzung:</b> Geschick 13 und "
+                                "@Compendium[fixture.tools.lantern]{Laterne}.</p>"
+                                "<p><b>Vorteil:</b> Die Glocke klingt.</p><p>Höre zu.</p>"}
+        system = {"description": {"value": f"<p>{english}</p>"}}
+        fields = {"kind": "feat", "prerequisites": "Dexterity 13 and Lantern.",
+                  "prerequisite_feats": ["ref/lantern"], "benefit": "The bell rings. Listen."}
+        context = {"headings": [], "entry": {
+            "body": [{"t": "paragraph", "content": [text(english)]}], "fields": fields}}
+        content, issues = CONVERT["differences"](mapping, value, system, context, self.resolve)
+        self.assertEqual(content, {"title": "Glockenspiel"})
+        reasons = {issue["reason"] for issue in issues}
+        self.assertIn("prerequisite equivalence needs review", reasons)
+        self.assertIn("multi-block feat field withheld from display", reasons)
+        fields["prerequisite_feats"] = ["ref/required"]
+        _, issues = CONVERT["differences"](mapping, value, system, context, self.resolve)
+        self.assertIn("prerequisite links differ from canonical feat IDs",
+                      {issue["reason"] for issue in issues})
+
+    def test_numeric_groups_remain_in_the_token(self):
+        tokens = CONVERT["number_tokens"]
+        self.assertNotEqual(tokens("1,000,000"), tokens("1,000"))
+        self.assertEqual(tokens("1,000,000"), tokens("1.000.000"))
+
+    def test_original_archives_convert_repeatably(self):
+        fixtures = runpy.run_path(str(Path(__file__).with_name("test-foundry-german-nested.py")))
+        archive, entry, record = (fixtures[key] for key in ("archive", "entry", "record"))
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory)
+            source_name = "entries/spark.md"
+            source = entry("ref/spark", "Lantern Spark", "spell")
+            source_digest = hashlib.sha256(source.encode()).hexdigest()
+            tree = hashlib.sha256(f"{source_digest}  {source_name}\n".encode()).hexdigest()
+            archive(path / "corpus.tgz", "corpus", {source_name: source})
+            archive(path / "base.tgz", "system", {
+                "packs/spells/spark.spark.yaml": record("spark", "Lantern Spark", "spell")
+                    + "system:\n  description:\n    value: '<p>The lantern shines for 1 round.</p>'\n"
+                    + "  learnedAt:\n    class:\n      wizard: 1\n",
+                "packs/feats/bell.bell.yaml": record("bell", "Tin Bell", "feat"),
+            })
+            with zipfile.ZipFile(path / "module.zip", "w") as bundle:
+                bundle.writestr("module.json", '{"version":"11.5.2"}')
+                bundle.writestr("translations/pf1.feats.json", '{"entries":{}}')
+                bundle.writestr("translations/pf1.spells.json", json.dumps({"entries": {
+                    "Lantern Spark": {"name": "Laternenfunke",
+                                      "description": "<p>Die Laterne leuchtet 1 Runde.</p>"}
+                }}))
+            (path / "pin.toml").write_text(f'tag = "fixture"\ntree_sha256 = "{tree}"\n')
+            (path / "targets.txt").write_text("ref/spark\n")
+            compiled_digest = hashlib.sha256(b"original compiled-entry fixture").hexdigest()
+            context = {"entry": {"id": "ref/spark", "title": "Lantern Spark", "kind": "spell",
+                                 "source_ids": [fixtures["BOOK"]],
+                                 "fields": {"kind": "spell", "levels": [{"class": "Wizard", "level": 1}]},
+                                 "body": [{"t": "paragraph", "content": [text("The lantern shines for 1 round.")]}]},
+                       "english_sha256": compiled_digest, "headings": []}
+            (path / "context.jsonl").write_text(json.dumps({"corpus_tag": "fixture", "base": {}})
+                                               + "\n" + json.dumps(context) + "\n")
+            command = [sys.executable, str(Path(__file__).with_name("convert-foundry-german-nested.py"))]
+            for key, name in {"corpus": "corpus.tgz", "base": "base.tgz", "german": "module.zip",
+                              "context": "context.jsonl", "targets": "targets.txt", "pin": "pin.toml"}.items():
+                command.extend([f"--{key}", str(path / name)])
+            outputs = []
+            for name in ("a", "b"):
+                output = path / name
+                subprocess.run([*command, "--output", str(output)], check=True)
+                outputs.append({p.relative_to(output): p.read_bytes()
+                                for p in output.rglob("*") if p.is_file()})
+            self.assertEqual(*outputs)
+            files = outputs[0]
+            self.assertEqual(len(files), 3)
+            report = json.loads(files[Path("conversion-report.json")])
+            self.assertEqual(report["records"]["ref/spark"]["corpus_source_sha256"], source_digest)
+            translation = next(raw for name, raw in files.items() if name.suffix == ".translation")
+            _, metadata, content = translation.decode().split("+++\n")
+            self.assertEqual(tomllib.loads(metadata)["english_sha256"], compiled_digest)
+            self.assertEqual(tomllib.loads(metadata)["review"], "draft")
+            self.assertIn("body", json.loads(content))
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -4,6 +4,7 @@ Cast Iron's English library owns permanent `ref/` entry IDs, route and section k
 filters, mechanical values and saved data. A language pack supplies display overlays keyed by those IDs.
 The same English rules remain readable without any pack. This format supports local conversion and
 verification for the v2 prototype. See the [delivery and provenance decision](decisions/2026-12-30-local-language-pack-overlays.md).
+The [Foundry pilot](research/foundry-german-conversion.md) documents repeatable draft conversion.
 
 ## Editable input
 

@@ -15,12 +15,19 @@ fn english(dir: &Path) {
                 { "t": "paragraph", "content": [{ "t": "text", "v": "The bell chimes once." }] },
                 { "t": "heading", "level": 2, "anchor": "sounds", "content": [{ "t": "text", "v": "Sounds" }] },
                 { "t": "stat_block", "rows": [] },
-                { "t": "paragraph", "content": [{ "t": "text", "v": "A high note." }] }
+                { "t": "table",
+                  "head": [{"cells": [{"header": true, "content": [{"t": "text", "v": "Sound"}]},
+                                       {"header": true, "content": [{"t": "text", "v": "Indicator"}]}]}],
+                  "body": [{"cells": [{"content": [{"t": "text", "v": "High note"}]},
+                                       {"content": [{"t": "link", "target": "ref/lantern", "anchor": "glow", "c": [{"t": "text", "v": "Paper Lantern"}]}]}]},
+                           {"cells": [{"content": [{"t": "text", "v": "2 m"}]},
+                                       {"content": [{"t": "text", "v": "2d4+1 "}, {"t": "link", "target": "ref/lantern", "c": [{"t": "text", "v": "Lantern"}]}]}]}] }
             ]
         },
         {
             "id": "ref/lantern", "kind": "item", "title": "Paper Lantern",
-            "source_ids": ["fixture"], "body": [], "provenance": [], "license_refs": [],
+            "source_ids": ["fixture"], "provenance": [], "license_refs": [],
+            "body": [{"t": "heading", "level": 2, "anchor": "glow", "content": [{"t": "text", "v": "Glow"}]}],
             "fields": { "kind": "none" }
         }
     ]"#;
@@ -73,23 +80,34 @@ fn original_language_packs_round_trip_and_fail_closed() {
     let dir = crate::tests::temp_tree("language-packs");
     let base = dir.join("english");
     english(&base);
-    let (_, entries) = english_base(&base).unwrap();
+    let (_, _, entries) = english_base(&base).unwrap();
     let digest = review_digest(entries.get(&EntryId::parse("ref/bell").unwrap()).unwrap()).unwrap();
     let source = dir.join("source");
     let de = dir.join("de");
     let ja = dir.join("ja");
-    let mut german = json!({
-        "title": "Blechglocke",
-        "display": { "benefit": "Die Glocke klingt einmal." },
-        "sections": { "sounds": { "title": "Klang", "body": [{
-            "type": "table",
-            "headings": [[{"type": "text", "text": "Klang"}]],
-            "rows": [[[{"type": "link", "target": "ref/bell", "anchor": "sounds", "label": "Hoher Ton"}]]]
-        }]}}
-    });
+    let mut german: Value = serde_json::from_str(include_str!(
+        "../../../../scripts/fixtures/foundry-conversion/bell-overlay.json"
+    ))
+    .unwrap();
+    german["title"] = json!("Blechglocke");
+    german["display"] = json!({"benefit": "Die Glocke klingt einmal."});
     edit(&source, "de", &digest, "ref/bell", &german);
     compile(&base, &source, &de).unwrap();
     check(&base, &de).unwrap();
+    let manifest: Manifest = parse(&de, &read(&de.join("manifest.json")).unwrap()).unwrap();
+    assert_eq!(
+        serde_json::to_value(manifest.coverage).unwrap()["translated_entries"],
+        1
+    );
+    let mut context = Vec::new();
+    conversion_context(&base, &mut context).unwrap();
+    let context: Vec<Value> = String::from_utf8(context)
+        .unwrap()
+        .lines()
+        .map(|line| serde_json::from_str(line).unwrap())
+        .collect();
+    assert_eq!(context[1]["english_sha256"], digest);
+    assert_eq!(context[2]["headings"], json!([["glow", 0]]));
     let repeat = dir.join("repeat");
     compile(&base, &source, &repeat).unwrap();
     for name in ["manifest.json", RECORDS] {
@@ -195,17 +213,35 @@ fn original_language_packs_round_trip_and_fail_closed() {
             .contains("size or hash mismatch")
     );
 
-    edit(&source, "de", &"0".repeat(64), "ref/bell", &german);
+    edit(&source, "de", &digest, "ref/bell", &german);
+    let edited_base = dir.join("edited-english");
+    english(&edited_base);
+    let manifest_path = edited_base.join("manifest.json");
+    let mut english_manifest: ContentManifest =
+        parse(&manifest_path, &read(&manifest_path).unwrap()).unwrap();
+    let shard = english_manifest
+        .files
+        .iter_mut()
+        .find(|file| file.path.ends_with("entries/fixture.json"))
+        .unwrap();
+    let shard_path = edited_base.join(&shard.path);
+    let changed = fs::read_to_string(&shard_path)
+        .unwrap()
+        .replace("Tin Bell", "New Bell");
+    assert_eq!(changed.len() as u64, shard.bytes);
+    shard.sha256 = hash(changed.as_bytes());
+    fs::write(shard_path, changed).unwrap();
+    fs::write(manifest_path, json(&english_manifest).unwrap()).unwrap();
     let stale = dir.join("stale");
-    compile(&base, &source, &stale).unwrap();
-    check(&base, &stale).unwrap();
+    compile(&edited_base, &source, &stale).unwrap();
+    check(&edited_base, &stale).unwrap();
     let manifest: Value =
         serde_json::from_slice(&read(&stale.join("manifest.json")).unwrap()).unwrap();
     assert_eq!(manifest["coverage"]["stale"], 1);
     assert_eq!(manifest["coverage"]["translated_entries"], 0);
     assert_eq!(manifest["coverage"]["sections"], 0);
 
-    german["sections"]["sounds"]["body"][0]["rows"][0][0][0]["anchor"] = json!("absent");
+    german["sections"]["sounds"]["body"][0]["rows"][0][1][0]["anchor"] = json!("absent");
     edit(&source, "de", &digest, "ref/bell", &german);
     let invalid = dir.join("invalid");
     assert!(

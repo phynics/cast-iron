@@ -5,6 +5,7 @@ use cast_iron_schema::{ContentManifest, EntryId, RuleEntry, manifest_check::vali
 use format::{Base, Inventory, Manifest, Record, SourcePack};
 use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
+use std::io::{self, Write};
 use std::{fs, path::Path};
 
 const VERSION: u32 = 1;
@@ -13,11 +14,14 @@ const RECORDS: &str = "records.json";
 pub(super) fn command(args: &[String]) -> Result {
     match args {
         [action, english, id] if action == "digest" => {
-            let (_, entries) = english_base(Path::new(english))?;
+            let (_, _, entries) = english_base(Path::new(english))?;
             let id = EntryId::parse(id.as_str()).map_err(|e| e.to_string())?;
             let entry = format::resolve(&entries, &id)?;
             println!("{}", review_digest(entry)?);
             Ok(())
+        }
+        [action, english] if action == "conversion-context" => {
+            conversion_context(Path::new(english), &mut io::stdout().lock())
         }
         [action, english, source, output] if action == "compile" => {
             compile(Path::new(english), Path::new(source), Path::new(output))
@@ -33,6 +37,35 @@ fn hash(bytes: &[u8]) -> String {
 
 fn review_digest(entry: &RuleEntry) -> Result<String> {
     Ok(hash(&json(entry)?))
+}
+
+/// Stream verified entries and canonical heading keys to local conversion tools.
+fn conversion_context(dir: &Path, output: &mut impl Write) -> Result {
+    use cast_iron_schema::headings::keyed_headings;
+    use serde_json::json;
+
+    let (base, corpus_tag, entries) = english_base(dir)?;
+    let mut line =
+        |value: serde_json::Value| writeln!(output, "{value}").map_err(|e| e.to_string());
+    line(json!({"base": base, "corpus_tag": corpus_tag}))?;
+    for entry in entries.values() {
+        let headings: Vec<_> = keyed_headings(&entry.body)
+            .into_iter()
+            .filter_map(|(heading, key)| {
+                let index = entry
+                    .body
+                    .iter()
+                    .position(|block| std::ptr::eq(block, heading));
+                key.map(|key| (key, index))
+            })
+            .collect();
+        line(json!({
+            "entry": entry,
+            "english_sha256": review_digest(entry)?,
+            "headings": headings,
+        }))?;
+    }
+    Ok(())
 }
 
 fn json(value: &impl serde::Serialize) -> Result<Vec<u8>> {
@@ -74,7 +107,7 @@ fn read_record(path: &Path) -> Result<Record> {
 
 type English = BTreeMap<EntryId, RuleEntry>;
 
-fn english_base(dir: &Path) -> Result<(Base, English)> {
+fn english_base(dir: &Path) -> Result<(Base, Option<String>, English)> {
     let path = dir.join("manifest.json");
     let bytes = read(&path)?;
     let manifest: ContentManifest = parse(&path, &bytes)?;
@@ -115,11 +148,11 @@ fn english_base(dir: &Path) -> Result<(Base, English)> {
         content_version: manifest.content_version,
         manifest_sha256: hash(&bytes),
     };
-    Ok((base, entries))
+    Ok((base, manifest.corpus_tag, entries))
 }
 
 fn compile(english: &Path, source: &Path, output: &Path) -> Result {
-    let (base, entries) = english_base(english)?;
+    let (base, _, entries) = english_base(english)?;
     let pack: SourcePack = read_toml(&source.join("pack.toml"))?;
     pack.validate()?;
     let dir = source.join("records");
@@ -170,7 +203,7 @@ fn inventory(payload: &[u8]) -> Inventory {
 }
 
 fn check(english: &Path, pack: &Path) -> Result {
-    let (base, entries) = english_base(english)?;
+    let (base, _, entries) = english_base(english)?;
     let path = pack.join("manifest.json");
     let manifest: Manifest = parse(&path, &read(&path)?)?;
     manifest.pack.validate()?;

@@ -52,6 +52,8 @@ cargo xtask <command>
                              the compile
   language-pack digest <english dir> <entry id>
                              Print the English review digest for an entry
+  language-pack conversion-context <english dir>
+                             Export verified English entries, review digests and section keys as JSON lines
   language-pack compile <english dir> <source dir> <new output dir>
                              Compile editable records against an exact English library
   language-pack check <english dir> <pack dir>
