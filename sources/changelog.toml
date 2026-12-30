@@ -21,7 +21,7 @@
 version = "1.8.2"
 corpus = "v1.2.1"
 app = [
-  "Paste a Cast Iron link into Search to open a rule, heading or filtered list.",
+  "Paste a Cast Iron link into Search to open a rule, heading or filtered list. Back and Forward clear an unopened link and show your results again.",
 ]
 library = []
 

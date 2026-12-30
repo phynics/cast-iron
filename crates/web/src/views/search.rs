@@ -2243,10 +2243,10 @@ pub fn Search() -> impl IntoView {
     };
     let editing_link = Memo::new(move |_| field.link.with(Option::is_some));
     let invalid_link = RwSignal::new(false);
-    // A pasted address belongs to the page that it was pasted on. Back and Forward between two
-    // searches keep this page mounted, so a new search state drops an address that nobody opened.
+    // Back and Forward can switch between local and shared results for the same query.
+    // Track the route because those history entries have identical SearchState values.
     crate::views::util::effect(move || {
-        state.with(|_| ());
+        route.track();
         field.link.set(None);
         invalid_link.set(false);
     });

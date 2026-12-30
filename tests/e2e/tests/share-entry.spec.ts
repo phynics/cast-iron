@@ -334,6 +334,18 @@ test("Installation keeps the place and the installed reader can send and reopen 
     await field.fill("ice");
     await waitResults(page, "ice");
     await expect(open).toHaveCount(0);
+    // A shared address can have the same criteria as the previous local search.
+    await field.fill(baseURL + "#/search?q=ice&shared=1");
+    await open.click();
+    await expect(page).toHaveURL(/q=ice&shared=1$/);
+    await page.goBack();
+    await expect(field).toHaveValue("ice");
+    await field.fill(copied);
+    await expect(open).toBeVisible();
+    await page.goForward();
+    await expect(page).toHaveURL(/q=ice&shared=1$/);
+    await expect(field).toHaveValue("ice");
+    await expect(open).toHaveCount(0);
     await field.fill(baseURL + "#/search?q=fire&kind=spell&shared=1");
     await open.click();
     await waitResults(page, "fire");
