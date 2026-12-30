@@ -1222,17 +1222,25 @@ fn compare_budget(
     budget_text: &str,
     measured: &[(&str, u64)],
 ) -> std::result::Result<Vec<String>, String> {
+    let budget: toml::Table =
+        toml::from_str(budget_text).map_err(|e| format!("invalid {SIZE_BUDGET}: {e}"))?;
     let mut report = Vec::new();
     let mut over = Vec::new();
-    for (name, bytes) in measured {
-        let limit: u64 = toml_string(&budget_text.replace('"', ""), name)
-            .and_then(|value| value.trim().replace('_', "").parse().ok())
+    for &(name, bytes) in measured {
+        let value = budget.get(name);
+        if name == "wasm_bytes" && value.and_then(toml::Value::as_str) == Some("report-only") {
+            report.push(format!("{name}: {bytes} bytes (report only)"));
+            continue;
+        }
+        let limit = value
+            .and_then(toml::Value::as_integer)
+            .and_then(|n| u64::try_from(n).ok())
             .ok_or_else(|| format!("{SIZE_BUDGET} has no integer `{name}`"))?;
-        let percent = *bytes as f64 * 100.0 / limit.max(1) as f64;
+        let percent = bytes as f64 * 100.0 / limit.max(1) as f64;
         report.push(format!(
             "{name}: {bytes} of {limit} bytes ({percent:.1}% of the budget)"
         ));
-        if *bytes > limit {
+        if bytes > limit {
             over.push(format!(
                 "{name} is {bytes} bytes, {} over the budget of {limit}",
                 bytes - limit
@@ -1713,6 +1721,21 @@ mod tests {
         assert!(error.contains("wasm_bytes is 90 bytes, 40 over"), "{error}");
         assert!(!error.contains("largest_file_bytes is"), "{error}");
         assert!(error.contains("sources/size-budget.toml"), "{error}");
+    }
+
+    #[test]
+    fn only_wasm_can_be_report_only() {
+        let budget = BUDGET.replace("50", r#""report-only""#);
+        let report = compare_budget(&budget, &[("wasm_bytes", 6_000_000)]).unwrap();
+        assert_eq!(report, ["wasm_bytes: 6000000 bytes (report only)"]);
+        for name in ["library_bytes", "largest_file_bytes"] {
+            let error =
+                compare_budget(&budget, &[("wasm_bytes", 6_000_000), (name, 1_001)]).unwrap_err();
+            assert!(error.contains(&format!("{name} is 1001 bytes")));
+            let invalid = format!(r#"{name} = "report-only""#);
+            assert!(compare_budget(&invalid, &[(name, 1)]).is_err());
+        }
+        assert!(compare_budget(r#"wasm_bytes = "off""#, &[("wasm_bytes", 1)]).is_err());
     }
 
     #[test]
