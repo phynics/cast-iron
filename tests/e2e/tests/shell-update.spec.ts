@@ -512,7 +512,7 @@ test("Release notes of the installed app and library show offline, and Diagnosti
   await expect(appRow(page).getByRole("heading", { level: 3 })).toHaveCount(0);
   await older.click();
   await expect(appRow(page).getByRole("heading", { level: 3 })).toHaveText(earlier.map((r) => new RegExp(`^${r.version} · `)));
-  const previous = appRow(page).locator("h3 + p, h3 + ul > li").first();
+  const previous = appRow(page).locator("h3:first-of-type + p, h3:first-of-type + ul > li").first();
   await expect(previous).toBeVisible();
   await expect(previous).toHaveText(earlier[0].notes[0] ?? libraryOnly);
 
