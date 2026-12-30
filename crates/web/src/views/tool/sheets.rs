@@ -250,6 +250,7 @@ impl Sheets {
         forward: impl Fn() -> bool + 'static,
     ) -> AnyView {
         let dialog = NodeRef::<leptos::html::Dialog>::new();
+        let returning = StoredValue::new(self.depth() > 0 && self.come_back());
         let back = move |level| {
             // A link in a sheet leaves the page. That is no Back, and the sheet goes with the page.
             if self.opened_at.with_value(|page| address() == *page) {
@@ -262,10 +263,23 @@ impl Sheets {
             let Some(dialog) = dialog.get() else { return };
             match top {
                 Some(id) => {
-                    if !dialog.open() {
-                        let _ = dialog.show_modal();
-                    }
                     let _ = dialog.set_attribute("aria-labelledby", &title_id(id));
+                    if !dialog.open() {
+                        // Let the browser focus the rebuilt link as it opens the dialog. There
+                        // is no later focus move that could take over from the reader.
+                        let link = returning.try_update_value(std::mem::take).unwrap_or(false);
+                        let link = link
+                            .then(route::returning_sheet_link)
+                            .flatten()
+                            .filter(|link| dialog.contains(Some(link)));
+                        if let Some(link) = &link {
+                            let _ = link.set_attribute("autofocus", "");
+                        }
+                        let _ = dialog.show_modal();
+                        if let Some(link) = link {
+                            let _ = link.remove_attribute("autofocus");
+                        }
+                    }
                     request_animation_frame(move || focus_into(id));
                 }
                 None if dialog.open() => dialog.close(),

@@ -180,6 +180,7 @@ test("A first visit leads to a roll, and its sum names every part", async ({ pag
   await expectRoll(single(page), "+10", "1d8+4, 19–20/×2");
   await expect(single(page)).toContainText("Single or opportunity attack");
 
+  await page.setViewportSize({ width: 390, height: 844 });
   const sum = await openRoll(page, rolls(page).nth(1));
   await expect(sum.getByRole("heading", { name: "Longsword", exact: true })).toBeVisible();
   await expect(sum.getByText("Roll 2 of 2")).toBeVisible();
@@ -193,11 +194,26 @@ test("A first visit leads to a roll, and its sum names every part", async ({ pag
   const heights = await sum.locator(".attack-sums dl > div").evaluateAll((all) => all.map((el) => Math.round(el.getBoundingClientRect().height)));
   expect(Math.max(...heights) - Math.min(...heights)).toBeLessThanOrEqual(1);
 
-  // The name of a part leads to its rule, and Back comes to the page again.
-  await sum.getByRole("link", { name: "Second attack" }).click();
-  await expect(page).toHaveURL(/#\/entry\/ref\/rule\//);
+  // At large text on a phone, Back restores the same roll and the link that opened the rule.
+  await closeRoll(page);
+  await page.evaluate(() => { document.documentElement.style.fontSize = "200%"; });
+  await openRoll(page, rolls(page).nth(1));
+  const secondAttack = sheet(page).getByRole("link", { name: "Second attack", exact: true });
+  await expect(sheet(page).getByText("Roll 2 of 2")).toBeVisible();
+  await expect(sheet(page).getByRole("heading", { name: "Longsword", exact: true })).toBeFocused();
+  await page.keyboard.press("Tab");
+  await expect(secondAttack).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("heading", { name: "Full Attack", exact: true, level: 1 })).toBeVisible();
   await page.goBack();
+  await expect(sheet(page).getByText("Roll 2 of 2")).toBeVisible();
+  await expect(secondAttack).toBeFocused();
+  await page.keyboard.press("Tab");
+  await expect(sheet(page).getByRole("button", { name: /^Weapon/ })).toBeFocused();
+  await closeRoll(page);
   await expect(rolls(page)).toHaveCount(2);
+  await expectRoll(rolls(page).nth(0), "+10", "1d8+4, 19–20/×2");
+  await expectRoll(rolls(page).nth(1), "+5", "1d8+4, 19–20/×2");
 });
 
 test("The options of a turn change the rolls, stay on the device only as long as the turn, and can be cleared", async ({ page }, info) => {
