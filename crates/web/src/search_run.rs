@@ -192,6 +192,25 @@ pub(crate) fn find<S: Shelf>(
             counted,
         )
     };
+    // A named revision can supply a choice absent from the canonical printing.
+    // Extend the returned menu only, so the next English query sees the cached values.
+    let mut facets = facet_values(ready, kinds, include, shown, &mut cache.facets);
+    for hit in counted_names.iter().filter(|hit| hit.replaces.is_some()) {
+        let Some(doc) = ready.index.doc(hit.ordinal) else {
+            continue;
+        };
+        for (field, values) in &mut facets {
+            let before = values.len();
+            for (key, value) in doc.facets {
+                if key.as_ref() == field.as_str() && !values.iter().any(|v| v == value.as_ref()) {
+                    values.push(value.to_string());
+                }
+            }
+            if values.len() != before {
+                sort_facet_values(field, values);
+            }
+        }
+    }
     Found {
         rows,
         active_rows,
@@ -201,7 +220,7 @@ pub(crate) fn find<S: Shelf>(
         correction,
         kind_rows,
         counts: Some(counts),
-        facets: facet_values(ready, kinds, include, shown, &mut cache.facets),
+        facets,
         engine_ms,
     }
 }
@@ -639,7 +658,10 @@ mod tests {
                 kind: kind.into(),
                 source: source.into(),
                 text: "strike a foe".into(),
-                facets: vec![("feat_type".into(), "Combat".into())],
+                facets: vec![(
+                    "feat_type".into(),
+                    if id == REVISION { "General" } else { "Combat" }.into(),
+                )],
                 chapter: "ref/rule/combat".into(),
                 anchor: "melee".into(),
                 ..DocInput::default()
@@ -966,6 +988,33 @@ mod tests {
                 ready.index.doc(canonical.hit.ord).unwrap().id,
                 matched_printing
             );
+        }
+
+        // Each alternative ignores its own facet selection, while the result
+        // uses the printing that actually matches the selected value.
+        query.filters.sources.clear();
+        query.text = "Dodge".into();
+        for (value, printing) in [("Combat", BASE), ("General", REVISION)] {
+            query.filters.facets = vec![("feat_type".into(), value.into())];
+            let found = find(
+                &ready,
+                Some(&revisions),
+                &query,
+                options,
+                &mut cache,
+                || 0.0,
+            );
+            assert_eq!(ids(&found), [BASE]);
+            assert_eq!(ready.index.doc(found.rows[0].hit.ord).unwrap().id, printing);
+            assert_eq!(found.facets[0].1, ["Combat", "General"]);
+            let counts = found.counts.unwrap();
+            assert_eq!(counts.total, 1);
+            for alternative in ["Combat", "General"] {
+                assert_eq!(
+                    counts.facets.get(&("feat_type".into(), alternative.into())),
+                    Some(&1)
+                );
+            }
         }
     }
 

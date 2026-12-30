@@ -24,6 +24,7 @@ app = [
   "Install and manage a local rules language pack offline from Reading settings.",
   "Read translated rules and previews offline, see when English fills a gap, and switch individual entries to English.",
   "Find rules by either name offline with an installed German pack.",
+  "When a translated name matches a revised rule, search filters include choices from that printing.",
 ]
 library = []
 
