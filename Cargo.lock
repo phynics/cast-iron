@@ -186,6 +186,7 @@ dependencies = [
  "cast-iron-search",
  "cast-iron-sort",
  "console_error_panic_hook",
+ "crc32fast",
  "futures",
  "js-sys",
  "leptos",

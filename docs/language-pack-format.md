@@ -146,8 +146,8 @@ Use an overlay only for a matching digest and `reviewed` status. If a record is 
 stale, use English for the whole entry. If a usable record supplies only some fields or sections, use
 English for the missing units and label English fallback where it appears. Follow English links,
 anchors and saved IDs regardless of the selected locale. Reading must work without a network
-request. The prototype CLI verifies these eligibility rules and coverage. App installation, search integration
-and fallback labels are later reader work.
+request. Both the native verifier and the offline installer enforce these eligibility rules and coverage.
+The reader integration described below supplies overlays for rendering and search.
 
 ## Compiled format 2 local pilot
 
@@ -202,5 +202,36 @@ count, independent of the runtime's parsing overhead or peak memory.
 4. Render only usable fields and resolve every destination and fragment against English. Retain
    English fallback when a pack fails verification or a record lacks an eligible overlay. The
    original fixture demonstrates a localized table linking to an English-only entry and anchor.
-5. Keep the pilot outside default installation, site assets and Prepared HTML. Milestone B owns
-   explicit install, activation, rollback, storage and offline reader behavior.
+5. Keep the pilot outside default installation, site assets and Prepared HTML.
+
+### Installed site and reader API
+
+In **Settings → Reading → Rules language**, select every file inside a format 2 folder together
+with **Choose language pack files**. Review the locale, revision, source notices, usable coverage
+and stored size, then confirm **Install language pack** or **Update language pack**. The app keeps
+one optional local pack. The first install selects it, and replacing it preserves the English or
+pack choice. The file picker also accepts a pack in a different locale as a replacement. Select
+English to keep the pack for later, or use **Remove language pack** to free its storage.
+
+Installation and selection are offline. Verification reads the exact installed English manifest
+and hashes the needed decoded English shards. An English library with a different manifest
+requires a compatible pack. Startup reverifies the stored files. While verification runs or
+when a pack is missing or unreadable, the reader uses English. A failed or canceled replacement
+leaves the previous selection and pack available. The daily English update check is independent.
+
+For PWA reader code, call [`use_rules_language()`](../crates/web/src/rules_language.rs) inside the
+Reader context. Read `active()` inside a tracked closure or memo. It returns an optional shared
+verified snapshot and reacts to successful changes. Absence means English. Take a new snapshot
+in the reactive read instead of keeping the result from an earlier selection.
+
+- `pack.overlay(&entry_id)` gives eligible typed `Content` for a permanent English ID. Read
+  `title`, `display`, the initial `body`, or `sections.get(english_heading_key)`. A missing
+  overlay, field or section part uses the English value. Body and inline variants are defined in
+  [the shared format module](../crates/schema/src/language_pack.rs). Follow the span rules above
+  when inserting the translated nodes.
+- `pack.lookup(query)` yields the IDs of eligible whole-title matches from either language.
+  Keep searching the ordinary English index and merge by ID. Use the English entry for routes,
+  fragments, books and mechanics. Retain the English title when presenting a bilingual result.
+- The current Settings flow verifies and selects packs. Entry rendering, fallback labels and
+  search integration use the API in subsequent changes. Prepared Cast Iron has no pack controls
+  or pack context.

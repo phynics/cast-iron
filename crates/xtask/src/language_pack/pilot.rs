@@ -1,109 +1,9 @@
-use super::format::{Coverage, Eligibility, resolve, validate_records};
-use super::{
-    Base, English, EntryId, Record, Result, SourcePack, VERSION, english_base, fs, hash, json,
-    parse, read_source, write_pack,
-};
+use super::{Result, english_base, fs, hash, json, parse, read_source, review_digest, write_pack};
+use cast_iron_schema::language_pack::*;
 use flate2::{Compression, GzBuilder, bufread::GzDecoder};
-use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::{Read, Write};
 use std::path::Path;
-
-const PILOT_VERSION: u32 = 2;
-const LOCAL_SCOPE: &str = "local-pilot";
-const TITLES: &str = "titles.json";
-const LOOKUP: &str = "lookup.json";
-const NOTICES: &str = "notices.json";
-const CHUNK_RECORDS: usize = 16;
-const MAX_DECODED: u64 = 1024 * 1024;
-const MAX_STORED: u64 = 2 * MAX_DECODED;
-
-#[derive(Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-struct PilotManifest {
-    format_version: u32,
-    scope: String,
-    locale: String,
-    revision: String,
-    base: Base,
-    coverage: Coverage,
-    record_count: usize,
-    files: Vec<PilotFile>,
-}
-
-#[derive(Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-struct PilotFile {
-    path: String,
-    bytes: u64,
-    sha256: String,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    gzip: Option<Decoded>,
-}
-
-#[derive(Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-struct Decoded {
-    bytes: u64,
-    sha256: String,
-}
-
-#[derive(Serialize)]
-struct Title {
-    target: EntryId,
-    english: String,
-    localized: String,
-}
-
-#[derive(Serialize)]
-#[serde(transparent)]
-pub(super) struct Lookup(BTreeMap<String, BTreeSet<EntryId>>);
-
-impl Lookup {
-    pub(super) fn find(&self, title: &str) -> Option<&BTreeSet<EntryId>> {
-        self.0.get(&lookup_key(title))
-    }
-}
-
-fn lookup_key(title: &str) -> String {
-    title
-        .split_whitespace()
-        .map(str::to_lowercase)
-        .collect::<Vec<_>>()
-        .join(" ")
-}
-
-fn title_data(english: &English, records: &[Record]) -> Result<(Vec<Title>, Lookup)> {
-    let mut titles = Vec::new();
-    let mut lookup = Lookup(BTreeMap::new());
-    for record in records {
-        let target = &record.metadata.target;
-        let entry = resolve(english, target)?;
-        let Some(localized) = &record.content.title else {
-            continue;
-        };
-        if record.eligibility(entry)? != Eligibility::Usable {
-            continue;
-        }
-        for title in [&entry.title, localized] {
-            lookup
-                .0
-                .entry(lookup_key(title))
-                .or_default()
-                .insert(target.clone());
-        }
-        titles.push(Title {
-            target: target.clone(),
-            english: entry.title.clone(),
-            localized: localized.clone(),
-        });
-    }
-    Ok((titles, lookup))
-}
-
-fn chunk_name(index: usize) -> String {
-    format!("entries-{index:06}.json.gz")
-}
 
 pub(super) fn compile(english: &Path, source: &Path, output: &Path) -> Result {
     // Keep pilots out of the normal content, shell and Prepared build trees.
@@ -120,8 +20,9 @@ pub(super) fn compile(english: &Path, source: &Path, output: &Path) -> Result {
     }
     let (base, _, entries) = english_base(english)?;
     let (pack, records) = read_source(source)?;
-    let coverage = validate_records(&pack, &entries, &records)?;
-    let (titles, lookup) = title_data(&entries, &records)?;
+    let (coverage, usable) =
+        validate_records(&pack, &entries, &records, entries.len(), review_digest)?;
+    let (titles, lookup) = title_data(&entries, &records, &usable)?;
     let mut files = BTreeMap::new();
     let mut inventory = BTreeMap::new();
     let mut add_file = |path: String, payload: Vec<u8>, gzip: Option<Decoded>| -> Result {
@@ -231,26 +132,11 @@ pub(super) fn check(english: &Path, dir: &Path) -> Result<Lookup> {
     let manifest_path = dir.join("manifest.json");
     let manifest_bytes = bounded_read(&manifest_path, MAX_STORED)?;
     let manifest: PilotManifest = parse(&manifest_path, &manifest_bytes)?;
-    if manifest.format_version != PILOT_VERSION || manifest.scope != LOCAL_SCOPE {
-        return Err("unsupported chunked local pilot format or scope".into());
-    }
     let (base, _, entries) = english_base(english)?;
-    if manifest.base != base {
-        return Err("language pack requires a different English manifest".into());
-    }
-    if manifest.record_count > entries.len() {
-        return Err("pilot record count exceeds English entry count".into());
-    }
-    let chunk_count = manifest.record_count.div_ceil(CHUNK_RECORDS);
-    let expected: Vec<_> = (0..chunk_count)
-        .map(chunk_name)
-        .chain([LOOKUP.into(), NOTICES.into(), TITLES.into()])
-        .collect();
-    if !manifest.files.iter().map(|file| &file.path).eq(&expected) {
-        return Err("invalid pilot file inventory".into());
-    }
+    manifest.validate(&base, entries.len())?;
+    let chunk_count = manifest.chunk_count();
+    let expected = manifest.files.iter().map(|file| file.path.as_str());
     let expected_names: BTreeSet<_> = expected
-        .iter()
         .map(std::ffi::OsString::from)
         .chain([std::ffi::OsString::from("manifest.json")])
         .collect();
@@ -275,12 +161,7 @@ pub(super) fn check(english: &Path, dir: &Path) -> Result<Lookup> {
                 .as_ref()
                 .ok_or("missing decoded chunk inventory")?;
             let decoded = decode(file, &stored, gzip)?;
-            let chunk: Vec<Record> = parse(Path::new(&file.path), &decoded)?;
-            let expected_len = (manifest.record_count - index * CHUNK_RECORDS).min(CHUNK_RECORDS);
-            if chunk.len() != expected_len {
-                return Err(format!("{} has the wrong record count", file.path));
-            }
-            records.extend(chunk);
+            records.extend(manifest.read_chunk(index, &decoded)?);
             gzip_bytes += file.bytes;
             decoded_bytes += gzip.bytes;
             largest_chunk = largest_chunk.max(gzip.bytes);
@@ -291,21 +172,18 @@ pub(super) fn check(english: &Path, dir: &Path) -> Result<Lookup> {
             sidecars.insert(file.path.as_str(), stored);
         }
     }
-    let pack = SourcePack {
-        format_version: VERSION,
-        locale: manifest.locale,
-        revision: manifest.revision,
-        notices: parse(Path::new(NOTICES), &sidecars[NOTICES])?,
-    };
-    pack.validate()?;
-    let coverage = validate_records(&pack, &entries, &records)?;
-    if manifest.coverage != coverage {
-        return Err("pilot coverage does not match its records".into());
-    }
-    let (titles, lookup) = title_data(&entries, &records)?;
-    if json(&titles)? != sidecars[TITLES] || json(&lookup)? != sidecars[LOOKUP] {
-        return Err("pilot titles or name lookup do not match eligible records".into());
-    }
+    let (pack, _, lookup) = manifest.verify_records(
+        PilotSidecars {
+            notices: &sidecars[NOTICES],
+            titles: &sidecars[TITLES],
+            lookup: &sidecars[LOOKUP],
+        },
+        &entries,
+        entries.len(),
+        &records,
+        review_digest,
+    )?;
+    let coverage = &manifest.coverage;
     let installed =
         manifest_bytes.len() as u64 + manifest.files.iter().map(|f| f.bytes).sum::<u64>();
     eprintln!(

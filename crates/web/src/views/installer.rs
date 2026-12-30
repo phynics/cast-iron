@@ -12,7 +12,6 @@ use crate::pwa::use_install;
 use crate::store;
 use crate::views::icons;
 use crate::views::util::recovery_details;
-use cast_iron_schema::ContentManifest;
 use leptos::prelude::*;
 use leptos::task::spawn_local;
 
@@ -142,7 +141,7 @@ fn InstallPanel(idle: RwSignal<bool>, visiting: bool) -> impl IntoView {
     let app = use_app();
     let phase = RwSignal::new(Phase::Checking);
     let progress = RwSignal::new(Progress::default());
-    let manifest = RwSignal::new(None::<ContentManifest>);
+    let manifest = RwSignal::new(None::<install::FetchedManifest>);
     // What an interrupted first download left behind.
     let kept = RwSignal::new(Progress::default());
     let device = use_install();

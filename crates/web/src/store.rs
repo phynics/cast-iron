@@ -636,6 +636,48 @@ pub async fn compare_meta(
     compared.and_then(|other| committed.map(|()| other))
 }
 
+// Keep the complete pack and preference together as a structured clone of typed byte arrays.
+#[cfg(not(feature = "single-file"))]
+pub(crate) async fn rules_language_record() -> Result<JsValue> {
+    let tx = Tx::begin(&[META], false).await?;
+    let store = tx.store(META)?;
+    let value = request(
+        store
+            .get(&JsValue::from_str("rules_language"))
+            .map_err(Into::into),
+    )
+    .await?;
+    tx.finish().await?;
+    Ok(value)
+}
+
+#[cfg(not(feature = "single-file"))]
+pub(crate) async fn write_rules_language(
+    expected: Option<&str>,
+    next: Option<&js_sys::Array>,
+) -> Result<bool> {
+    let tx = Tx::begin(&[META], true).await?;
+    let store = tx.store(META)?;
+    let key = JsValue::from_str("rules_language");
+    let current = request(store.get(&key).map_err(Into::into)).await?;
+    let token = js_sys::Array::is_array(&current)
+        .then(|| js_sys::Array::from(&current).get(0).as_string())
+        .flatten();
+    let matched = token.as_deref() == expected;
+    if matched {
+        let change = match next {
+            Some(next) => store.put_with_key(next, &key),
+            None => store.delete(&key),
+        };
+        let wrote = request(change.map_err(Into::into)).await;
+        let committed = tx.finish().await;
+        wrote.and(committed)?;
+    } else {
+        tx.finish().await?;
+    }
+    Ok(matched)
+}
+
 pub async fn remove_meta(key: &str) -> Result<()> {
     let tx = Tx::begin(&[META], true).await?;
     let store = tx.store(META)?;

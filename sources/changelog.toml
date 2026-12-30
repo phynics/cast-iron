@@ -20,7 +20,7 @@
 [[release]]
 version = "1.8.3"
 corpus = "v1.2.2"
-app = []
+app = ["Install and manage a local rules language pack offline from Reading settings."]
 library = [
   "Each metamagic rod now lists the highest spell level it can affect.",
   "The warpriest spell list now includes Lesser Spellcasting Contract at 5th level.",
