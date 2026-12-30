@@ -4,7 +4,7 @@
 import argparse
 from collections import Counter, defaultdict
 import json
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 import re
 import runpy
 import tarfile
@@ -34,7 +34,7 @@ SPELL_NUMERIC_FIELDS = {
     "range": "range", "duration": "duration", "save": "saving_throw",
     "target": "Target", "spellArea": "Area", "spellEffect": "Effect",
 }
-NUMBER = re.compile(r"(?<![\d.,])(?:[+\-−–]\s*)?\d+(?:\s*[dDwW]\s*\d+|[.,]\d+|/\d+)?%?")
+NUMBER = re.compile(r"(?<![\d.,])(?:[+\-−–]\s*)?\d+(?:\s*[dDwW]\s*\d+|(?:[.,]\d+)+|/\d+)?%?")
 SPACE = re.compile(r"\s+")
 
 
@@ -195,15 +195,21 @@ def body_overlays(body, context):
 
 def label_values(blocks):
     values = defaultdict(list)
+    active = None
+    incomplete = set()
     for block in blocks:
-        if block["type"] != "paragraph" or block["content"][0]["type"] != "strong":
-            continue
-        heading, *rest = block["content"]
-        label = normalized(HTML["plain"](heading["content"])).rstrip(":")
-        for key, labels in FEAT_LABELS.items():
-            if label in labels:
-                values[key].append((HTML["plain"](rest).lstrip(": ").strip(), list(links(rest))))
-    return values
+        label = None
+        rest = []
+        if block["type"] == "paragraph" and block["content"][0]["type"] == "strong":
+            heading, *rest = block["content"]
+            label = normalized(HTML["plain"](heading["content"])).rstrip(":")
+        key = next((key for key, labels in FEAT_LABELS.items() if label in labels), None)
+        if key is None and active is not None:
+            incomplete.add(active)
+        if key is not None:
+            active = key
+            values[key].append((HTML["plain"](rest).lstrip(": ").strip(), list(links(rest))))
+    return values, incomplete
 
 
 def save_semantics(text, localized):
@@ -283,6 +289,7 @@ def differences(mapping, value, system, context, resolve):
         flag("name", "missing or unsupported title", blocks=False)
 
     body = []
+    body_matches = False
     try:
         description = value.get("description")
         if not isinstance(description, str) or not description.strip():
@@ -302,6 +309,7 @@ def differences(mapping, value, system, context, resolve):
         if not body:
             raise Unsupported("empty description")
         overlays = body_overlays(body, context)
+        body_matches = True
     except Unsupported as error:
         flag("description", str(error))
         overlays = {}
@@ -321,7 +329,7 @@ def differences(mapping, value, system, context, resolve):
             actions = []
         spell_display(fields, actions, display, flag)
     elif kind == "feat":
-        values = label_values(body)
+        values, incomplete = label_values(body)
         for key in FEAT_LABELS:
             if not fields.get(key) and not values[key]:
                 continue
@@ -338,6 +346,12 @@ def differences(mapping, value, system, context, resolve):
                     flag(f"description.{key}", "prerequisite links differ from canonical feat IDs")
                 else:
                     flag(f"description.{key}", "prerequisite equivalence needs review")
+                continue
+            if key in incomplete:
+                flag(f"description.{key}", "multi-block feat field withheld from display", blocks=False)
+                continue
+            if not body_matches:
+                flag(f"description.{key}", "description comparison failed; display field withheld", blocks=False)
                 continue
             if localized_links:
                 flag(f"description.{key}", "links retained in typed body only", blocks=False)
@@ -420,7 +434,7 @@ def systems(path, selected):
     found = {}
     with tarfile.open(path, "r|*") as archive:
         for member in archive:
-            parts = Path(member.name).parts
+            parts = PurePosixPath(member.name).parts
             if not member.isfile() or len(parts) != 4 or parts[1] != "packs" or not parts[-1].endswith(".yaml"):
                 continue
             filename = parts[-1].removesuffix(".yaml")
@@ -449,7 +463,8 @@ def resolver(records, approved, contexts):
             raise Unsupported(f"{at}: target missing from compiled English: {target}")
         if anchor is not None and anchor not in dict(contexts[target]["headings"]):
             raise Unsupported(f"{at}: unknown canonical section: {target}#{anchor}")
-        result = {"type": "link", "target": target, "label": label or records[record]["title"]}
+        label = records[record]["title"] if label is None else label
+        result = {"type": "link", "target": target, "label": HTML["link_label"](label, at)}
         if anchor is not None:
             result["anchor"] = anchor
         return result

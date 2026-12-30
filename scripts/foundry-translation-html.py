@@ -84,15 +84,26 @@ def text_nodes(text, resolve, at):
         plain = text[cursor:token.start()]
         result.extend(literal(plain, at))
         if token.re is DICE:
+            if text[token.end():token.end() + 1] == "{":
+                raise Unsupported(f"{at}: labeled inline roll")
             result.append({"type": "text", "text": token[1]})
         else:
             form, address, label = token.groups()
             if token.end() < len(text) and text[token.end()] == "{":
                 raise Unsupported(f"{at}: malformed label for {address}")
+            if label is not None:
+                link_label(label, at)
             result.append(resolve(form, address, label, at))
         cursor = token.end()
     result.extend(literal(text[cursor:], at))
     return result
+
+
+def link_label(label, at):
+    if not label.strip():
+        raise Unsupported(f"{at}: blank link label")
+    literal(label, at)
+    return label
 
 
 def literal(text, at):

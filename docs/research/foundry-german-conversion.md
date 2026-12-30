@@ -69,10 +69,12 @@ The report names the snapshot hashes, per-entry source locator and digests, sour
 were withheld, issues with field locations and reference status, and the inventory totals for
 all spells and feats. It contains local source metadata and stays with the editable pack. Spell
 display coverage is limited to simple range, duration and saving throw wording. Feat display
-coverage comes from recognized labelled prose with matching numeric tokens. Typed effects,
-prerequisite display and unsupported action or material fields remain English. A discrepancy in
-body structure, links, numbers, class levels or prerequisite evidence withholds the body. A
-field-specific display discrepancy leaves that field in English.
+requires a complete single-paragraph labelled field with matching numeric tokens and a
+description that passes the structural, numeric and link comparison against compiled English.
+A continuation block leaves that field in English. The converter withholds any feat body
+with prerequisites pending editorial verification, even when numeric tokens and linked feat IDs
+match. Prerequisite display, typed effects and unsupported action or material fields stay English.
+A discrepancy in body structure, links, numbers or class levels also withholds the body.
 
 ## Linked table and staleness
 
@@ -82,7 +84,9 @@ that has no overlay, and compares the result with the original expected overlay.
 language-pack test compiles that overlay against an original English fixture, checks usable
 coverage and recompiles the same record after changing the English entry. The retained old
 digest then makes the fixture stale and its usable coverage falls to zero. The Foundry pack is
-a local draft throughout.
+a local draft throughout. A separate end-to-end test builds original snapshots, invokes the
+converter twice, compares every output byte and checks that the translation digest comes from
+the compiled-entry context.
 
 ## Pilot results
 
@@ -93,7 +97,7 @@ English content version was `v7015913f8a1a8100` with 32,254 entries. The invento
 | Core targets | Attempted | Draft titles | Draft bodies | Draft display fields | Usable records |
 |---|---:|---:|---:|---:|---:|
 | Spells | 20 | 20 | 2 | 7 | 0 |
-| Feats | 10 | 9 | 2 | 5 | 0 |
+| Feats | 10 | 9 | 2 | 2 | 0 |
 
 The two Summon Monster variants each received a distinct draft mapping. Superscript markup and
 class/level discrepancies withheld their bodies. The Weapon Focus title collision withheld the
@@ -102,9 +106,10 @@ source records, 27 in spells and eight in feats. Embedded journal pages and comp
 without a reviewed mapping account for those references. Twelve spells had different Foundry
 and canonical class/level associations. Other body holds included unrepresentable table
 markup, missing canonical links and numeric discrepancies. The four surviving draft bodies
-also need a check against their printed rules.
+also need a check against their printed rules. Combat Reflexes contributes a draft title. Its
+missing canonical link withholds the body and its three feat display fields.
 
-The two conversions took 33 and 43 seconds on the pilot host. The review queue comprises 29
+The corrected conversions took 29 and 33 seconds on the pilot host. The review queue comprises 29
 draft records, including 25 with a withheld body, plus the unmapped collision. The table and
 stale case use the original fixtures above. No human review time or equivalence was measured.
 The native compile and check reported 29 drafts and zero usable overlays. Both editable runs
