@@ -42,7 +42,7 @@ class InventoryTests(unittest.TestCase):
             f"entries/{identity}.md": entry(identity, title, kind)
             for identity, title, kind in [
                 ("ref/mal", "Malediction", "spell"), ("ref/mal-other", "Malediction", "spell"),
-                ("ref/lens", "Lens, Shifting", "spell"),
+                ("ref/lens", "Lens, Shifting", "spell"), ("ref/lens2", "Lens Shifting", "spell"),
                 ("ref/feat1", "Thread Sense", "feat"), ("ref/feat2", "Thread Sense", "feat"),
                 ("ref/elsewhere", "Painted Knuckles", "feat"), ("ref/missing", "Blue Needle", "spell"),
                 ("ref/absent", "Moon Basket", "feat"),
@@ -59,6 +59,8 @@ class InventoryTests(unittest.TestCase):
             "packs/spells/mal.yaml": record("mal", "Malediction (Test Printing)", "spell"),
             "packs/spells/mal-other.yaml": record("mal-other", "Malediction", "spell"),
             "packs/spells/lens.yaml": record("lens", "Shifting Lens", "spell"),
+            "packs/spells/folder.yaml": record("folder", "Moon Basket", "spell").replace("!items!", "!folders!"),
+            "packs/spells/offkind.yaml": record("offkind", "Copper Hat", "loot"),
             "packs/spells/needle.yaml": record("needle", "Blue Needle", "spell"),
             "packs/feats/thread.yaml": record("thread", "Thread Sense", "feat"),
             "packs/class-abilities/paint.yaml": record("paint", "Painted Knuckles", "feat"),
@@ -110,6 +112,19 @@ class InventoryTests(unittest.TestCase):
         self.assertEqual(summary["keys_without_base_title"], 1)
         self.assertEqual(summary["unique_titles"], 4)
         self.assertEqual(english["ref/lens"]["candidates"], {"Shifting Lens": "reordered"})
+        self.assertEqual(english["ref/lens"]["status"], "ambiguous_mapping")
+        self.assertFalse(english["ref/absent"]["elsewhere"])
+        self.assertEqual([r["title"] for r in self.read("first", "base-without-translation")], ["Blue Needle"])
+        study = {r["english_id"]: r for r in self.read("first", "dprd-study")}
+        self.assertTrue(study["ref/elsewhere"]["review_foundry_first"])
+        self.assertFalse(study["ref/absent"]["review_foundry_first"])
+        queue = self.read("first", "review-queue")
+        self.assertIn("ref/lens", {r.get("english_id") for r in queue})
+        self.assertIn("Orphaned Glass", {r.get("key") for r in queue})
+        totals = self.read("first", "summary")["pilot_totals"]["spell"]
+        self.assertEqual(totals["missing_fields"], {"description": 1})
+        self.assertEqual(totals["english_ids_missing_translation"], 1)
+        self.assertEqual(totals["reference_statuses"], {"unmapped_target": 1})
         self.assertEqual(english["ref/feat1"]["status"], "ambiguous_mapping")
         self.assertEqual(german["Thread Sense"]["candidates"], {"ref/feat1": "exact", "ref/feat2": "exact"})
         self.assertEqual(english["ref/elsewhere"]["elsewhere"], ["pf1.class-abilities.paint"])
@@ -135,10 +150,38 @@ class InventoryTests(unittest.TestCase):
         self.assertEqual(english["ref/mal"]["reviewed"], [mapping])
         self.assertEqual(english["ref/feat2"]["status"], "excluded")
         self.assertEqual(german["Shifting Lens"]["references"][0]["english_id"], "ref/mal")
+        other = dict(mapping, english_id="ref/mal-other",
+                     english_sha256=english["ref/mal-other"]["english_sha256"])
+        self.run_audit("ambiguous", {"mappings": [mapping, other]})
+        ambiguous = self.read("ambiguous", "summary")["pilot_totals"]["spell"]
+        self.assertEqual(ambiguous["reference_statuses"], {"ambiguous_target": 1})
+        self.assertEqual(ambiguous["english_statuses"]["reviewed"], 2)
         mapping["translation_sha256"] = "stale"
         stale = self.run_audit("stale", overrides, check=False)
         self.assertEqual(stale.returncode, 1)
         self.assertIn("stale reviewed mapping", stale.stderr)
+
+
+    def test_rejects_invalid_exclusions_and_snapshots(self):
+        for row, error in [
+            ({"pack": "pf1.class-abilities", "key": "Painted Knuckles", "evidence": "Test"},
+             "invalid German exclusion"),
+            ({"english_id": "ref/absent", "pack": "pf1.feats", "evidence": "Test"},
+             "mixed English and German exclusion"),
+        ]:
+            with self.subTest(row=row):
+                invalid = self.run_audit("invalid", {"exclusions": [row]}, check=False)
+                self.assertEqual(invalid.returncode, 1)
+                self.assertIn(error, invalid.stderr)
+        valid = self.root / "german.zip"
+        with zipfile.ZipFile(self.root / "wrong.zip", "w") as wrong:
+            wrong.writestr("module.json", '{"version":"0.0"}')
+        valid.rename(self.root / "valid.zip")
+        (self.root / "wrong.zip").rename(valid)
+        self.assertIn("German module version", self.run_audit("version", check=False).stderr)
+        (self.root / "valid.zip").replace(valid)
+        (self.root / "pin.toml").write_text('tree_sha256 = "wrong"')
+        self.assertIn("does not match the supplied pin", self.run_audit("pin", check=False).stderr)
 
 
 if __name__ == "__main__":

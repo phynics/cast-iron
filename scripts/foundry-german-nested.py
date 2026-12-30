@@ -173,6 +173,8 @@ def validate_overrides(overrides, english, german, records):
     for row in overrides.get("exclusions", []):
         reason = row["evidence"].strip()
         if "english_id" in row:
+            if "pack" in row or "key" in row:
+                raise ValueError("mixed English and German exclusion")
             identity = row["english_id"]
             if identity not in english or identity in by_english or identity in excluded_english or not reason:
                 raise ValueError(f"invalid English exclusion: {identity}")
@@ -180,7 +182,8 @@ def validate_overrides(overrides, english, german, records):
         else:
             pack, key = row["pack"], row["key"]
             identity = pack, key
-            if key not in german.get(pack, {}) or identity in by_german or identity in excluded_german or not reason:
+            if (pack not in KINDS.values() or key not in german.get(pack, {})
+                    or identity in by_german or identity in excluded_german or not reason):
                 raise ValueError(f"invalid German exclusion: {identity}")
             excluded_german[identity] = reason
     return by_english, by_german, excluded_english, excluded_german
@@ -230,11 +233,18 @@ def mapping_status(reviewed, excluded, matches):
         return "reviewed"
     if excluded:
         return "excluded"
-    for method in ("exact", "normalized", "reordered", "without_qualifier", "family"):
-        count = sum(candidate == method for candidate in matches.values())
-        if count:
-            return "ambiguous_mapping" if count > 1 else "needs_review"
+    count = len(winning_candidates(matches))
+    if count:
+        return "ambiguous_mapping" if count > 1 else "needs_review"
     return "no_candidate"
+
+
+def winning_candidates(matches):
+    for method in ("exact", "normalized", "reordered", "without_qualifier", "family"):
+        winners = [identity for identity, candidate in matches.items() if candidate == method]
+        if winners:
+            return winners
+    return []
 
 
 def audit(english, records, german, overrides):
@@ -243,7 +253,8 @@ def audit(english, records, german, overrides):
     german_index = title_index((kind, key, key) for kind, pack in KINDS.items() for key in german[pack])
     base_index = defaultdict(list)
     for identity, row in sorted(records.items()):
-        base_index[row["title"]].append(identity)
+        if row["category"] != "folders":
+            base_index[row["title"]].append(identity)
     dedicated = defaultdict(list)
     for identity, row in sorted(records.items()):
         if row["category"] == "items" and KINDS.get(row["type"]) == row["pack"]:
@@ -267,8 +278,14 @@ def audit(english, records, german, overrides):
         evidence = exclude_en.get(identity)
         reviewed = sorted(review_en.get(identity, []), key=lambda r: r["record"])
         status = mapping_status(reviewed, evidence, matches)
-        if (exact == "ambiguous_exact" or len(base) > 1) and status == "needs_review":
-            status = "ambiguous_mapping"
+        if status == "needs_review":
+            reverse_collision = any(
+                len(winners) > 1 and identity in winners
+                for key in winning_candidates(matches)
+                if (winners := winning_candidates(candidates(english_index, kind, key)))
+            )
+            if reverse_collision or len(base) > 1:
+                status = "ambiguous_mapping"
         reordered = any(match_keys(k)["reordered"] == match_keys(title)["reordered"] for k in matches)
         baseline = ("same_sorted_words" if reordered else "remaining") if exact == "no_exact" else exact
         result = dict(row, english_id=identity, status=status, baseline=baseline, reviewed=reviewed,
@@ -281,8 +298,7 @@ def audit(english, records, german, overrides):
             counts[kind, book]["ids"] += 1
         if status not in {"reviewed", "excluded", "no_candidate"} or (status == "no_candidate" and elsewhere):
             review.append({"side": "english", **result})
-        if (status not in {"reviewed", "excluded"} and baseline == "remaining"
-                and not any(title in german.get(records[r]["pack"], {}) for r in elsewhere)):
+        if status not in {"reviewed", "excluded"} and baseline == "remaining":
             dprd.append(dict(result, review_foundry_first=bool(base or elsewhere or matches)))
 
     for pack, translations in sorted(german.items()):
@@ -318,13 +334,29 @@ def audit(english, records, german, overrides):
                 review.append({"side": "german", **result})
 
     for record, row in sorted(records.items()):
-        if row["pack"] in KINDS.values() and row["category"] == "items" and row["title"] not in german[row["pack"]]:
+        if (KINDS.get(row["type"]) == row["pack"] and row["category"] == "items"
+                and row["title"] not in german[row["pack"]]):
             base_gaps.append(row)
     return {
         "english": english_rows, "german": german_rows, "review-queue": review, "dprd-study": dprd,
         "base-without-translation": base_gaps,
         "foundry-records": records,
         "summary": {
+            "pilot_totals": {
+                kind: {
+                    "english_statuses": dict(Counter(r["status"] for r in english_rows if r["kind"] == kind)),
+                    "german_statuses": dict(Counter(r["status"] for r in german_rows if r.get("kind") == kind)),
+                    "english_ids_missing_translation": sum(r["missing_translation"] for r in english_rows
+                                                           if r["kind"] == kind),
+                    "german_keys_missing_fields": sum(bool(r["missing_fields"]) for r in german_rows
+                                                      if r.get("kind") == kind),
+                    "missing_fields": dict(Counter(f for r in german_rows if r.get("kind") == kind
+                                                   for f in r["missing_fields"])),
+                    "reference_statuses": dict(Counter(ref["status"] for r in german_rows if r.get("kind") == kind
+                                                       for ref in r["references"])),
+                }
+                for kind in KINDS
+            },
             "english_by_book": [{"kind": kind, "book": book, **count} for (kind, book), count in sorted(counts.items())],
             "dedicated_base_comparison": {
                 kind: {
