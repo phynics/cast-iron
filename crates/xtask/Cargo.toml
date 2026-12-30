@@ -15,7 +15,9 @@ cast-iron-schema = { workspace = true, features = ["printed-fields"] }
 flate2.workspace = true
 sha2.workspace = true
 base64.workspace = true
+serde.workspace = true
 serde_json.workspace = true
+toml = "0.9"
 regex.workspace = true
 
 [lints]

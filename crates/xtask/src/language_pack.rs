@@ -1,0 +1,197 @@
+mod format;
+
+use crate::{Result, read_library_file};
+use cast_iron_schema::{ContentManifest, EntryId, RuleEntry, manifest_check::validate_manifest};
+use format::{Base, Inventory, Manifest, Record, SourcePack};
+use sha2::{Digest, Sha256};
+use std::collections::BTreeMap;
+use std::{fs, path::Path};
+
+const VERSION: u32 = 1;
+const RECORDS: &str = "records.json";
+
+pub(super) fn command(args: &[String]) -> Result {
+    match args {
+        [action, english, id] if action == "digest" => {
+            let (_, entries) = english_base(Path::new(english))?;
+            let id = EntryId::parse(id.as_str()).map_err(|e| e.to_string())?;
+            let entry = entries
+                .get(&id)
+                .ok_or_else(|| format!("unknown English ID {id}"))?;
+            println!("{}", review_digest(entry)?);
+            Ok(())
+        }
+        [action, english, source, output] if action == "compile" => {
+            compile(Path::new(english), Path::new(source), Path::new(output))
+        }
+        [action, english, pack] if action == "check" => check(Path::new(english), Path::new(pack)),
+        _ => Err("see cargo xtask help for language-pack usage".into()),
+    }
+}
+
+fn hash(bytes: &[u8]) -> String {
+    format!("{:x}", Sha256::digest(bytes))
+}
+
+fn review_digest(entry: &RuleEntry) -> Result<String> {
+    Ok(hash(&json(entry)?))
+}
+
+fn json(value: &impl serde::Serialize) -> Result<Vec<u8>> {
+    serde_json::to_vec(value).map_err(|e| e.to_string())
+}
+
+fn read(path: &Path) -> Result<Vec<u8>> {
+    fs::read(path).map_err(|e| format!("{}: {e}", path.display()))
+}
+
+fn parse<T: serde::de::DeserializeOwned>(path: &Path, bytes: &[u8]) -> Result<T> {
+    serde_json::from_slice(bytes).map_err(|e| format!("{}: {e}", path.display()))
+}
+
+fn read_toml<T: serde::de::DeserializeOwned>(path: &Path) -> Result<T> {
+    let source = fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))?;
+    toml::from_str(&source).map_err(|e| format!("{}: {e}", path.display()))
+}
+
+fn read_record(path: &Path) -> Result<Record> {
+    let source = fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))?;
+    let source = source.replace("\r\n", "\n");
+    let (header, body) = source
+        .strip_prefix("+++\n")
+        .and_then(|source| source.split_once("\n+++\n"))
+        .ok_or_else(|| {
+            format!(
+                "{}: expected +++ delimited TOML front matter",
+                path.display()
+            )
+        })?;
+    let metadata: format::Metadata =
+        toml::from_str(header).map_err(|e| format!("{}: {e}", path.display()))?;
+    Ok(Record {
+        metadata,
+        content: parse(path, body.as_bytes())?,
+    })
+}
+
+type English = BTreeMap<EntryId, RuleEntry>;
+
+fn english_base(dir: &Path) -> Result<(Base, English)> {
+    let path = dir.join("manifest.json");
+    let bytes = read(&path)?;
+    let manifest: ContentManifest = parse(&path, &bytes)?;
+    validate_manifest(&manifest).map_err(|e| e.to_string())?;
+    let mut entries = BTreeMap::new();
+    let prefix = format!("{}/entries/", manifest.content_version);
+    for file in manifest
+        .files
+        .iter()
+        .filter(|file| file.logical_path().starts_with(&prefix))
+    {
+        let decoded = read_library_file(dir, file)?;
+        let (bytes, digest) = file
+            .gzip
+            .as_ref()
+            .map_or((file.bytes, file.sha256.as_str()), |gzip| {
+                (gzip.bytes, gzip.sha256.as_str())
+            });
+        if decoded.len() as u64 != bytes || hash(&decoded) != digest {
+            return Err(format!(
+                "{} does not match the English manifest",
+                file.logical_path()
+            ));
+        }
+        let shard: Vec<RuleEntry> = parse(Path::new(file.logical_path()), &decoded)?;
+        for entry in shard {
+            let id = entry.id.clone();
+            if entries.insert(id.clone(), entry).is_some() {
+                return Err(format!("duplicate English ID {id}"));
+            }
+        }
+    }
+    if entries.is_empty() || entries.len() != manifest.entry_count as usize {
+        return Err("English manifest entry count does not match its shards".into());
+    }
+    let base = Base {
+        schema_version: manifest.schema_version,
+        content_version: manifest.content_version,
+        manifest_sha256: hash(&bytes),
+    };
+    Ok((base, entries))
+}
+
+fn compile(english: &Path, source: &Path, output: &Path) -> Result {
+    let (base, entries) = english_base(english)?;
+    let pack: SourcePack = read_toml(&source.join("pack.toml"))?;
+    pack.validate()?;
+    let dir = source.join("records");
+    let mut paths = Vec::new();
+    for file in fs::read_dir(&dir).map_err(|e| format!("{}: {e}", dir.display()))? {
+        let file = file.map_err(|e| e.to_string())?;
+        let path = file.path();
+        if path.extension().is_some_and(|ext| ext == "translation") {
+            paths.push(path);
+        }
+    }
+    paths.sort();
+    let mut by_id = BTreeMap::new();
+    for path in paths {
+        let record = read_record(&path)?;
+        let id = record.metadata.target.clone();
+        if by_id.insert(id.clone(), record).is_some() {
+            return Err(format!("{}: duplicate target {id}", path.display()));
+        }
+    }
+    let records: Vec<_> = by_id.into_values().collect();
+    let coverage = format::validate_records(&pack, &entries, &records)?;
+    let payload = json(&records)?;
+    let manifest = Manifest {
+        pack,
+        base,
+        coverage,
+        files: vec![inventory(&payload)],
+    };
+    let manifest_bytes = json(&manifest)?;
+    // The manifest is written last. A partial output cannot pass the reader's check.
+    fs::create_dir(output).map_err(|e| format!("{}: {e}", output.display()))?;
+    fs::write(output.join(RECORDS), payload).map_err(|e| e.to_string())?;
+    fs::write(output.join("manifest.json"), manifest_bytes).map_err(|e| e.to_string())?;
+    println!(
+        "compiled {} pack: {:?}",
+        manifest.pack.locale, manifest.coverage
+    );
+    Ok(())
+}
+
+fn inventory(payload: &[u8]) -> Inventory {
+    Inventory {
+        path: RECORDS.into(),
+        bytes: payload.len() as u64,
+        sha256: hash(payload),
+    }
+}
+
+fn check(english: &Path, pack: &Path) -> Result {
+    let (base, entries) = english_base(english)?;
+    let path = pack.join("manifest.json");
+    let manifest: Manifest = parse(&path, &read(&path)?)?;
+    manifest.pack.validate()?;
+    if manifest.base != base {
+        return Err("language pack requires a different English manifest".into());
+    }
+    let path = pack.join(RECORDS);
+    let payload = read(&path)?;
+    if manifest.files != [inventory(&payload)] {
+        return Err("language pack file inventory, size or hash mismatch".into());
+    }
+    let records: Vec<Record> = parse(&path, &payload)?;
+    let coverage = format::validate_records(&manifest.pack, &entries, &records)?;
+    if manifest.coverage != coverage {
+        return Err("language pack coverage does not match its records".into());
+    }
+    println!("verified {} pack: {coverage:?}", manifest.pack.locale);
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests;
