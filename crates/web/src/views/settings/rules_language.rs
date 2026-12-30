@@ -1,7 +1,7 @@
 use crate::app::{AppCtx, Boot, use_app};
 use crate::focus_guard::focus_main;
 use crate::library::{Library, use_library};
-use crate::rules_language::{Candidate, Pack, RulesLanguage, use_rules_language};
+use crate::rules_language::{Candidate, Pack, RulesLanguage, SaveError, use_rules_language};
 use leptos::ev::Event;
 use leptos::{prelude::*, task::spawn_local};
 use send_wrapper::SendWrapper;
@@ -55,8 +55,12 @@ fn details(pack: &Pack) -> impl IntoView + use<> {
     }
 }
 
+const CHOOSE_AGAIN: &str =
+    "The English library changed in another tab. Choose the pack files again.";
+
 #[derive(Clone, Copy)]
 struct Panel {
+    app: AppCtx,
     language: RulesLanguage,
     library: StoredValue<Library>,
     pending: RwSignal<Option<SendWrapper<Candidate>>>,
@@ -109,15 +113,36 @@ impl Panel {
         self.status.set("Saving rules language…");
         let library = self.library.get_value();
         spawn_local(async move {
-            match self.language.save(library, candidate, selected).await {
+            match self
+                .language
+                .save(library.clone(), candidate, selected)
+                .await
+            {
                 Ok(()) => {
                     self.pending.try_set(None);
                     self.status.try_set(done);
                 }
-                Err(error) => {
+                Err(SaveError::Other(error)) => {
                     self.status.try_set("");
                     self.error
                         .try_set(Some(format!("Couldn’t save rules language: {error}")));
+                }
+                Err(SaveError::LibraryChanged(current)) => {
+                    self.pending.try_set(None);
+                    if let Some(current) = current
+                        && let Ok(reader) = Library::load(&current).await
+                        && crate::store::active_library().await.is_ok_and(|latest| latest.as_ref() == Some(&current))
+                        && self.app.boot.with_untracked(|boot| {
+                            matches!(boot, Boot::Ready(shown) if shown.active() == library.active())
+                        })
+                    {
+                        self.app.rules_language_reopened.set_value(true);
+                        self.app.boot.set(Boot::Ready(reader));
+                        request_animation_frame(focus_main);
+                    } else {
+                        self.status.try_set("");
+                        self.error.try_set(Some("Couldn’t reopen the current English library. Reload this tab before choosing a pack.".into()));
+                    }
                 }
             }
             self.busy.try_set(false);
@@ -161,15 +186,18 @@ impl Panel {
 
 #[component]
 pub(super) fn RulesLanguageSettings() -> impl IntoView {
+    let app = use_app();
+    let reopened = app.rules_language_reopened.get_value();
+    app.rules_language_reopened.set_value(false);
     let panel = Panel {
+        app,
         language: use_rules_language(),
         library: StoredValue::new(use_library()),
         pending: RwSignal::new(None),
         busy: RwSignal::new(false),
-        status: RwSignal::new(""),
+        status: RwSignal::new(if reopened { CHOOSE_AGAIN } else { "" }),
         error: RwSignal::new(None),
     };
-    let app = use_app();
     let ready = move || panel.language.snapshot().ready;
     let disabled = move || panel.busy.get() || !ready();
     let selected = move || panel.language.snapshot().selected;

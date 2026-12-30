@@ -219,6 +219,8 @@ requires a compatible pack. If the server lists the same files under updated man
 use **Refresh English library details** to verify the files already on this device and explicitly
 adopt those bytes. This fetches only the manifest. If the installed pack matched the old
 manifest, the reader keeps it available for removal or replacement and uses English.
+If another tab changed the installed English manifest while you were previewing a pack,
+Settings reopens with the current library and asks you to choose the files again.
 Startup reverifies the stored files. While verification runs or
 when a pack is missing or unreadable, the reader uses English. A failed or canceled replacement
 leaves the previous selection and pack available. The daily English update check is independent.

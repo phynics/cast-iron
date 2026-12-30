@@ -655,30 +655,49 @@ pub(crate) async fn rules_language_record() -> Result<JsValue> {
 }
 
 #[cfg(not(feature = "single-file"))]
+pub(crate) enum RulesLanguageWrite {
+    Saved,
+    PackChanged,
+    LibraryChanged(Option<ActiveLibrary>),
+}
+
+#[cfg(not(feature = "single-file"))]
 pub(crate) async fn write_rules_language(
+    english: &ActiveLibrary,
     expected: Option<&str>,
     next: Option<&js_sys::Array>,
-) -> Result<bool> {
+) -> Result<RulesLanguageWrite> {
     let tx = Tx::begin(&[META], true).await?;
-    let store = tx.store(META)?;
-    let key = JsValue::from_str("rules_language");
-    let current = request(store.get(&key).map_err(Into::into)).await?;
-    let token = js_sys::Array::is_array(&current)
-        .then(|| js_sys::Array::from(&current).get(0).as_string())
-        .flatten();
-    let matched = token.as_deref() == expected;
-    if matched {
+    all_or_nothing(tx, async |tx| {
+        let store = tx.store(META)?;
+        let current: Option<ActiveLibrary> = from_js(
+            request(
+                store
+                    .get(&JsValue::from_str(KEY_ACTIVE_LIBRARY))
+                    .map_err(Into::into),
+            )
+            .await?,
+        )?;
+        if current.as_ref() != Some(english) {
+            return Ok(RulesLanguageWrite::LibraryChanged(current));
+        }
+
+        let key = JsValue::from_str("rules_language");
+        let current = request(store.get(&key).map_err(Into::into)).await?;
+        let token = current
+            .dyn_ref::<js_sys::Array>()
+            .and_then(|array| array.get(0).as_string());
+        if token.as_deref() != expected {
+            return Ok(RulesLanguageWrite::PackChanged);
+        }
         let change = match next {
             Some(next) => store.put_with_key(next, &key),
             None => store.delete(&key),
         };
-        let wrote = request(change.map_err(Into::into)).await;
-        let committed = tx.finish().await;
-        wrote.and(committed)?;
-    } else {
-        tx.finish().await?;
-    }
-    Ok(matched)
+        request(change.map_err(Into::into)).await?;
+        Ok(RulesLanguageWrite::Saved)
+    })
+    .await
 }
 
 pub async fn remove_meta(key: &str) -> Result<()> {

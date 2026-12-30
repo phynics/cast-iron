@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { gzipSync } from "node:zlib";
 import { DIST, GENERATED, expect, loadCorpus, test, type Page } from "./fixtures";
-import { activeLibrary, buildUpdatedLibrary, corpusEntry, installLibrary, waitControlled, waitReady } from "./helpers";
+import { activeLibrary, buildUpdatedLibrary, corpusEntry, installLibrary, storedMeta, waitControlled, waitReady } from "./helpers";
 
 const manifestBytes = readFileSync(path.join(DIST, "content/manifest.json"));
 const english = JSON.parse(manifestBytes.toString());
@@ -246,6 +246,13 @@ test("Refreshing English details is explicit and rolls back if manifest readback
   await page.reload();
   await expect(language(page)).toHaveValue("pack");
 
+  const staleTab = await context.newPage();
+  await staleTab.goto(new URL("#/settings", page.url()).href);
+  await expect(language(staleTab)).toHaveValue("pack");
+  await picker(staleTab).setInputFiles(pack("stale-tab-preview", secondTitle));
+  await expect(preview(staleTab)).toContainText("stale-tab-preview");
+  const previousToken = (await storedMeta(page, "rules_language"))[0];
+
   await server.clearLog();
   await refresh.click();
   await expect(page.getByText(/Saved pack unavailable. Using English./)).toBeVisible({ timeout: 60_000 });
@@ -253,6 +260,13 @@ test("Refreshing English details is explicit and rolls back if manifest readback
   expect((await server.requests()).filter((name) => name.startsWith("content/")))
     .toEqual(["content/manifest.json"]);
   expect((await activeLibrary(page)).content_version).toBe(english.content_version);
+
+  await staleTab.getByRole("button", { name: "Update language pack" }).click();
+  await expect(staleTab.getByText("The English library changed in another tab. Choose the pack files again.")).toBeVisible();
+  await expect(preview(staleTab)).toHaveCount(0);
+  await expect(language(staleTab)).toHaveValue("english");
+  expect((await storedMeta(page, "rules_language"))[0]).toBe(previousToken);
+  await staleTab.close();
 
   await context.setOffline(true);
   await page.reload();
