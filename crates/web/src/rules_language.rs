@@ -177,6 +177,16 @@ impl RulesLanguage {
         spawn_local(language.load(library));
     }
 
+    /// Tracks the verified installation independently of the reading preference.
+    pub fn installed(self) -> Option<Rc<Pack>> {
+        self.state.with(|state| {
+            state
+                .installed
+                .as_ref()
+                .map(|candidate| candidate.pack.clone())
+        })
+    }
+
     /// Tracks the current selection. Returns English fallback during startup or recovery.
     pub fn active(self) -> Option<Rc<Pack>> {
         self.state.with(|state| {

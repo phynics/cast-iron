@@ -623,6 +623,8 @@ fn ListPage(lists: Shared<SpellLists>, class: String, library: Library) -> impl 
     let level = Memo::new(move |_| state.with(|s| s.0));
     let applied = Memo::new(move |_| state.with(|s| s.1.clone()));
     let text = Memo::new(move |_| state.with(|s| s.2.clone()));
+    #[cfg(not(feature = "single-file"))]
+    let language = crate::rules_language::use_rules_language();
     let named = {
         let (lists, places) = (lists.clone(), places.clone());
         let names = Shared::new(OnceCell::<Names>::new());
@@ -635,7 +637,19 @@ fn ListPage(lists: Shared<SpellLists>, class: String, library: Library) -> impl 
                 let title = |(_, at): &(u8, u32)| lists.spells[*at as usize].1.as_str();
                 Names::new(places.iter().map(title))
             });
-            names.matching(&wanted)
+            let named = names.matching(&wanted);
+            #[cfg(not(feature = "single-file"))]
+            let named = {
+                let mut named = named;
+                crate::list_filter::include_localized_names(
+                    language,
+                    &wanted,
+                    &mut named,
+                    places.iter().map(|&(_, at)| &lists.spells[at as usize].0),
+                );
+                named
+            };
+            named
         })
     };
     let facets = Shared::new(facets);

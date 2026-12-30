@@ -510,6 +510,31 @@ impl SearchIndex {
         })
     }
 
+    /// The ordinals of a permanent ID in the index's ID-sorted document table.
+    pub fn ordinals(&self, id: &str) -> std::ops::Range<u32> {
+        let docs = &self.meta.docs;
+        let start = docs.partition_point(|doc| doc.id.as_str() < id);
+        let len = docs[start..].iter().take_while(|doc| doc.id == id).count();
+        start as u32..(start + len) as u32
+    }
+
+    /// Additional title matches, subject to the same scope and filters as text results.
+    pub fn named_summaries(
+        &self,
+        named: &[u32],
+        filters: &Filters,
+        mask: &crate::EligibleMask,
+    ) -> impl Iterator<Item = HitSummary> {
+        named
+            .iter()
+            .copied()
+            .filter(move |&ord| {
+                let i = ord as usize;
+                i < self.meta.docs.len() && mask.allows(i) && self.passes(i, filters)
+            })
+            .map(move |ord| self.summary(ord, 0.0))
+    }
+
     /// Every matching document, without scoring, sorting, or applying a page limit.
     /// The caller can count folded rows without making a hit for each hidden printing.
     pub fn matching_documents<'a>(
@@ -572,6 +597,17 @@ impl SearchIndex {
         filters: &Filters,
         mask: &crate::EligibleMask,
     ) -> FilterCounts {
+        self.filter_counts_with_names(text, filters, mask, &[])
+    }
+
+    /// Counts the union of text matches and additional title matches.
+    pub fn filter_counts_with_names(
+        &self,
+        text: &str,
+        filters: &Filters,
+        mask: &crate::EligibleMask,
+        named: &[u32],
+    ) -> FilterCounts {
         let n = self.meta.docs.len();
 
         // Nothing is filtered: the precomputed library totals are the answer.
@@ -579,7 +615,17 @@ impl SearchIndex {
             return self.doc_lists().totals.clone();
         }
 
-        let base = self.text_matches(text, mask, true);
+        let mut base = self.text_matches(text, mask, true);
+        if !named.is_empty() {
+            base.extend(
+                named
+                    .iter()
+                    .copied()
+                    .filter(|&ord| mask.allows(ord as usize)),
+            );
+            cast_iron_sort::sort(&mut base);
+            base.dedup();
+        }
         if base.is_empty() {
             return FilterCounts::default();
         }

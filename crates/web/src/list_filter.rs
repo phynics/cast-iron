@@ -268,6 +268,26 @@ impl Names {
     }
 }
 
+/// Include translated titles from the verified installation in a list's name mask.
+#[cfg(not(feature = "single-file"))]
+pub(crate) fn include_localized_names<'a>(
+    language: crate::rules_language::RulesLanguage,
+    needle: &str,
+    mask: &mut [bool],
+    ids: impl Iterator<Item = &'a cast_iron_schema::EntryId>,
+) {
+    if let Some(pack) = language.installed() {
+        for (matched, id) in mask.iter_mut().zip(ids) {
+            if !*matched {
+                *matched = pack
+                    .overlay(id)
+                    .and_then(|overlay| overlay.title.as_deref())
+                    .is_some_and(|title| normalize(title).contains(needle));
+            }
+        }
+    }
+}
+
 /// The typed name ready to compare: lower case, without accents or punctuation, as `Find a book`
 /// compares. Empty when the text holds nothing that can match, which is no filter.
 pub fn needle(text: &str) -> String {

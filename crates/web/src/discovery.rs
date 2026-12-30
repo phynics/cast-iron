@@ -285,6 +285,7 @@ impl<S: Shelf> Ready<S> {
         &self,
         text: &str,
         filters: &Filters,
+        names: &[u32],
         key: u64,
         counted: impl Fn(&str) -> bool,
     ) -> FilterCounts {
@@ -293,7 +294,8 @@ impl<S: Shelf> Ready<S> {
             self.index
                 .narrow_mask(&self.masks.entries, |doc| counted(doc.id))
         });
-        self.index.filter_counts_masked(text, filters, &narrowed)
+        self.index
+            .filter_counts_with_names(text, filters, &narrowed, names)
     }
 }
 

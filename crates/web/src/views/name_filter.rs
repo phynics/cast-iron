@@ -12,6 +12,45 @@ use leptos::prelude::*;
 /// What the field of a list page says.
 pub const FILTER_BY_NAME: &str = "Find by name";
 
+/// Name matching for a list whose rows and canonical IDs are fixed.
+pub(super) struct RuleNames {
+    names: crate::list_filter::Names,
+    #[cfg(not(feature = "single-file"))]
+    ids: Vec<cast_iron_schema::EntryId>,
+    #[cfg(not(feature = "single-file"))]
+    language: crate::rules_language::RulesLanguage,
+}
+
+impl RuleNames {
+    pub(super) fn new<'a>(
+        entries: impl Iterator<Item = (&'a cast_iron_schema::EntryId, &'a str)> + Clone,
+    ) -> Self {
+        Self {
+            names: crate::list_filter::Names::new(entries.clone().map(|(_, title)| title)),
+            #[cfg(not(feature = "single-file"))]
+            ids: entries.map(|(id, _)| id.clone()).collect(),
+            #[cfg(not(feature = "single-file"))]
+            language: crate::rules_language::use_rules_language(),
+        }
+    }
+
+    pub(super) fn matching(&self, needle: &str) -> Vec<bool> {
+        let matching = self.names.matching(needle);
+        #[cfg(not(feature = "single-file"))]
+        let matching = {
+            let mut matching = matching;
+            crate::list_filter::include_localized_names(
+                self.language,
+                needle,
+                &mut matching,
+                self.ids.iter(),
+            );
+            matching
+        };
+        matching
+    }
+}
+
 /// The labelled field; `label` is also its placeholder. `text` is the name the route holds. `with_name` gives the route that the
 /// new text belongs to, from the route as it is at that moment, not as it was when the field was
 /// drawn: a link pushes the address before the list leaves, so a stale field could otherwise type
