@@ -107,13 +107,17 @@ impl Reading {
             {move || {
                 if let Some(pack) = reading.language.active() {
                     let Some(content) = pack.overlay(&reading.id) else {
-                        return Some(view! { <p class="muted">"English fallback · No translation available"</p> }.into_any());
+                        return Some(fallback("English fallback · No translation available"));
                     };
                     let missing_title = content.title.is_none();
                     Some(view! {
-                        {move || (missing_title && !english.get()).then(|| view! { <small class="muted">"English fallback · Name"</small> })}
-                        <button class="text-btn" type="button" on:click=move |_| english.update(|value| *value = !*value)>
-                            {move || if english.get() { "Show translation" } else { "Show English" }}
+                        {move || (missing_title && !english.get()).then(|| fallback("English fallback · Name"))}
+                        <button class="text-btn original-toggle" type="button"
+                            title=move || if english.get() { "Show translation" } else { "Show English" }
+                            aria-label=move || if english.get() { "Show translation" } else { "Show English" }
+                            on:click=move |_| english.update(|value| *value = !*value)>
+                            {super::icons::original_text()}
+                            {move || if english.get() { "Translation" } else { "Original" }}
                         </button>
                     }.into_any())
                 } else {
@@ -194,10 +198,11 @@ fn bilingual(
                 };
                 Some((title.clone(), locale.to_owned()))
             })) {
-                Some((title, locale)) => view! {
-                    <span lang=locale>{title}</span>" · "<span lang="en">{english.clone()}</span>
+                Some((title, locale)) if title != english => view! {
+                    <span lang=locale>{title}</span>
+                    <span class="original-title" lang="en">{english.clone()}</span>
                 }.into_any(),
-                None => english.clone().into_any(),
+                _ => english.clone().into_any(),
             }
         }}
     }
@@ -281,53 +286,52 @@ pub(super) fn inlines(content: &[Text]) -> Vec<Inline> {
 }
 
 pub(super) fn fallback(label: &'static str) -> AnyView {
-    view! { <small class="muted rule-language-fallback" data-reading-place-ignore>{label}</small> }
-        .into_any()
+    view! {
+        <span class="rule-language-fallback" title=label data-reading-place-ignore>
+            <span aria-hidden="true">"EN"</span><span class="sr-only">{label}</span>
+        </span>
+    }
+    .into_any()
 }
 
-pub(super) fn display(reading: Reading, fields: &TypedFields) -> AnyView {
-    let values: Vec<(&str, &str, &Option<String>)> = match fields {
-        TypedFields::Spell(spell) => vec![
-            ("casting_time", "Casting time", &spell.casting_time),
-            ("components", "Components", &spell.components),
-            ("range", "Range", &spell.range),
-            ("duration", "Duration", &spell.duration),
-            ("saving_throw", "Saving throw", &spell.saving_throw),
-            (
-                "spell_resistance",
-                "Spell resistance",
-                &spell.spell_resistance,
-            ),
+pub(super) const SPELL_FIELDS: &[(&str, &str)] = &[
+    ("casting_time", "Casting time"),
+    ("components", "Components"),
+    ("range", "Range"),
+    ("duration", "Duration"),
+    ("saving_throw", "Saving throw"),
+    ("spell_resistance", "Spell resistance"),
+];
+
+pub(super) fn display(reading: Reading, fields: &TypedFields, inline_spell: bool) -> AnyView {
+    let values: &[(&str, &str)] = match fields {
+        TypedFields::Spell(_) => SPELL_FIELDS,
+        TypedFields::Feat(_) => &[
+            ("prerequisites", "Prerequisites"),
+            ("benefit", "Benefit"),
+            ("normal", "Normal"),
+            ("special", "Special"),
         ],
-        TypedFields::Feat(feat) => vec![
-            ("prerequisites", "Prerequisites", &feat.prerequisites),
-            ("benefit", "Benefit", &feat.benefit),
-            ("normal", "Normal", &feat.normal),
-            ("special", "Special", &feat.special),
-        ],
-        _ => vec![],
+        _ => return ().into_any(),
     };
-    let values = values
-        .iter()
-        .filter_map(|&(key, label, english)| Some((key, label, english.clone()?)))
-        .collect::<Vec<_>>();
     view! {
         {move || reading.content(|content, locale| {
-            if values.is_empty() { return None; }
+
             if content.display.is_empty() {
-                return Some(fallback("English fallback · Display fields"));
+                return inline_spell.then(|| fallback("English fallback · Display fields"));
             }
-            let rows = values.iter().map(|(key, label, english)| {
-                let value = content.display.get(*key);
-                let lang = if value.is_some() { locale } else { "en" }.to_owned();
-                view! {
+            if inline_spell { return None; }
+            let rows = values.iter().filter_map(|(key, label)| {
+                let value = content.display.get(*key)?;
+                Some(view! {
                     <dt>{*label}</dt>
-                    <dd><span lang=lang>{value.unwrap_or(english).clone()}</span>
-                        {value.is_none().then(|| view! { " " <small>"English fallback"</small> })}
-                    </dd>
-                }
+                    <dd lang=locale.to_owned()>{value.clone()}</dd>
+                })
             }).collect_view();
-            Some(view! { <dl class="translated-fields" aria-label="Rules display fields">{rows}</dl> }.into_any())
+            let list = view! { <dl class="translated-fields" aria-label="Rules display fields">{rows}</dl> };
+            Some(if content.body.is_some() {
+                view! { <details><summary>"Translated fields"</summary>{list}</details> }.into_any()
+            } else { list.into_any() })
         })}
     }.into_any()
 }

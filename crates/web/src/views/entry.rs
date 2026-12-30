@@ -954,9 +954,11 @@ fn EntryView(
         .filter(|_| revision.is_none() || printing.is_some());
     let title = super::translated::name(reading.clone(), entry.title.clone());
     let language_control = reading.as_ref().map(super::translated::Reading::control);
+    let inline_spell =
+        kind == EntryKind::Spell && matches!(entry.body.first(), Some(Block::StatBlock { .. }));
     let translated_fields = translated_body
         .clone()
-        .map(|reading| super::translated::display(reading, &entry.fields));
+        .map(|reading| super::translated::display(reading, &entry.fields, inline_spell));
     let disabled_book = !library.is_entry_active(&entry.id);
     // The line follows the text on screen. A revision in force supplies its own citations;
     // an unconverted revision with none keeps the base's rows. The original-text disclosure
@@ -1556,8 +1558,8 @@ fn EntryView(
                 {first_source}
                 {more_sources}
                 {addon_base}
+                {language_control}
             </div>
-            {language_control}
             {facts}
             {stars.heading_picker(&entry, destinations, race_page)}
             {combines}
@@ -1574,7 +1576,7 @@ fn EntryView(
         {stat_sets}
         {contents}
         {translated_fields}
-        <RichBody reading=translated_body feat=kind == EntryKind::Feat body=rendered_body class_page anchor=live_anchor changed=changed_labels marks=section_marks features_lead named stat_lines entry=entry.id.clone() book=live_book power_title archetype_list=archetype_slot features inserts=body_inserts companion_sheet />
+        <RichBody inline_spell=inline_spell reading=translated_body feat=kind == EntryKind::Feat body=rendered_body class_page anchor=live_anchor changed=changed_labels marks=section_marks features_lead named stat_lines entry=entry.id.clone() book=live_book power_title archetype_list=archetype_slot features inserts=body_inserts companion_sheet />
         {source_line(&body_sources, &library, None)}
         {expanded_line(&entry.expanded_in, &library)}
         {printings_line(&library, &entry.id, &indexes.printings)}

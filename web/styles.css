@@ -14581,8 +14581,52 @@ button.cast-cell:enabled {
   margin-block: 1rem;
 }
 
-.rule-language-fallback {
+.original-title {
+  color: var(--ink-muted);
+  font: 400 var(--step--1)/1.4 var(--font-text);
+}
+
+.original-title::before {
+  content: " · ";
+}
+
+.entry-title-row h1 .original-title {
   display: block;
+  margin-top: var(--space-1);
+  font-size: 1rem;
+}
+
+.entry-title-row h1 .original-title::before {
+  content: none;
+}
+
+.entry-meta:has(.original-toggle) {
+  align-items: center;
+  row-gap: 0;
+}
+
+.entry-meta .original-toggle {
+  gap: var(--space-1);
+  margin-block: calc((1lh - var(--touch)) / 2);
+  margin-inline-start: var(--space-1);
+}
+
+.rule-language-fallback {
+  display: inline-flex;
+  align-items: center;
+  vertical-align: .08em;
+  color: var(--ink-muted);
+  font: 600 .6875rem/1.2 var(--font-text);
+  letter-spacing: .04em;
+  padding: .05rem .2rem;
+  border: 1px solid currentColor;
+  border-radius: .2rem;
+  white-space: nowrap;
+}
+
+.hit-title .rule-language-fallback,
+#preview-text .rule-language-fallback {
+  margin-inline-start: var(--space-1);
 }
 
 .translated-fields dt {

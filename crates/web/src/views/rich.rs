@@ -412,6 +412,7 @@ impl BodyOverlay {
 /// built from the same slice, so the ids cannot drift from the keys whatever order it renders in.
 struct Renderer {
     overlay: Option<BodyOverlay>,
+    spell_display: BTreeMap<String, String>,
     locale: Option<String>,
     keys: BTreeMap<*const Block, Option<String>>,
     /// The element each heading renders as, and the level whose look it keeps (#12, L3). A power
@@ -550,6 +551,7 @@ impl Renderer {
         );
         Self {
             overlay: None,
+            spell_display: BTreeMap::new(),
             locale: None,
             keys,
             levels: outline_of(body, plan),
@@ -980,7 +982,10 @@ impl Renderer {
                     .remove(&std::ptr::from_ref(item))
                     .unwrap_or_default();
                 super::stat_links::apply(&mut layout, &self.block_lines, &mut self.linked_attacks);
-                self.stat_block(&layout)
+                let block = self.stat_block(&layout);
+                // Later blocks describe other rules, not the spell itself.
+                self.spell_display.clear();
+                block
             }
             Block::EntryLink { target, title } => {
                 let row = self.entry_link_row(target, title);
@@ -1664,6 +1669,29 @@ impl Renderer {
             .collect()
     }
 
+    fn spell_key(&self, pair: &Pair) -> Option<&'static str> {
+        if self.spell_display.is_empty() {
+            return None;
+        }
+        translated::SPELL_FIELDS
+            .iter()
+            .find_map(|&(key, label)| pair.label.eq_ignore_ascii_case(label).then_some(key))
+    }
+
+    fn stat_value(&mut self, pair: &Pair) -> AnyView {
+        let Some(key) = self.spell_key(pair) else {
+            return self.marked_inlines(&pair.value, false).into_any();
+        };
+        if let Some(value) = self.spell_display.get(key)
+            && let Some(overlay) = &self.overlay
+        {
+            return view! { <span lang=overlay.locale.clone()>{value.clone()}</span> }.into_any();
+        }
+        let original = self.marked_inlines(&pair.value, false);
+        view! { <span lang="en">{original}</span>" "{translated::fallback("English fallback")} }
+            .into_any()
+    }
+
     fn stat_line(&mut self, line: &Line) -> AnyView {
         let class = match line.kind {
             LineKind::Plain => "stat-row",
@@ -1674,8 +1702,7 @@ impl Renderer {
             .pairs
             .iter()
             .map(|pair| {
-                view! { {self.stat_term(pair)}" "<dd>{self.marked_inlines(&pair.value, false)}</dd>" " }
-                    .into_any()
+                view! { {self.stat_term(pair)}" "<dd>{self.stat_value(pair)}</dd>" " }.into_any()
             })
             .collect();
         view! { <div class=class>{pairs}</div> }.into_any()
@@ -1689,15 +1716,21 @@ impl Renderer {
         };
         let term = self.stat_term(cell);
         let value = (!cell.value.is_empty() || cell.under.is_empty())
-            .then(|| view! { <dd>{self.marked_inlines(&cell.value, false)}</dd> }.into_any());
+            .then(|| view! { <dd>{self.stat_value(cell)}</dd> }.into_any());
+        // A translated value includes its parenthetical notes. Named subrows
+        // such as Spell resistance are independent fields.
+        let replaced = self
+            .spell_key(cell)
+            .is_some_and(|key| self.spell_display.contains_key(key));
         let under: Vec<AnyView> = cell
             .under
             .iter()
+            .filter(|under| !replaced || !under.label.is_empty())
             .map(|under| {
                 let label = (!under.label.is_empty()).then(|| format!("{} ", under.label));
                 let changed = self.changed_tag(under);
                 view! {
-                    <dd class="stat-under">{label}{changed}{self.marked_inlines(&under.value, false)}</dd>
+                    <dd class="stat-under">{label}{changed}{self.stat_value(under)}</dd>
                 }
                 .into_any()
             })
@@ -1951,6 +1984,7 @@ pub(super) fn RichBody(
     #[prop(optional_no_strip)] class_page: Option<ClassPage>,
     #[prop(optional)] companion_sheet: bool,
     #[prop(optional)] feat: bool,
+    #[prop(optional)] inline_spell: bool,
 ) -> impl IntoView {
     let body = if companion_sheet {
         crate::animal_companion::stat_sheet(&body)
@@ -1979,6 +2013,9 @@ pub(super) fn RichBody(
         renderer.class_page = class_page;
         renderer.feat = feat;
         if let Some((content, locale)) = overlay {
+            if inline_spell {
+                renderer.spell_display = content.display.clone();
+            }
             renderer.overlay = Some(BodyOverlay::new(&body, &renderer, content, locale));
         }
         match &entry {

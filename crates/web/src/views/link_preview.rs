@@ -666,7 +666,7 @@ fn preview_excerpt(note: &Note) -> AnyView {
                     let fallback = !stat && reading.as_ref().is_some_and(translated::Reading::uses_pack);
                     view! {
                         <span lang="en">{english.clone()}</span>
-                        {fallback.then(|| view! { " " <small>"English fallback"</small> })}
+                        {fallback.then(|| translated::fallback("English fallback"))}
                     }.into_any()
                 }
             }
