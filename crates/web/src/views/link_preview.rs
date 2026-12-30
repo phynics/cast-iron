@@ -674,7 +674,7 @@ fn preview_excerpt(note: &Note) -> AnyView {
     }.into_any()
 }
 
-pub(super) fn prose(content: Vec<AnyView>, companion_sheet: bool, creature: bool) -> AnyView {
+pub(super) fn prose(content: AnyView, companion_sheet: bool, creature: bool) -> AnyView {
     let Some(library) = use_context::<Library>() else {
         return view! { <div class="rich" class:companion-sheet=companion_sheet>{content}</div> }
             .into_any();

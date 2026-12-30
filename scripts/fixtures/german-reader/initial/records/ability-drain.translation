@@ -1,0 +1,24 @@
++++
+target = "ref/rule/ability-damage-drain"
+source_locator = "cast-iron/german-reader-sample/ability-drain"
+source_revision = "1"
+edition = "original local acceptance fixture"
+rights_basis = "original"
+notice = "original"
+review = "reviewed"
+english_sha256 = "6be742c677c61d3724244963e61d5e16d0eefc293d6f3a047a41ad50b1241685"
++++
+{
+  "sections": {
+    "sec-ability-drain": {
+      "body": [{
+        "type": "paragraph",
+        "content": [
+          { "type": "text", "text": "Ein Attributsentzug senkt den betroffenen Attributswert. Passe die davon abhängigen Fertigkeiten und Werte an. Dadurch können Fertigkeitspunkte, Trefferpunkte oder andere Boni sinken. Ein Zauber wie " },
+          { "type": "link", "target": "ref/spell/restoration", "label": "Genesung" },
+          { "type": "text", "text": " kann den Entzug beheben." }
+        ]
+      }]
+    }
+  }
+}

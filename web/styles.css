@@ -2736,8 +2736,7 @@ mark {
   overflow-wrap: break-word;
 }
 
-.rich > :where(p, ul, ol, blockquote, h2, h3, h4, h5, h6, .stat-block),
-.rich > :where(.translated-prose) > :where(p, ul, ol) {
+.rich > :where(p, ul, ol, blockquote, h2, h3, h4, h5, h6, .stat-block) {
   max-width: var(--measure);
 }
 
@@ -14567,10 +14566,6 @@ button.cast-cell:enabled {
   display: none;
 }
 
-.translated-prose:not([hidden]) {
-  display: contents;
-}
-
 .entry-title-row h1:has([lang]),
 .translated-fields dd {
   overflow-wrap: anywhere;
@@ -14578,6 +14573,10 @@ button.cast-cell:enabled {
 
 .translated-fields {
   margin-block: 1rem;
+}
+
+.rule-language-fallback {
+  display: block;
 }
 
 .translated-fields dt {

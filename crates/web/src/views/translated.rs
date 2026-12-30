@@ -7,7 +7,38 @@ use cast_iron_schema::{
 };
 use leptos::prelude::*;
 #[cfg(not(feature = "single-file"))]
+use send_wrapper::SendWrapper;
+#[cfg(not(feature = "single-file"))]
 use std::rc::Rc;
+
+#[cfg(not(feature = "single-file"))]
+pub(super) struct Snapshot {
+    pack: SendWrapper<Rc<Pack>>,
+    id: EntryId,
+}
+
+#[cfg(not(feature = "single-file"))]
+impl PartialEq for Snapshot {
+    fn eq(&self, other: &Self) -> bool {
+        self.id == other.id && Rc::ptr_eq(&self.pack, &other.pack)
+    }
+}
+
+#[cfg(feature = "single-file")]
+#[derive(PartialEq)]
+pub(super) struct Snapshot;
+
+impl Snapshot {
+    pub(super) fn content(&self) -> Option<(&Content, &str)> {
+        #[cfg(not(feature = "single-file"))]
+        {
+            let pack = &self.pack;
+            Some((pack.overlay(&self.id)?, &pack.manifest.locale))
+        }
+        #[cfg(feature = "single-file")]
+        None
+    }
+}
 
 #[cfg(not(feature = "single-file"))]
 #[derive(Clone)]
@@ -38,6 +69,15 @@ impl Reading {
     pub(super) fn content<T>(&self, read: impl FnOnce(&Content, &str) -> Option<T>) -> Option<T> {
         let pack = self.pack()?;
         read(pack.overlay(&self.id)?, &pack.manifest.locale)
+    }
+
+    pub(super) fn snapshot(&self) -> Option<Snapshot> {
+        let pack = self.pack()?;
+        pack.overlay(&self.id)?;
+        Some(Snapshot {
+            pack: SendWrapper::new(pack),
+            id: self.id.clone(),
+        })
     }
 
     pub(super) fn uses_pack(&self) -> bool {
@@ -85,6 +125,10 @@ impl Reading {
         None
     }
 
+    pub(super) fn snapshot(&self) -> Option<Snapshot> {
+        None
+    }
+
     pub(super) fn uses_pack(&self) -> bool {
         false
     }
@@ -98,11 +142,23 @@ pub(super) fn saved_name(id: EntryId, english: String) -> AnyView {
     name(Reading::new(id), english)
 }
 
+pub(super) fn saved_heading(id: EntryId, anchor: String, english: String) -> AnyView {
+    bilingual(Reading::new(id), english, Some(anchor))
+}
+
 pub(super) fn name(reading: Option<Reading>, english: String) -> AnyView {
+    bilingual(reading, english, None)
+}
+
+fn bilingual(reading: Option<Reading>, english: String, anchor: Option<String>) -> AnyView {
     view! {
         {move || {
             match reading.as_ref().and_then(|reading| reading.content(|content, locale| {
-                Some((content.title.clone()?, locale.to_owned()))
+                let title = match &anchor {
+                    Some(anchor) => content.sections.get(anchor)?.title.as_ref()?,
+                    None => content.title.as_ref()?,
+                };
+                Some((title.clone(), locale.to_owned()))
             })) {
                 Some((title, locale)) => view! {
                     <span lang=locale>{title}</span>" · "<span lang="en">{english.clone()}</span>
@@ -190,6 +246,11 @@ pub(super) fn inlines(content: &[Text]) -> Vec<Inline> {
         .collect()
 }
 
+pub(super) fn fallback(label: &'static str) -> AnyView {
+    view! { <small class="muted rule-language-fallback" data-reading-place-ignore>{label}</small> }
+        .into_any()
+}
+
 pub(super) fn display(reading: Reading, fields: &TypedFields) -> AnyView {
     let values: Vec<(&str, &str, &Option<String>)> = match fields {
         TypedFields::Spell(spell) => vec![
@@ -218,7 +279,10 @@ pub(super) fn display(reading: Reading, fields: &TypedFields) -> AnyView {
         .collect::<Vec<_>>();
     view! {
         {move || reading.content(|content, locale| {
-            if content.display.is_empty() { return None; }
+            if values.is_empty() { return None; }
+            if content.display.is_empty() {
+                return Some(fallback("English fallback · Display fields"));
+            }
             let rows = values.iter().map(|(key, label, english)| {
                 let value = content.display.get(*key);
                 let lang = if value.is_some() { locale } else { "en" }.to_owned();
@@ -229,7 +293,7 @@ pub(super) fn display(reading: Reading, fields: &TypedFields) -> AnyView {
                     </dd>
                 }
             }).collect_view();
-            Some(view! { <dl class="translated-fields" aria-label="Rules display fields">{rows}</dl> })
+            Some(view! { <dl class="translated-fields" aria-label="Rules display fields">{rows}</dl> }.into_any())
         })}
     }.into_any()
 }

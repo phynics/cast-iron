@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { gzipSync } from "node:zlib";
 import { DIST, GENERATED, expect, loadCorpus, test, type Page } from "./fixtures";
-import { corpusEntry, installLibrary, waitControlled, waitReady } from "./helpers";
+import { afterRouteFrame, corpusEntry, installLibrary, storedMeta, waitControlled, waitReady } from "./helpers";
 
 const manifestBytes = readFileSync(path.join(DIST, "content/manifest.json"));
 const english = JSON.parse(manifestBytes.toString());
@@ -83,7 +83,8 @@ const language = (page: Page) => page.getByRole("combobox", { name: "Rules langu
 const preview = (page: Page) => page.getByRole("region", { name: "Language pack preview" });
 const alert = (page: Page) => page.getByRole("alert").filter({ hasText: "Couldn’t" });
 
-test("Translated entry text, previews and saved IDs work offline", async ({ page, context, server }, testInfo) => {
+test("Translated entry text, previews and saved IDs work offline", async ({ page, context, server, browserName }, testInfo) => {
+  test.setTimeout(180_000);
   const sample = process.env.GERMAN_READER_SAMPLE;
   test.skip(!sample, "Set GERMAN_READER_SAMPLE to the initial folder from scripts/german-reader-sample.py.");
   const burning = "ref/spell/burning-hands";
@@ -117,6 +118,7 @@ test("Translated entry text, previews and saved IDs work offline", async ({ page
   await expect(page.locator(".rich").getByText("Casting time", { exact: true })).toBeVisible();
   const link = page.getByRole("link", { name: "Reflexwurf", exact: true });
   await expect(link).toBeVisible();
+  await expect(page.locator("article.entry > .rich > p[lang=de]").first()).toContainText("Aus den Fingerspitzen");
   await link.hover();
   await expect(page.locator("#rule-link-preview")).toContainText("English fallback");
   await link.click();
@@ -126,6 +128,7 @@ test("Translated entry text, previews and saved IDs work offline", async ({ page
   await expect(heading).toContainText("Flammenfächer");
   await page.getByRole("button", { name: "Show English", exact: true }).click();
   await expect(heading).toHaveText("Burning Hands");
+  await expect(page.locator("article.entry > .rich > p").first()).toContainText("A cone of searing flame");
   await expect(link).toBeHidden();
   await page.getByRole("button", { name: "Show translation", exact: true }).click();
   await expect(link).toBeVisible();
@@ -135,6 +138,49 @@ test("Translated entry text, previews and saved IDs work offline", async ({ page
   await page.goto("#/entry/ref/spell/detect-magic");
   await expect(heading).toHaveText("Detect Magic");
   await expect(page.getByText("English fallback · No translation available", { exact: true })).toBeVisible();
+  await page.goto("#/entry/ref/spell/light");
+  await expect(heading.locator('[lang="de"]')).toHaveText("Lichtschein");
+  await expect(page.getByText("English fallback · Display fields", { exact: true })).toBeVisible();
+  await expect(page.getByText("English fallback · Text", { exact: true })).toBeVisible();
+
+  const drain = "ref/rule/ability-damage-drain";
+  const drainInBook = `#/entry/${drain}?book=core-rulebook`;
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto(drainInBook);
+  await expect(page.getByText("English fallback · Name", { exact: true })).toBeVisible();
+  await expect(page.locator("#h-sec-ability-drain")).toHaveText("Ability Drain");
+  await expect(page.getByText("English fallback · Section name", { exact: true })).toBeVisible();
+  const drainText = page.locator("article.entry > .rich > p[lang=de]");
+  await expect(drainText).toContainText("Ein Attributsentzug");
+  await expect(drainText.getByRole("link", { name: "Genesung" })).toHaveAttribute("href", "#/entry/ref/spell/restoration");
+  await drainText.scrollIntoViewIfNeeded();
+  await afterRouteFrame(page);
+  const beforeContinue = await page.evaluate(() => scrollY);
+  expect(beforeContinue).toBeGreaterThan(0);
+  await page.goto("#/");
+  await expect.poll(async () => {
+    const points = (await storedMeta(page, "continue_points")) as { entry_id: string; place?: unknown }[] | undefined;
+    return points?.find((point) => point.entry_id === drain)?.place;
+  }).toBeTruthy();
+  await page.locator(".home-continue").locator(`a[href="${drainInBook}"]`).click();
+  await expect(drainText).toBeVisible();
+  await expect.poll(async () => Math.abs(await page.evaluate(() => scrollY) - beforeContinue)).toBeLessThan(20);
+
+  const actions = "ref/rule/actions-in-combat";
+  await page.goto(`#/entry/${actions}`);
+  await expect(page.locator('#h-sec-action-types [lang="de"]')).toHaveText("Handlungen im Kampf");
+  await page.getByRole("button", { name: "Star a heading" }).click();
+  await page.getByRole("combobox", { name: "Heading to star" }).selectOption("sec-action-types");
+  const headingStar = page.locator(".heading-star").getByRole("button", { name: /Star .*Action Types/ });
+  await headingStar.click();
+  await expect(headingStar).toHaveAttribute("aria-pressed", "true");
+  await page.goto("#/");
+  const savedHeading = page.getByRole("region", { name: "Starred" }).getByRole("link", { name: /Handlungen im Kampf.*Action Types/ });
+  await expect(savedHeading).toHaveAttribute("href", `#/entry/${actions}?a=sec-action-types`);
+  await savedHeading.click();
+  await expect(page).toHaveURL(/a=sec-action-types/);
+  await expect(page.locator("#h-sec-action-types")).toHaveText("Handlungen im Kampf");
+
   await page.goto("#/entry/ref/spell/magic-missile");
   await expect(heading.locator('[lang="de"]')).toHaveText("Arkanes Geschoss");
   await expect(page.getByText("English fallback · Text", { exact: true })).toBeVisible();
@@ -158,7 +204,10 @@ test("Translated entry text, previews and saved IDs work offline", async ({ page
       await page.emulateMedia({ colorScheme });
       await expect(heading).toContainText("Flammenfächer");
       expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
-      await page.screenshot({ path: testInfo.outputPath(`reader-${width}-${colorScheme}.png`) });
+      // Playwright's screenshot stylesheet trips WebKit's real CSP guard.
+      if (browserName === "chromium") {
+        await page.screenshot({ path: testInfo.outputPath(`reader-${width}-${colorScheme}.png`) });
+      }
     }
   }
 

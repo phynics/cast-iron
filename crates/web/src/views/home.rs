@@ -80,8 +80,14 @@ fn duplicate_titles<'a>(titles: impl Iterator<Item = &'a str>) -> BTreeSet<Strin
 
 /// The name of a starred entry, with what tells it apart where the name does not.
 fn starred_name(library: &Library, row: &Starred, note: Option<&'static str>) -> AnyView {
+    let label = match &row.key.anchor {
+        Some(anchor) => {
+            super::translated::saved_heading(row.key.id.clone(), anchor.clone(), row.title.clone())
+        }
+        None => super::translated::saved_name(row.key.id.clone(), row.title.clone()),
+    };
     let body = view! {
-        <span>{super::translated::saved_name(row.key.id.clone(), row.title.clone())}</span>
+        <span>{label}</span>
         {note.map(|note| view! { " " <span class="home-count">{note}</span> })}
     };
     if let Some(anchor) = row.key.anchor.clone()

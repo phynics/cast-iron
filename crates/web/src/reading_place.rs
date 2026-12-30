@@ -150,6 +150,7 @@ fn measure() -> Option<Page> {
     let children = text.children();
     let pieces = (0..children.length())
         .filter_map(|index| children.item(index))
+        .filter(|child| !child.has_attribute("data-reading-place-ignore"))
         .map(|child| {
             let rect = child.get_bounding_client_rect();
             // A feature's heading sits in a row with its level.
