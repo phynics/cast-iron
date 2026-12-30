@@ -1,0 +1,17 @@
++++
+target = "ref/spell/magic-missile"
+source_locator = "cast-iron/german-reader-sample/magic-missile"
+source_revision = "1"
+edition = "original local acceptance fixture"
+rights_basis = "original"
+notice = "original"
+review = "reviewed"
+english_sha256 = "9b17525cd57ffc3eb1eae6a2463440bf228431a12662036362b34fb68fe3cf55"
++++
+{
+  "title": "Arkanes Geschoss",
+  "display": {
+    "range": "Mittel (100 Fuß + 10 Fuß pro Zauberstufe)",
+    "saving_throw": "Keiner"
+  }
+}

@@ -1,0 +1,13 @@
++++
+target = "ref/spell/light"
+source_locator = "cast-iron/german-reader-sample/light"
+source_revision = "1"
+edition = "original local acceptance fixture"
+rights_basis = "original"
+notice = "original"
+review = "reviewed"
+english_sha256 = "14b51a2354378dda1653a6dd864bc002f440c74ce759ae5d91f3eb888d0e9293"
++++
+{
+  "title": "Lichtschein"
+}

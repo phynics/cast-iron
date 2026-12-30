@@ -1,0 +1,6 @@
+format_version = 1
+locale = "de"
+revision = "german-reader-sample-1"
+
+[notices]
+original = "Cast Iron: eigens verfasste deutsche Testtexte für den lokalen Lesetest. Keine offizielle Übersetzung."
