@@ -328,7 +328,7 @@ installedTest("Mentioned in keeps only sections from active books", async ({ pag
   await expect(panel.locator('a[href="#/entry/ref/mystery/battle?a=combat-healer"]')).toHaveCount(1);
   await page.goto("#/entry/ref/class/barbarian");
   panel = await openPanel(page, "entry-backlinks");
-  let sections = panel.locator(".ref-line:has(#entry-backlinks-sections)");
+  const sections = panel.locator(".ref-line:has(#entry-backlinks-sections)");
   await expect(sections).toContainText("Fast Movement");
   await page.goto("#/entry/ref/ability/weapon-groups");
   panel = await openPanel(page, "entry-backlinks");
@@ -350,20 +350,26 @@ installedTest("Mentioned in keeps only sections from active books", async ({ pag
   await expect(panel.locator(".ref-line, a.ref-more").first()).toBeVisible();
   await expect(panel.locator("#entry-backlinks-sections")).toHaveCount(0);
 
-  // Core Rulebook off: Barbarian and Ranger lose their Core headings; active sources keep the
-  // panels visible.
+  // Other books can still link to these classes. Only the sections they cite should remain.
   await writeMeta(page, "disabled_books", ["core-rulebook"]);
   await page.reload();
   await waitReady(page);
-  await page.goto("#/entry/ref/class/barbarian");
-  panel = await openPanel(page, "entry-backlinks");
-  await expect(panel.locator(".ref-line, a.ref-more").first()).toBeVisible();
-  await expect(panel.locator("#entry-backlinks-sections")).toHaveCount(0);
-  await expect(panel.locator('a[href="#/entry/ref/class/barbarian?a=fast-movement"]')).toHaveCount(0);
-  await page.goto("#/entry/ref/class/ranger");
-  panel = await openPanel(page, "entry-backlinks");
-  await expect(panel.locator("#entry-backlinks-sections")).toHaveCount(0);
-  await expect(panel.locator('a[href="#/entry/ref/class/ranger?a=track"]')).toHaveCount(0);
+  for (const id of ["ref/class/barbarian", "ref/class/ranger"]) {
+    await page.goto(`#/entry/${id}`);
+    const mentions = await openPanel(page, "entry-backlinks");
+    await expect(mentions.locator(".ref-line, a.ref-more").first()).toBeVisible();
+    const anchors = new Set<string>();
+    for (const { source, anchor } of backlinks.get(id)!) {
+      const books = corpus.entries.get(source)!.source_ids;
+      if (anchor && books.some(book => book !== "core-rulebook")) anchors.add(anchor);
+    }
+    const headings = mentions.locator('ul[aria-labelledby="entry-backlinks-sections"] a');
+    await expect(headings).toHaveCount(anchors.size);
+    for (const anchor of anchors) {
+      await expect(mentions.locator(`a[href="#/entry/${id}?a=${anchor}"]`)).toHaveCount(1);
+    }
+    await expect(mentions.locator("#entry-backlinks-sections")).toHaveCount(anchors.size ? 1 : 0);
+  }
 });
 
 installedTest("Mentioned in follows revised feat text and restores the original when the book is off", async ({ page }) => {
