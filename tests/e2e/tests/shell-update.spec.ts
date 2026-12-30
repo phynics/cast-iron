@@ -476,6 +476,7 @@ test("App update waits for fresh consent when Resume discovers a replacement lib
 /** The disclosures of both rows that are not inside another one, by the text of their summary. */
 const notesNames = (page: Page) =>
   page.locator(".settings-page .release-notes:not(.release-notes .release-notes) > summary");
+const libraryOnly = "Only the rules library changed.";
 const appRow = (page: Page) => page.locator("section[aria-labelledby=about-app]");
 const libraryRow = (page: Page) => page.locator("section[aria-labelledby=about-library]");
 
@@ -496,20 +497,24 @@ test("Release notes of the installed app and library show offline, and Diagnosti
 
   // Closed at first, a full touch target, and opened by the keyboard.
   const summary = appRow(page).getByText(`What’s new in ${current.version}`, { exact: true });
-  const first = appRow(page).getByText(current.notes[0], { exact: true });
+  // Restrict the check to this release. Earlier releases can have the same fallback.
+  const first = appRow(page).locator(".release-notes > summary + p, .release-notes > summary + ul > li").first();
   await expect(first).toBeHidden();
   const target = appRow(page).locator(".release-notes > summary").first();
   expect((await target.boundingBox())!.height).toBeGreaterThanOrEqual(44);
   await target.focus();
   await page.keyboard.press("Enter");
   await expect(first).toBeVisible();
+  await expect(first).toHaveText(current.notes[0] ?? libraryOnly);
   await expect(summary).toBeVisible();
 
   const older = appRow(page).getByText("Earlier app releases", { exact: true });
   await expect(appRow(page).getByRole("heading", { level: 3 })).toHaveCount(0);
   await older.click();
   await expect(appRow(page).getByRole("heading", { level: 3 })).toHaveText(earlier.map((r) => new RegExp(`^${r.version} · `)));
-  await expect(appRow(page).getByText(earlier[0].notes[0], { exact: true })).toBeVisible();
+  const previous = appRow(page).locator("h3:first-of-type + p, h3:first-of-type + ul > li").first();
+  await expect(previous).toBeVisible();
+  await expect(previous).toHaveText(earlier[0].notes[0] ?? libraryOnly);
 
   await libraryRow(page).getByText(`What’s new in ${library[0].version}`, { exact: true }).click();
   await expect(libraryRow(page).getByRole("listitem").first()).toHaveText(library[0].notes[0]);
@@ -574,8 +579,9 @@ test("Release notes of a waiting app update list every skipped release before Re
   const sheet = page.getByRole("dialog", { name: "What changes in 2 app releases" });
   await expect(sheet.getByRole("heading", { level: 3 })).toHaveText(["99.2.0 · 3 Feb 2030", "99.1.1 · 2 Jan 2030"]);
   await expect(sheet.getByRole("listitem")).toHaveText(["A new tool."]);
-  await expect(sheet).toContainText("Only the rules library changed.");
-  await expect(sheet).not.toContainText(installed[0].notes[0]);
+  // The headings and list above exclude older app notes. A library-only install
+  // must not add a second copy of the skipped release's fallback either.
+  await expect(sheet.getByText(libraryOnly, { exact: true })).toHaveCount(1);
   await sheet.getByRole("button", { name: "Close", exact: true }).click();
   await expect(update.getByRole("button", { name: "Reload app", exact: true })).toBeVisible();
   expect(await server.requests()).toEqual([]);
