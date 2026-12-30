@@ -34,7 +34,7 @@ SPELL_NUMERIC_FIELDS = {
     "range": "range", "duration": "duration", "save": "saving_throw",
     "target": "Target", "spellArea": "Area", "spellEffect": "Effect",
 }
-NUMBER = re.compile(r"(?<![\d.,])(?:[+\-−–]\s*)?\d+(?:\s*[dDwW]\s*\d+|(?:[.,]\d+)+|/\d+)?%?")
+NUMBER = re.compile(r"(?<![\d.,])(?:[+\-−–]\s*)?\d+(?:\s*[dDwW]\s*\d+(?:\s*[+\-−–]\s*\d+)?|(?:[.,]\d+)+|/\d+)?%?")
 SPACE = re.compile(r"\s+")
 
 

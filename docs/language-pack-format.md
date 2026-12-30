@@ -1,4 +1,4 @@
-# Offline language pack format 1
+# Offline language pack formats
 
 Cast Iron's English library owns permanent `ref/` entry IDs, route and section keys, book membership,
 filters, mechanical values and saved data. A language pack supplies display overlays keyed by those IDs.
@@ -102,7 +102,7 @@ resolve to a permanent English ID and, if supplied, a canonical heading key in t
 destination may fall back to English. Render these nodes as typed content and escape every string.
 No inline HTML interpretation or raw URLs are part of the format.
 
-## Compiled pack
+## Compiled format 1
 
 ```sh
 cargo xtask language-pack digest generated/content ref/example
@@ -146,5 +146,61 @@ Use an overlay only for a matching digest and `reviewed` status. If a record is 
 stale, use English for the whole entry. If a usable record supplies only some fields or sections, use
 English for the missing units and label English fallback where it appears. Follow English links,
 anchors and saved IDs regardless of the selected locale. Reading must work without a network
-request. The prototype CLI verifies these eligibility rules and coverage. App installation, bilingual
-search and fallback labels are later reader work.
+request. The prototype CLI verifies these eligibility rules and coverage. App installation, search integration
+and fallback labels are later reader work.
+
+## Compiled format 2 local pilot
+
+The same editable format 1 input produces either compiled format. The original `compile` and
+`check` commands retain their format 1 behavior. Use the editable records to rebuild an existing
+format 1 pack into format 2. Each verifier applies its own layout. The reader handoff below
+uses format 2. Neither format changes the English content schema or index.
+
+```sh
+mkdir -p .cache/language-packs
+cargo xtask language-pack compile-pilot generated/content /local/editorial/de .cache/language-packs/de
+cargo xtask language-pack check-pilot generated/content .cache/language-packs/de
+cargo xtask language-pack lookup-pilot generated/content .cache/language-packs/de 'Example title'
+```
+
+Use a new directory under the repository's ignored `.cache/` or outside the repository. Keep
+the directory off publication paths. Every format 2 artifact has scope `local-pilot` and may
+contain material with pending rights. `reviewed` refers to equivalence to English. Source
+clearance and any publication format are separate decisions.
+
+The files use compact UTF-8 JSON before compression. The manifest has `format_version: 2`, `scope: "local-pilot"`, `locale`, `revision`,
+`base` and `coverage` with the same meanings as in format 1, `record_count` (all records), and a
+lexically sorted `files` inventory. Every row gives the exact stored `path`, `bytes` and `sha256`.
+Gzip rows additionally give decoded `bytes` and `sha256` in a `gzip` object.
+
+| Path | Contents |
+|---|---|
+| `entries-000000.json.gz`, etc. | Zero-indexed chunks of 16 typed format 1 records in increasing ID order across the entire pack. Only the last chunk can be shorter. A zero-record pack has no chunks. Draft and stale records remain available for local audit. |
+| `titles.json` | Rows of `target`, `english`, `localized`, sorted by ID. Only usable records with a localized title contribute a row. |
+| `lookup.json` | Map from normalized whole titles in either language to sorted, distinct permanent IDs. Trim and collapse Unicode whitespace and lowercase each word with Rust Unicode lowercase rules. Keep punctuation and diacritics. Two matching names for one ID yield one ID. A title collision across IDs keeps all IDs. |
+| `notices.json` | Map of notice keys to offline attribution and license text as provided by the editable pack. Every record, including drafts, references a key. |
+
+Chunks are single gzip members at level 6 with mtime zero, OS 255 and no original filename.
+Maximum stored size is 2 MiB per file, including the manifest. Maximum decoded size per chunk is
+1 MiB. Oversize input fails compilation. For local measurement, installed size sums all stored
+files including the manifest and assumes gzip is retained. The largest decoded chunk is a byte
+count, independent of the runtime's parsing overhead or peak memory.
+
+### Reader handoff
+
+1. Check format, local scope, and the hash and version fields of the exact English manifest.
+   Require the complete inventory and verify each file's stored size and hash. Bound decoding
+   by the advertised length and format limit, and check the decoded size and hash.
+2. Read typed chunks in order, checking each target, anchored link, notice, section and display
+   field against English. Build the ID-to-chunk map while visiting the chunks. Recompute coverage
+   and the title sidecars using digest and review eligibility before making the pack available.
+   The native `check-pilot` command is the reference verifier. The digests detect corruption and
+   bind the English base. Source authenticity would require a separate trusted distribution path.
+3. Keep the English index active and combine its results with optional title hits by English ID.
+   `lookup-pilot` demonstrates exact normalized title lookup after verification. It prints a JSON
+   array of IDs for a hit and `null` for a miss. English-only entries stay in the English index.
+4. Render only usable fields and resolve every destination and fragment against English. Retain
+   English fallback when a pack fails verification or a record lacks an eligible overlay. The
+   original fixture demonstrates a localized table linking to an English-only entry and anchor.
+5. Keep the pilot outside default installation, site assets and Prepared HTML. Milestone B owns
+   explicit install, activation, rollback, storage and offline reader behavior.

@@ -58,6 +58,12 @@ cargo xtask <command>
                              Compile editable records against an exact English library
   language-pack check <english dir> <pack dir>
                              Verify an offline pack against an exact English library
+  language-pack compile-pilot <english dir> <source dir> <new local output dir>
+                             Compile the chunked local pilot, including draft records.
+  language-pack check-pilot <english dir> <pack dir>
+                             Verify the pilot and report stored and decoded sizes.
+  language-pack lookup-pilot <english dir> <pack dir> <title>
+                             Verify the pilot and match a whole title in either language.
   build-site                 Build dist/ from generated/content (dist/content gets the manifest
                              and the stored .gz files only). Every address in dist/ is
                              relative, so the site runs in any folder of a host

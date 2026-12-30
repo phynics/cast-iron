@@ -1,4 +1,5 @@
 mod format;
+mod pilot;
 
 use crate::{Result, read_library_file};
 use cast_iron_schema::{ContentManifest, EntryId, RuleEntry, manifest_check::validate_manifest};
@@ -27,6 +28,17 @@ pub(super) fn command(args: &[String]) -> Result {
             compile(Path::new(english), Path::new(source), Path::new(output))
         }
         [action, english, pack] if action == "check" => check(Path::new(english), Path::new(pack)),
+        [action, english, source, output] if action == "compile-pilot" => {
+            pilot::compile(Path::new(english), Path::new(source), Path::new(output))
+        }
+        [action, english, pack] if action == "check-pilot" => {
+            pilot::check(Path::new(english), Path::new(pack)).map(|_| ())
+        }
+        [action, english, pack, title] if action == "lookup-pilot" => {
+            let lookup = pilot::check(Path::new(english), Path::new(pack))?;
+            println!("{}", String::from_utf8_lossy(&json(&lookup.find(title))?));
+            Ok(())
+        }
         _ => Err("see cargo xtask help for language-pack usage".into()),
     }
 }
@@ -153,6 +165,24 @@ fn english_base(dir: &Path) -> Result<(Base, Option<String>, English)> {
 
 fn compile(english: &Path, source: &Path, output: &Path) -> Result {
     let (base, _, entries) = english_base(english)?;
+    let (pack, records) = read_source(source)?;
+    let coverage = format::validate_records(&pack, &entries, &records)?;
+    let payload = json(&records)?;
+    let manifest = Manifest {
+        pack,
+        base,
+        coverage,
+        files: vec![inventory(&payload)],
+    };
+    write_pack(output, &manifest, [(RECORDS, payload)])?;
+    println!(
+        "compiled {} pack: {:?}",
+        manifest.pack.locale, manifest.coverage
+    );
+    Ok(())
+}
+
+fn read_source(source: &Path) -> Result<(SourcePack, Vec<Record>)> {
     let pack: SourcePack = read_toml(&source.join("pack.toml"))?;
     pack.validate()?;
     let dir = source.join("records");
@@ -173,25 +203,22 @@ fn compile(english: &Path, source: &Path, output: &Path) -> Result {
             return Err(format!("{}: duplicate target {id}", path.display()));
         }
     }
-    let records: Vec<_> = by_id.into_values().collect();
-    let coverage = format::validate_records(&pack, &entries, &records)?;
-    let payload = json(&records)?;
-    let manifest = Manifest {
-        pack,
-        base,
-        coverage,
-        files: vec![inventory(&payload)],
-    };
-    let manifest_bytes = json(&manifest)?;
+    Ok((pack, by_id.into_values().collect()))
+}
+
+fn write_pack<P: AsRef<Path>>(
+    output: &Path,
+    manifest: &impl serde::Serialize,
+    files: impl IntoIterator<Item = (P, Vec<u8>)>,
+) -> Result {
+    let manifest_bytes = json(manifest)?;
     // The manifest is written last. A partial output cannot pass the reader's check.
     fs::create_dir(output).map_err(|e| format!("{}: {e}", output.display()))?;
-    fs::write(output.join(RECORDS), payload).map_err(|e| e.to_string())?;
-    fs::write(output.join("manifest.json"), manifest_bytes).map_err(|e| e.to_string())?;
-    println!(
-        "compiled {} pack: {:?}",
-        manifest.pack.locale, manifest.coverage
-    );
-    Ok(())
+    for (path, payload) in files {
+        let path = output.join(path);
+        fs::write(&path, payload).map_err(|e| format!("{}: {e}", path.display()))?;
+    }
+    fs::write(output.join("manifest.json"), manifest_bytes).map_err(|e| e.to_string())
 }
 
 fn inventory(payload: &[u8]) -> Inventory {

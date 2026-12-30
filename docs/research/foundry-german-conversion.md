@@ -115,3 +115,39 @@ stale case use the original fixtures above. No human review time or equivalence 
 The native compile and check reported 29 drafts and zero usable overlays. Both editable runs
 and both compiled runs compared byte for byte. The Fireball digest from the conversion context
 matched the standalone native digest command.
+
+## Compile and verify the chunked pilot
+
+For [#1385](https://github.com/phynics/cast-iron/issues/1385), use the fresh editable results
+from the conversion above, or the two corrected editable directories from #1384. Use the same
+verified English library that supplied the conversion context. Run these commands inside the
+development shell. Place `pilot_dir` outside the repository or under its ignored `.cache/`.
+
+```sh
+for run in a b; do
+  cargo xtask language-pack compile-pilot generated/content \
+    "$pilot_dir/editable-$run" "$pilot_dir/pilot-$run"
+  cargo xtask language-pack check-pilot generated/content "$pilot_dir/pilot-$run"
+done
+diff -r "$pilot_dir/pilot-a" "$pilot_dir/pilot-b"
+cargo xtask language-pack lookup-pilot generated/content "$pilot_dir/pilot-a" Fireball
+```
+
+The Foundry name lookup returns `null` because all 29 records are drafts. The signed dice
+modifier regression test checks that `2d4+1` matches `2W4 + 1` and differs from `2W4-1`.
+The original German fixture proves that its English and German titles resolve to the same
+permanent ID and that an anchored table link still reaches its English destination. The
+Japanese fixture exercises non-Latin lookup. Run the original fixtures through
+`heavy cargo xtask check`. The [compiled format](../language-pack-format.md#compiled-format-2-local-pilot)
+documents the activation and fallback contract for Milestone B.
+
+To verify the English payload, run `heavy cargo xtask build-site` and
+`heavy cargo xtask single-file` both before and after compiling the pilot in the same checkout.
+Capture and compare sorted file hashes from `generated/content/`, `dist/`, and the top-level
+`target/single-file/prepared-cast-iron-*.html` after each build.
+
+```sh
+find dist generated/content target/single-file -type f \
+  \( -path 'dist/*' -o -path 'generated/content/*' -o -name 'prepared-cast-iron-*.html' \) \
+  -print0 | sort -z | xargs -0 sha256sum
+```
