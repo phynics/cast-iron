@@ -130,6 +130,10 @@ struct Section {
 #[derive(Debug, Deserialize, Serialize)]
 #[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
 enum BodyBlock {
+    List {
+        ordered: bool,
+        items: Vec<Vec<BodyBlock>>,
+    },
     Paragraph {
         content: Vec<Inline>,
     },
@@ -142,6 +146,7 @@ enum BodyBlock {
 #[derive(Debug, Deserialize, Serialize)]
 #[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
 enum Inline {
+    Break,
     Text {
         text: String,
     },
@@ -193,7 +198,7 @@ pub(super) fn validate_records(
     Ok(coverage)
 }
 
-fn resolve<'a>(english: &'a English, id: &EntryId) -> Result<&'a RuleEntry> {
+pub(super) fn resolve<'a>(english: &'a English, id: &EntryId) -> Result<&'a RuleEntry> {
     english
         .get(id)
         .filter(|_| id.as_str().starts_with("ref/"))
@@ -297,13 +302,43 @@ fn validate_span(english_span: &[Block], body: &[BodyBlock], english: &English) 
         .iter()
         .position(|block| matches!(block, Block::Heading { .. }))
         .unwrap_or(english_span.len());
-    if end == 0 || !keyed_headings(&english_span[..end]).is_empty() || body.is_empty() {
-        return Err(
-            "a body must replace nonempty English blocks without replacing headings".into(),
-        );
+    let span = &english_span[..end];
+    let leading_stats = span
+        .iter()
+        .take_while(|block| matches!(block, Block::StatBlock { .. }))
+        .count();
+    let prose = &span[leading_stats..];
+    if prose.is_empty() || !prose.iter().all(replaceable) {
+        return Err("body requires replaceable English prose after any leading stat blocks".into());
+    }
+    validate_blocks(body, english)
+}
+
+fn replaceable(block: &Block) -> bool {
+    match block {
+        Block::Paragraph { .. } | Block::Table(_) => true,
+        Block::List { items, .. } => items.iter().flatten().all(replaceable),
+        Block::Heading { .. }
+        | Block::Quote { .. }
+        | Block::StatBlock { .. }
+        | Block::EntryLink { .. } => false,
+    }
+}
+
+fn validate_blocks(body: &[BodyBlock], english: &English) -> Result {
+    if body.is_empty() {
+        return Err("empty localized body or list item".into());
     }
     for block in body {
         match block {
+            BodyBlock::List { items, .. } => {
+                if items.is_empty() {
+                    return Err("empty localized list".into());
+                }
+                for item in items {
+                    validate_blocks(item, english)?;
+                }
+            }
             BodyBlock::Paragraph { content } => validate_text(content, english)?,
             BodyBlock::Table { headings, rows } => {
                 if headings.is_empty()
@@ -330,7 +365,7 @@ fn validate_text(content: &[Inline], english: &English) -> Result {
     for item in content {
         match item {
             Inline::Text { text } if text.is_empty() => return Err("empty text node".into()),
-            Inline::Text { .. } => {}
+            Inline::Text { .. } | Inline::Break => {}
             Inline::Emphasis { content } | Inline::Strong { content } => {
                 validate_text(content, english)?
             }
@@ -352,4 +387,75 @@ fn validate_text(content: &[Inline], english: &English) -> Result {
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use cast_iron_schema::Inline as EnglishInline;
+
+    #[test]
+    fn overlays_leave_structural_blocks_in_english() {
+        let english = English::new();
+        let localized = [BodyBlock::Paragraph {
+            content: vec![Inline::Text {
+                text: "Klang".into(),
+            }],
+        }];
+        let stats = Block::StatBlock {
+            title: None,
+            rows: vec![],
+        };
+        let prose = Block::Paragraph {
+            style: Default::default(),
+            content: vec![EnglishInline::text("Sound")],
+        };
+        let heading = Block::Heading {
+            level: 2,
+            anchor: None,
+            content: vec![EnglishInline::text("Notes")],
+        };
+        let child = Block::EntryLink {
+            target: EntryId::parse("ref/bell").unwrap(),
+            title: "Sound".into(),
+        };
+        let list = |block| Block::List {
+            ordered: false,
+            items: vec![vec![block]],
+        };
+
+        assert!(validate_span(&[stats.clone(), prose.clone()], &localized, &english).is_ok());
+        assert!(
+            validate_span(
+                &[list(prose.clone()), heading.clone()],
+                &localized,
+                &english
+            )
+            .is_ok()
+        );
+        for span in [
+            vec![],
+            vec![stats.clone()],
+            vec![prose.clone(), stats.clone()],
+            vec![stats.clone(), prose.clone(), child],
+            vec![prose.clone(), list(heading)],
+            vec![list(stats)],
+            vec![Block::Quote {
+                content: vec![prose],
+            }],
+        ] {
+            assert!(
+                validate_span(&span, &localized, &english).is_err(),
+                "{span:?}"
+            );
+        }
+
+        for items in [vec![], vec![vec![]]] {
+            let invalid = [BodyBlock::List {
+                ordered: false,
+                items,
+            }];
+            assert!(validate_blocks(&invalid, &english).is_err());
+        }
+    }
 }

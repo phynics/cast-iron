@@ -15,9 +15,7 @@ pub(super) fn command(args: &[String]) -> Result {
         [action, english, id] if action == "digest" => {
             let (_, entries) = english_base(Path::new(english))?;
             let id = EntryId::parse(id.as_str()).map_err(|e| e.to_string())?;
-            let entry = entries
-                .get(&id)
-                .ok_or_else(|| format!("unknown English ID {id}"))?;
+            let entry = format::resolve(&entries, &id)?;
             println!("{}", review_digest(entry)?);
             Ok(())
         }

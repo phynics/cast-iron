@@ -11,8 +11,10 @@ fn english(dir: &Path) {
             "source_ids": ["fixture"], "provenance": [], "license_refs": [],
             "fields": { "kind": "feat", "benefit": "The bell chimes once." },
             "body": [
+                { "t": "stat_block", "rows": [] },
                 { "t": "paragraph", "content": [{ "t": "text", "v": "The bell chimes once." }] },
                 { "t": "heading", "level": 2, "anchor": "sounds", "content": [{ "t": "text", "v": "Sounds" }] },
+                { "t": "stat_block", "rows": [] },
                 { "t": "paragraph", "content": [{ "t": "text", "v": "A high note." }] }
             ]
         },
@@ -100,9 +102,29 @@ fn original_language_packs_round_trip_and_fail_closed() {
         "ref/bell",
         &json!({
             "title": "ブリキの鐘",
-            "body": [{"type": "paragraph", "content": [{"type": "link", "target": "ref/lantern", "label": "紙の灯籠"}]}]
+            "body": [{"type": "list", "ordered": false, "items": [[{"type": "paragraph", "content": [{"type": "link", "target": "ref/lantern", "label": "紙の灯籠"}, {"type": "break"}, {"type": "text", "text": "明かり"}]}]]}]
         }),
     );
+    let lantern_digest = review_digest(
+        entries
+            .get(&EntryId::parse("ref/lantern").unwrap())
+            .unwrap(),
+    )
+    .unwrap();
+    let bell = source.join("records/bell.translation");
+    let bell_source = read(&bell).unwrap();
+    edit(
+        &source,
+        "ja",
+        &lantern_digest,
+        "ref/lantern",
+        &json!({"title": "紙の灯籠"}),
+    );
+    let lantern = fs::read_to_string(&bell)
+        .unwrap()
+        .replace("reviewed", "draft");
+    fs::write(source.join("records/a-lantern.translation"), lantern).unwrap();
+    fs::write(bell, bell_source).unwrap();
     compile(&base, &source, &ja).unwrap();
     check(&base, &ja).unwrap();
     for pack in [&de, &ja] {
@@ -113,6 +135,32 @@ fn original_language_packs_round_trip_and_fail_closed() {
     }
     let payload = read(&ja.join(RECORDS)).unwrap();
     assert!(String::from_utf8_lossy(&payload).contains("紙の灯籠"));
+
+    let ordered: Value = serde_json::from_slice(&payload).unwrap();
+    assert_eq!(ordered[0]["metadata"]["target"], "ref/bell");
+    assert_eq!(ordered[1]["metadata"]["target"], "ref/lantern");
+    let ja_manifest: Value =
+        serde_json::from_slice(&read(&ja.join("manifest.json")).unwrap()).unwrap();
+    assert_eq!(ja_manifest["coverage"]["translated_entries"], 1);
+    assert_eq!(ja_manifest["coverage"]["draft"], 1);
+    assert_eq!(ja_manifest["coverage"]["titles"], 1);
+    fs::remove_file(source.join("records/a-lantern.translation")).unwrap();
+    let invalid_pack = dir.join("invalid-pack");
+    fs::create_dir(&invalid_pack).unwrap();
+    let mut invalid_manifest = ja_manifest.clone();
+    invalid_manifest["coverage"]["draft"] = json!(0);
+    fs::write(invalid_pack.join("manifest.json"), json(&invalid_manifest).unwrap()).unwrap();
+    fs::write(invalid_pack.join(RECORDS), &payload).unwrap();
+    assert!(check(&base, &invalid_pack).unwrap_err().contains("coverage does not match"));
+
+    let mut reordered: Vec<Record> = parse(Path::new(RECORDS), &payload).unwrap();
+    reordered.reverse();
+    let reordered = json(&reordered).unwrap();
+    invalid_manifest["files"] = json!([inventory(&reordered)]);
+    fs::write(invalid_pack.join("manifest.json"), json(&invalid_manifest).unwrap()).unwrap();
+    fs::write(invalid_pack.join(RECORDS), reordered).unwrap();
+    assert!(check(&base, &invalid_pack).unwrap_err().contains("unsorted target"));
+
 
     let other = dir.join("different-base");
     english(&other);

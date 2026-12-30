@@ -69,27 +69,33 @@ unresolved rights. Redistribution requires a separate source decision and applic
 At least one of `title`, `body`, `sections` or `display` must contribute a value.
 
 - `title` is a plain-text entry title.
-- `body` replaces the initial run of blocks up to the first top-level English heading, or the
-  entire body of an entry without headings. A body array must be nonempty and replace a nonempty
-  English span. A span with nested headings stays in English.
+- `body` overlays the initial span before the first top-level English heading. If there is no
+  top-level heading, the span is the entire body.
 - `sections` maps final English heading keys to an optional plain-text `title` and an optional
   typed `body`. Use the keys computed by [the canonical heading traversal](../crates/schema/src/headings.rs),
-  including any disambiguation suffixes. Each mapping contributes at least one value. A section
-  body replaces the blocks after a top-level heading up to the next top-level heading of any
-  depth, with the same restrictions as the initial body. Section headings keep their English keys,
-  order and levels even when their labels change. Resolve links through English keys before
-  substituting text.
+  including disambiguation suffixes. Each mapping contributes at least one value. For a top-level
+  heading, a section body overlays the span after that heading and before the next top-level
+  heading of any level, or the end of the entry. A nested heading can receive a title overlay.
+  Keep English heading keys, order and levels. Resolve links before substituting any labels.
 - `display` maps keys to plain-text wording. Version 1 supports existing spell fields
   `casting_time`, `components`, `range`, `duration`, `saving_throw` and `spell_resistance`, and
   existing feat fields `prerequisites`, `benefit`, `normal` and `special`. Use English values in
   calculations, filters, route generation and any logic that infers mechanics, even if this wording
   renders on screen.
 
+For each body span, keep all consecutive leading top-level English stat blocks in place. Replace
+the entire remainder only if it is nonempty and consists exclusively of paragraphs, tables and
+lists with recursively replaceable contents. An entry link, quote, nested heading, or stat block
+after prose or inside a list makes the whole span ineligible. A stats-only or empty span is also
+ineligible. Omit its body overlay to keep the original English blocks. Spell effect rows and
+typed effect values stay English in format 1.
+
 Body blocks are `paragraph` with a `content` inline array, or `table` with `headings` (one row)
 and `rows` (one or more data rows). A table row is an array of cells of the same width as the
-headings. A cell is an inline array and may be empty.
+headings. A cell is an inline array and may be empty. A `list` takes an `ordered` boolean and
+a nonempty `items` array, with each item a nonempty array of body blocks.
 
-Inline nodes use `type` of `text` with a `text` string, `emphasis` or `strong` with a nested
+Inline nodes use `type` of `text` with a `text` string, `break` with no fields, `emphasis` or `strong` with a nested
 `content` array, or `link` with `target`, plain-text `label` and optional `anchor`. A link must
 resolve to a permanent English ID and, if supplied, a canonical heading key in that entry. Its
 destination may fall back to English. Render these nodes as typed content and escape every string.
