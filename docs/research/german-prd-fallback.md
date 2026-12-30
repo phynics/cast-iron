@@ -6,21 +6,21 @@ The sample yielded **three direct feat candidates and five partial Core spell fa
 
 ## Inputs and denominators
 
-The English reference was the supplied [Cast Iron Data v1.2.2 archive](https://github.com/phynics/cast-iron-data/tree/87ffd701b687fe3e5b1e4c65af32c6d818720fa4), with archive SHA-256 `f66a06997da78bdd5f214ccc110f264ae625cc2cd4964e124d606d07cb6332be`. The comparison used its entry IDs, typed fields, bodies and links. The supplied read-only [#1382](https://github.com/phynics/cast-iron/issues/1382) report `dprd-study.json` (SHA-256 `8215b9826b4100994b674debc586f4b6ceaef9b65435c757ded4d115985076dd`) supplies the study population and Foundry status, using PF1 v11.11 and pf1e-de 11.5.2. DPRD references were read individually on the date above. Book labels identify the source chapter, and German printing numbers and immutable page revisions were unavailable in the pages examined.
+The English reference was the supplied [Cast Iron Data v1.2.2 archive](https://github.com/phynics/cast-iron-data/tree/87ffd701b687fe3e5b1e4c65af32c6d818720fa4), with archive SHA-256 `f66a06997da78bdd5f214ccc110f264ae625cc2cd4964e124d606d07cb6332be`. The comparison used its entry IDs, typed fields, bodies and links. The supplied read-only [#1382](https://github.com/phynics/cast-iron/issues/1382) report `english.json` (SHA-256 `b8d0fadddd748e288a0a7c98c0373b08dc795bd921c6e3ddc8195508f282e12a`) supplies the study population and Foundry status, using PF1 v11.11 and pf1e-de 11.5.2. Filter on `baseline == "remaining"`. DPRD references were read individually on the date above. Book labels identify the source chapter, and German printing numbers and immutable page revisions were unavailable in the pages examined.
 
-The English baseline is 3,030 spells and 3,659 feats. Of those, 11 spells and 3,300 feats remained after the dedicated pack exact and sorted-word comparisons. The handoff narrows this to 10 spells and 3,239 feats, retaining four spell and two feat rows flagged for Foundry-first review. The full English report supplies the seventh Core spell family, Summon Monster, whose cross-pack hit put it outside the handoff. All 313 dedicated English feat titles and 3,029 dedicated English spell titles have a German key. None of the sampled rows is marked as a missing translation in the handoff. A missing exact English title in Foundry supplies evidence about inventory, while an actual missing translation requires an English base record and an absent localization key or field.
+The English baseline is 3,030 spells and 3,659 feats. Of those, 11 spells and 3,300 feats remained after the dedicated pack exact and sorted-word comparisons. All 3,311 form the study denominator. This includes 63 feats and one spell with exact titles elsewhere in Foundry. Those cross-pack hits are leads whose identity and translation fields still require review. The initial `dprd-study.json` handoff contained 3,249 rows and omitted 62 of those English IDs, including Summon Monster. The separate Summon Monster control below counts as one examined Core ID. All 313 dedicated English feat titles and 3,029 dedicated English spell titles have a German key. None of the sampled rows is marked as a missing translation in the handoff. A missing exact English title in Foundry supplies evidence about inventory, while an actual missing translation requires an English base record and an absent localization key or field.
 
 | Handoff stratum | Study IDs | Examined | Unexamined |
 | --- | ---: | ---: | ---: |
-| Core spells | 6 | 6 | 0 |
+| Core spells | 7 | 7 | 0 |
 | Other spells | 4 | 0 | 4 |
-| Feats associated with Advanced Player’s Guide | 134 | 2 | 132 |
-| Feats associated with Ultimate Magic | 107 | 1 | 106 |
+| Feats associated with Advanced Player’s Guide | 139 | 2 | 137 |
+| Feats associated with Ultimate Magic | 109 | 1 | 108 |
 | Feats associated with Mythic Adventures | 180 | 1 | 179 |
-| All feats | 3,239 | 4 | 3,235 |
-| Total | 3,249 | 10 | 3,239 |
+| All feats | 3,300 | 4 | 3,296 |
+| Total | 3,311 | 11 | 3,300 |
 
-Book tallies count associations and can overlap. The four unexamined spells are Contact Entity, Malediction (hero points), Pattern Recognition and Thorn Snare. The feats were selected for the two requested cases and two later-book checks, so the sample cannot estimate whole-library coverage. One additional Core control sits outside the denominator. Individual variants were spot-checked as evidence for family IDs and contribute no extra IDs to the count.
+Book tallies count associations and can overlap. The four unexamined spells are Contact Entity, Malediction (hero points), Pattern Recognition and Thorn Snare. The feats were selected for the two requested cases and two later-book checks, so the sample cannot estimate whole-library coverage. The examined column includes the separate Core control. Individual variants were spot-checked as evidence for family IDs and contribute no extra IDs to the count.
 
 ## Sample ledger
 
@@ -39,7 +39,7 @@ Direct candidates have enough evidence to identify the rule and its main fields.
 | `ref/spell/beast-shape` | Core Rulebook / [DPRD rank I](https://prd.5footstep.de/Grundregelwerk/Zauber/Bestiengestalt#Bestiengestalt-I), [rank II](https://prd.5footstep.de/Grundregelwerk/Zauber/Bestiengestalt-II) | Rank I has personal target, one minute per level and small/medium forms. II extends the available sizes and abilities. The family page also carries a mythic section. | Partial. Review Foundry I–IV first. Keep rank and mythic sections distinct and verify family title, levels and links independently, including the English Magical Beast Shape, Share Shape and Animal Shapes references. |
 | `ref/spell/summon-natures-ally` | Core Rulebook / [DPRD family page](https://prd.5footstep.de/Grundregelwerk/Zauber/Verb%C3%BCndeten-der-Natur-herbeizaubern), [rank II](https://prd.5footstep.de/Grundregelwerk/Zauber/Verb%C3%BCndeten-der-Natur-herbeizaubern-II) | Rank I gives the shared summoning body and creature list. Rank II gives the choice of one creature from its own list or 1d3 from rank I. The English family links to numbered entries and Summon Kami. | Partial. Review Foundry I–IX first. Rank tables, class list and the extra English link require their own comparison. |
 
-The out-of-denominator control, `ref/spell/summon-monster` (Core Rulebook), has Foundry I–IX leads and the cross-pack title hit `pf1.class-abilities.caNEmbCtoHA7NYtZ`. The [DPRD rank I section](https://prd.5footstep.de/Grundregelwerk/Zauber/Monster-herbeizaubern#Monster-herbeizaubern-I) has a title, casting fields, body and creature table. [Rank V](https://prd.5footstep.de/Grundregelwerk/Zauber/Monster-herbeizaubern-V) refers back to I and adds rank-specific creature choices. Verify the cross-pack record kind and the numbered variant mappings independently. The extended class list and any later additions remain unreviewed for this family.
+The cross-pack control, `ref/spell/summon-monster` (Core Rulebook), has Foundry I–IX leads and the cross-pack title hit `pf1.class-abilities.caNEmbCtoHA7NYtZ`. The [DPRD rank I section](https://prd.5footstep.de/Grundregelwerk/Zauber/Monster-herbeizaubern#Monster-herbeizaubern-I) has a title, casting fields, body and creature table. [Rank V](https://prd.5footstep.de/Grundregelwerk/Zauber/Monster-herbeizaubern-V) refers back to I and adds rank-specific creature choices. Verify the cross-pack record kind and the numbered variant mappings independently. The extended class list and any later additions remain unreviewed for this family.
 
 ## Review precedence
 
