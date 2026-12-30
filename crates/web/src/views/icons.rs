@@ -336,3 +336,15 @@ pub fn nav(label: &'static str) -> impl IntoView {
         </svg>
     }
 }
+
+/// Open book with a bookmark for the original printing.
+#[cfg(not(feature = "single-file"))]
+pub fn original_text() -> impl IntoView {
+    view! {
+        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor"
+            stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M12 6Q7 3 2 5v14q5-2 10 1 5-3 10-1V5q-5-2-10 1v14"/>
+            <path d="M16 4.5v8l2-1.5 2 1.5v-8"/>
+        </svg>
+    }
+}

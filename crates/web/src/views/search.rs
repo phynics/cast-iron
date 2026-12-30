@@ -2787,7 +2787,7 @@ impl Rows {
                 .into_any(),
                 (true, None) => view! {
                     <span lang="en">{english}</span>
-                    <small class="hit-other-name">"English fallback"</small>
+                    {super::translated::fallback("English fallback")}
                 }
                 .into_any(),
                 (false, None) => english.into_any(),

@@ -122,7 +122,17 @@ test("Translated entry text, previews and saved IDs work offline", async ({ page
   await expect(heading.locator('[lang="de"]')).toHaveText("Flammenfächer");
   await expect(heading.locator('[lang="en"]')).toHaveText("Burning Hands");
   await expect(page.getByText("1 Standardaktion", { exact: true })).toHaveAttribute("lang", "de");
-  await expect(page.getByRole("definition").filter({ hasText: "English fallback" }).first()).toBeVisible();
+  expect(await heading.evaluate((node) => {
+    const size = (element: Element) => parseFloat(getComputedStyle(element).fontSize);
+    return size(node.querySelector('[lang="en"]')!) < size(node.querySelector('[lang="de"]')!);
+  })).toBe(true);
+  await expect(page.locator(".stat-block .rule-language-fallback")).toHaveCount(4);
+  await expect(page.locator(".stat-row .rule-language-fallback")).toHaveCSS("text-indent", "0px");
+  await expect(page.locator(".stat-block").getByTitle("English fallback").first()).toBeVisible();
+  await expect(page.locator(".translated-fields")).toHaveCount(0);
+  await expect(page.locator(".stat-block")).not.toContainText("1 standard action");
+  await expect(page.getByText("Casting time", { exact: true })).toHaveCount(1);
+  await expect(page.getByRole("button", { name: "Original" }).locator("svg")).toBeVisible();
   await expect(page.locator(".rich").getByText("Casting time", { exact: true })).toBeVisible();
   const link = page.getByRole("link", { name: "Reflexwurf", exact: true });
   await expect(link).toBeVisible();
@@ -135,33 +145,43 @@ test("Translated entry text, previews and saved IDs work offline", async ({ page
   await expect(page.locator("#rule-link-preview")).toContainText("English fallback");
   await link.click();
   await expect(page).toHaveURL(new RegExp(saves));
-  await expect(page.getByText("English fallback · No translation available", { exact: true })).toBeVisible();
+  await expect(page.getByTitle("English fallback · No translation available", { exact: true })).toBeVisible();
   await page.goBack();
   await expect(heading).toContainText("Flammenfächer");
-  await page.getByRole("button", { name: "Show English", exact: true }).click();
+  await page.getByRole("button", { name: "Original", exact: true }).click();
   await expect(heading).toHaveText("Burning Hands");
+  await expect(page.locator(".stat-block")).toContainText("1 standard action");
+  await expect(page.locator(".stat-block .rule-language-fallback")).toHaveCount(0);
   await expect(page.locator("article.entry > .rich > p").first()).toContainText("A cone of searing flame");
   await expect(link).toBeHidden();
-  await page.getByRole("button", { name: "Show translation", exact: true }).click();
+  await page.getByRole("button", { name: "Translation", exact: true }).click();
   await expect(link).toBeVisible();
 
   await page.locator(".bookmark-toggle").click();
   await expect(page.locator(".bookmark-toggle")).toHaveAttribute("aria-pressed", "true");
   await page.goto("#/entry/ref/spell/detect-magic");
   await expect(heading).toHaveText("Detect Magic");
-  await expect(page.getByText("English fallback · No translation available", { exact: true })).toBeVisible();
+  await expect(page.getByTitle("English fallback · No translation available", { exact: true })).toBeVisible();
   await page.goto("#/entry/ref/spell/light");
   await expect(heading.locator('[lang="de"]')).toHaveText("Lichtschein");
-  await expect(page.getByText("English fallback · Display fields", { exact: true })).toBeVisible();
-  await expect(page.getByText("English fallback · Text", { exact: true })).toBeVisible();
+  await expect(page.getByTitle("English fallback · Display fields", { exact: true })).toBeVisible();
+  await expect(page.getByTitle("English fallback · Text", { exact: true })).toBeVisible();
+
+  await page.goto("#/entry/ref/feat/improved-initiative");
+  await expect(heading.locator('[lang="de"]')).toHaveText("Schneller kampfbereit");
+  const benefit = page.locator(".translated-fields dd");
+  await expect(benefit).toBeHidden();
+  await page.getByText("Translated fields", { exact: true }).click();
+  await expect(benefit).toBeVisible();
+  await expect(benefit).toHaveText("Du erhältst +4 auf Initiativewürfe.");
 
   const drain = "ref/rule/ability-damage-drain";
   const drainInBook = `#/entry/${drain}?book=core-rulebook`;
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto(drainInBook);
-  await expect(page.getByText("English fallback · Name", { exact: true })).toBeVisible();
+  await expect(page.getByTitle("English fallback · Name", { exact: true })).toBeVisible();
   await expect(page.locator("#h-sec-ability-drain")).toHaveText("Ability Drain");
-  await expect(page.getByText("English fallback · Section name", { exact: true })).toBeVisible();
+  await expect(page.getByTitle("English fallback · Section name", { exact: true })).toBeVisible();
   const drainText = page.locator("article.entry > .rich > p[lang=de]");
   await expect(drainText).toContainText("Ein Attributsentzug");
   await expect(drainText.getByRole("link", { name: "Genesung" })).toHaveAttribute("href", "#/entry/ref/spell/restoration");
@@ -195,12 +215,17 @@ test("Translated entry text, previews and saved IDs work offline", async ({ page
 
   await page.goto("#/entry/ref/spell/magic-missile");
   await expect(heading.locator('[lang="de"]')).toHaveText("Arkanes Geschoss");
-  await expect(page.getByText("English fallback · Text", { exact: true })).toBeVisible();
+  await expect(page.locator(".stat-block")).toContainText("Mittel (100 Fuß + 10 Fuß pro Zauberstufe)");
+  await expect(page.locator(".stat-block")).not.toContainText("100 ft.");
+  await expect(page.locator(".stat-under")).toContainText("Spell resistance");
+  await expect(page.getByTitle("English fallback · Text", { exact: true })).toBeVisible();
   await page.goto("#/settings");
   await language(page).selectOption("english");
   await expect(page.getByText("English selected.", { exact: true })).toBeVisible();
   await page.goto(`#/entry/${burning}`);
   await expect(heading).toHaveText("Burning Hands");
+  await expect(page.locator(".stat-block")).toContainText("1 standard action");
+  await expect(page.locator(".stat-block .rule-language-fallback")).toHaveCount(0);
   await expect(page.locator(".bookmark-toggle")).toHaveAttribute("aria-pressed", "true");
   await page.goto("#/settings");
   await language(page).selectOption("pack");
@@ -263,7 +288,7 @@ test("Translated entry text, previews and saved IDs work offline", async ({ page
   await waitHomeIdle(page);
   await page.goto(dodgeRoute);
   await expect(heading).toHaveText("Dodge");
-  await expect(page.getByText("English fallback · No translation available", { exact: true })).toBeVisible();
+  await expect(page.getByTitle("English fallback · No translation available", { exact: true })).toBeVisible();
   await expect(page.locator(".bookmark-toggle")).toHaveAttribute("aria-pressed", "true");
   await page.goto("#/");
   const baseStar = page.getByRole("region", { name: "Starred" }).getByRole("link", { name: "Dodge", exact: true });
@@ -306,7 +331,7 @@ test("Local rules packs install, switch, update, recover and remove offline", as
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
   await page.goto(`#/entry/${stale.id}`);
   await expect(page.getByTestId("entry-title")).toHaveText(stale.title);
-  await expect(page.getByText("English fallback · No translation available", { exact: true })).toBeVisible();
+  await expect(page.getByTitle("English fallback · No translation available", { exact: true })).toBeVisible();
   await page.setViewportSize(initialViewport);
   await page.goto("#/settings");
 
