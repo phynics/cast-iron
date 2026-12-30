@@ -310,7 +310,6 @@ fn count_kinds<'a>(rows: impl Iterator<Item = &'a SearchHit>) -> Vec<(EntryKind,
 
 /// The rows of every kind. A search over everything has them in `rows`. One that is narrowed to a
 /// kind asks again without the kind, once for the same words.
-#[allow(clippy::too_many_arguments)]
 fn kind_rows<S: Shelf>(
     ready: &Ready<S>,
     revisions: Option<&EffectiveRevisions>,
@@ -937,7 +936,9 @@ mod tests {
             || 0.0,
         );
         assert_eq!(found.rows[0].hit.id, BASE);
-        assert_eq!(found.counts.unwrap().total, baseline.counts.unwrap().total);
+        let counts = found.counts.unwrap();
+        assert_eq!(counts.total, baseline.counts.unwrap().total);
+        assert_eq!(counts.sources.get("b"), Some(&2));
         let rest = |rows: &[SearchHit]| {
             rows.iter()
                 .filter(|row| row.hit.id != BASE)

@@ -628,22 +628,9 @@ impl SearchIndex {
             base.extend(
                 named
                     .iter()
-                    .filter(|hit| hit.replaces.is_none())
-                    .map(|hit| hit.ordinal),
+                    .map(|hit| hit.ordinal)
+                    .filter(|&ord| (ord as usize) < n),
             );
-            for hit in named.iter().filter(|hit| hit.replaces.is_some()) {
-                if let Some(base_ord) = hit.replaces
-                    && base.contains(&base_ord)
-                {
-                    // Keep the base when it alone passes the current filters. Otherwise the
-                    // matching revision supplies the publication and facet values.
-                    if !self.passes(hit.ordinal as usize, filters) {
-                        continue;
-                    }
-                    base.retain(|&ord| ord != base_ord);
-                }
-                base.push(hit.ordinal);
-            }
             cast_iron_sort::sort(&mut base);
             base.dedup();
         }
@@ -709,17 +696,34 @@ impl SearchIndex {
         // those lists counts every chip, however many documents match.
         const OUT: u64 = u64::MAX;
         let mut fails = vec![OUT; n];
-        let mut counts = FilterCounts::default();
-        for ord in base {
-            let fail = fail_mask(ord, &self.meta.docs[ord as usize]);
-            fails[ord as usize] = fail;
-            counts.total += u32::from(fail == 0);
+        for &ord in &base {
+            fails[ord as usize] = fail_mask(ord, &self.meta.docs[ord as usize]);
         }
+        let canonical = cast_iron_sort::map_of(
+            named
+                .iter()
+                .filter_map(|hit| hit.replaces.map(|base| (hit.ordinal, base))),
+        );
         // A chip leaves out its own group, so a document counts that fails nothing else.
+        // A base and its named revision can both supply a chip, but their route counts once.
         let count = |ords: &[u32], own: Option<u64>| {
             let own = own.unwrap_or(0);
-            let passes = |&&ord: &&u32| fails[ord as usize] == 0 || fails[ord as usize] == own;
-            ords.iter().filter(passes).count() as u32
+            let passing = ords
+                .iter()
+                .copied()
+                .filter(|&ord| fails[ord as usize] == 0 || fails[ord as usize] == own);
+            if canonical.is_empty() {
+                passing.count() as u32
+            } else {
+                cast_iron_sort::set_of(
+                    passing.map(|ord| canonical.get(&ord).copied().unwrap_or(ord)),
+                )
+                .len() as u32
+            }
+        };
+        let mut counts = FilterCounts {
+            total: count(&base, None),
+            ..FilterCounts::default()
         };
         let lists = self.doc_lists();
         let named = |lists: &BTreeMap<String, Vec<u32>>, own| {
