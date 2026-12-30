@@ -1,3 +1,5 @@
+use crate::app::{AppCtx, Boot, use_app};
+use crate::focus_guard::focus_main;
 use crate::library::{Library, use_library};
 use crate::rules_language::{Candidate, Pack, RulesLanguage, use_rules_language};
 use leptos::ev::Event;
@@ -65,6 +67,9 @@ struct Panel {
 
 impl Panel {
     fn select_files(self, event: Event) {
+        if self.busy.get_untracked() || !self.language.snapshot().ready {
+            return;
+        }
         let input = event_target::<HtmlInputElement>(&event);
         let Some(files) = input.files().filter(|files| files.length() != 0) else {
             return;
@@ -96,7 +101,7 @@ impl Panel {
     }
 
     fn save(self, candidate: Option<Candidate>, selected: bool, done: &'static str) {
-        if self.busy.get_untracked() {
+        if self.busy.get_untracked() || !self.language.snapshot().ready {
             return;
         }
         self.busy.set(true);
@@ -118,6 +123,40 @@ impl Panel {
             self.busy.try_set(false);
         });
     }
+
+    fn refresh_english(self, app: AppCtx) {
+        if self.busy.get_untracked() || !self.language.snapshot().ready {
+            return;
+        }
+        self.busy.set(true);
+        self.error.set(None);
+        self.status.set("Checking the English library details…");
+        let library = self.library.get_value();
+        spawn_local(async move {
+            match crate::install::refresh_manifest(&library).await {
+                Ok(Some(refreshed)) => {
+                    app.library_updated.set(true);
+                    app.boot.set(Boot::Ready(refreshed));
+                    request_animation_frame(focus_main);
+                }
+                Ok(None) => {
+                    self.status.try_set("English library details are current.");
+                }
+                Err(error) => {
+                    self.status.try_set("");
+                    let reason = if error.detail.is_empty() {
+                        error.message
+                    } else {
+                        error.detail
+                    };
+                    self.error.try_set(Some(format!(
+                        "Couldn’t refresh the English library details. {reason}"
+                    )));
+                }
+            }
+            self.busy.try_set(false);
+        });
+    }
 }
 
 #[component]
@@ -130,31 +169,49 @@ pub(super) fn RulesLanguageSettings() -> impl IntoView {
         status: RwSignal::new(""),
         error: RwSignal::new(None),
     };
-    let disabled = move || panel.busy.get() || !panel.language.snapshot().ready;
+    let app = use_app();
+    let ready = move || panel.language.snapshot().ready;
+    let disabled = move || panel.busy.get() || !ready();
+    let selected = move || panel.language.snapshot().selected;
+    let shown_pack = Memo::new(move |_| {
+        let state = panel.language.snapshot();
+        let pack = state
+            .installed
+            .as_ref()
+            .map(|candidate| std::rc::Rc::as_ptr(&candidate.pack) as usize);
+        (pack, state.unreadable)
+    });
     view! {
         <div class="rules-language-setting">
+            <div class="tool-entry rules-language-choice">
+                <label for="rules-language-choice">"Rules language"</label>
+                <select id="rules-language-choice" disabled=move || !ready()
+                    aria-disabled=move || disabled().to_string()
+                    on:change=move |event| {
+                        let select = event_target::<HtmlSelectElement>(&event);
+                        let selected = select.value() == "pack";
+                        let state = panel.language.snapshot();
+                        select.set_value(if state.selected { "pack" } else { "english" });
+                        let done = if selected { "Language pack selected." } else { "English selected." };
+                        panel.save(state.installed, selected, done);
+                    }>
+                    <option value="english" selected=move || !selected() prop:selected=move || !selected()>"English"</option>
+                    {move || {
+                        let _ = shown_pack.get();
+                        let name = untrack(|| panel.language.snapshot().installed)
+                            .filter(Candidate::usable)
+                            .map(|candidate| language_name(&candidate.pack.source.locale).to_owned());
+                        name.map(|name| view! {
+                            <option value="pack" selected=selected prop:selected=selected>{name}</option>
+                        })
+                    }}
+                </select>
+            </div>
             {move || {
-                let state = panel.language.snapshot();
-                let name = state.installed.as_ref().map(|candidate| {
-                    language_name(&candidate.pack.source.locale).to_owned()
-                });
-                let can_remove = name.is_some() || state.unreadable.is_some();
+                let _ = shown_pack.get();
+                let state = untrack(|| panel.language.snapshot());
+                let can_remove = state.installed.is_some() || state.unreadable.is_some();
                 view! {
-                    <div class="tool-entry rules-language-choice">
-                        <label for="rules-language-choice">"Rules language"</label>
-                        <select id="rules-language-choice" disabled=disabled
-                        on:change=move |event| {
-                            let select = event_target::<HtmlSelectElement>(&event);
-                            let selected = select.value() == "pack";
-                            let state = panel.language.snapshot();
-                            select.set_value(if state.selected { "pack" } else { "english" });
-                            let done = if selected { "Language pack selected." } else { "English selected." };
-                            panel.save(state.installed, selected, done);
-                        }>
-                        <option value="english" selected=!state.selected>"English"</option>
-                        {name.map(|name| view! { <option value="pack" selected=state.selected>{name}</option> })}
-                        </select>
-                    </div>
                     {state.installed.map(|candidate| details(&candidate.pack))}
                     {state.unreadable.map(|message| view! {
                         <p class="notice">"Saved pack unavailable. Using English. "{message}</p>
@@ -174,7 +231,7 @@ pub(super) fn RulesLanguageSettings() -> impl IntoView {
             {move || panel.pending.get().map(|candidate| {
                 let state = panel.language.snapshot();
                 let update = state.installed.is_some();
-                let usable = candidate.pack.manifest.coverage.translated_entries != 0;
+                let usable = candidate.usable();
                 view! {
                     <section aria-label="Language pack preview">
                         <h4>"Verified pack preview"</h4>
@@ -195,6 +252,10 @@ pub(super) fn RulesLanguageSettings() -> impl IntoView {
                     </section>
                 }
             })}
+            <div>
+                <button class="text-btn" type="button" disabled=disabled
+                    on:click=move |_| panel.refresh_english(app)>"Refresh English library details"</button>
+            </div>
             <div role="status">{move || panel.status.get()}</div>
             {move || panel.error.get().map(|error| view! { <p role="alert">{error}</p> })}
         </div>

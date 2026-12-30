@@ -108,6 +108,10 @@ impl Candidate {
         Self::verify(library, manifest, files).await
     }
 
+    pub(crate) fn usable(&self) -> bool {
+        self.pack.manifest.coverage.translated_entries != 0
+    }
+
     fn storage_value(&self, token: &str, selected: bool) -> Array {
         let files = Array::new();
         for (name, bytes) in self.files.iter() {
@@ -209,8 +213,7 @@ impl RulesLanguage {
                 match stored_files(&value) {
                     Ok((selected, files)) => match Candidate::restore(&library, files).await {
                         Ok(candidate) => {
-                            state.selected = selected
-                                && candidate.pack.manifest.coverage.translated_entries != 0;
+                            state.selected = selected && candidate.usable();
                             state.installed = Some(candidate);
                         }
                         Err(error) => state.unreadable = Some(error),
@@ -230,6 +233,7 @@ impl RulesLanguage {
         candidate: Option<Candidate>,
         selected: bool,
     ) -> Result<(), String> {
+        let selected = selected && candidate.as_ref().is_some_and(Candidate::usable);
         let expected = self.state.with_untracked(|state| state.token.clone());
         let token = format!("{}-{}", js_sys::Date::now(), js_sys::Math::random());
         let next = candidate

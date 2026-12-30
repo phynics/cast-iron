@@ -545,12 +545,7 @@ impl Library {
     pub(crate) async fn language_base(
         &self,
     ) -> Result<cast_iron_schema::language_pack::Base, String> {
-        let bytes = content_cache::read(
-            &self.0.cache,
-            &install::stored_manifest_path(self.version()),
-        )
-        .await?
-        .ok_or("the stored English manifest is missing")?;
+        let bytes = install::active_manifest_bytes(&self.0.cache, self.active()).await?;
         Ok(cast_iron_schema::language_pack::Base {
             schema_version: self.manifest().schema_version,
             content_version: self.version().into(),

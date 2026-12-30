@@ -119,6 +119,9 @@ pub struct ActiveLibrary {
     pub total_bytes: u64,
     /// Milliseconds since the Unix epoch.
     pub activated_at: f64,
+    /// An explicitly refreshed manifest, verified before this pointer was saved.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub refreshed_manifest: Option<String>,
 }
 
 /// Set when a download starts and cleared on activation. It lets the next launch say
@@ -747,6 +750,28 @@ pub async fn activate_library(library: &ActiveLibrary) -> Result<()> {
     )
     .await?;
     tx.finish().await
+}
+
+/// Switches the manifest pointer without touching a pending download or reader data.
+#[cfg(not(feature = "single-file"))]
+pub(crate) async fn activate_refreshed_manifest(
+    expected: &ActiveLibrary,
+    refreshed: &ActiveLibrary,
+) -> Result<bool> {
+    let tx = Tx::begin(&[META], true).await?;
+    all_or_nothing(tx, async |tx| {
+        let store = tx.store(META)?;
+        let key = JsValue::from_str(KEY_ACTIVE_LIBRARY);
+        let current: Option<ActiveLibrary> =
+            from_js(request(store.get(&key).map_err(Into::into)).await?)?;
+        if current.as_ref() != Some(expected) {
+            return Ok(false);
+        }
+        let value = to_js(refreshed)?;
+        request(store.put_with_key(&value, &key).map_err(Into::into)).await?;
+        Ok(true)
+    })
+    .await
 }
 
 pub async fn theme_preference() -> Result<Option<String>> {
@@ -1404,19 +1429,18 @@ async fn read_device(tx: &Tx) -> Result<Device> {
     let text = |value: &JsValue| js_sys::JSON::stringify(value).ok()?.as_string();
     let stars = request(tx.store(BOOKMARKS)?.get_all().map_err(Into::into)).await?;
     let meta = tx.store(META)?;
-    // Both answers are in the order of the keys.
     let keys = request(meta.get_all_keys().map_err(Into::into)).await?;
-    let values = request(meta.get_all().map_err(Into::into)).await?;
     let mut device = Device::default();
     for star in js_sys::Array::from(&stars) {
         device.stars.extend(text(&star));
     }
-    let values = js_sys::Array::from(&values);
-    for (key, value) in js_sys::Array::from(&keys).iter().zip(values.iter()) {
-        if let Some(key) = key.as_string().filter(|key| backup::is_in(key))
-            && let Some(value) = text(&value)
-        {
-            device.meta.insert(key, value);
+    for key in js_sys::Array::from(&keys) {
+        let Some(name) = key.as_string().filter(|name| backup::is_in(name)) else {
+            continue;
+        };
+        let value = request(meta.get(&key).map_err(Into::into)).await?;
+        if let Some(value) = text(&value) {
+            device.meta.insert(name, value);
         }
     }
     Ok(device)
@@ -1935,6 +1959,7 @@ mod tests {
             entry_count: 1,
             total_bytes: 1,
             activated_at: 1.0,
+            refreshed_manifest: None,
         };
         assert!(reader_is_current(Some(&active("v1")), "v1"));
         assert!(!reader_is_current(Some(&active("v2")), "v1"));

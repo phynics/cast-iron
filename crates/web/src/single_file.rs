@@ -89,6 +89,7 @@ mod build {
             entry_count: manifest.entry_count,
             total_bytes: manifest.total_bytes,
             activated_at: js::now_ms(),
+            refreshed_manifest: None,
         };
         // This also marks a new profile for the first-run book choice.
         if store::activate_library(&active).await.is_err() {

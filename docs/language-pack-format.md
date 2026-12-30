@@ -192,8 +192,8 @@ count, independent of the runtime's parsing overhead or peak memory.
    Require the complete inventory and verify each file's stored size and hash. Bound decoding
    by the advertised length and format limit, and check the decoded size and hash.
 2. Read typed chunks in order, checking each target, anchored link, notice, section and display
-   field against English. Build the ID-to-chunk map while visiting the chunks. Recompute coverage
-   and the title sidecars using digest and review eligibility before making the pack available.
+   field against English. Index eligible overlays by permanent ID. Recompute coverage and the
+   title sidecars using digest and review eligibility before making the pack available.
    The native `check-pilot` command is the reference verifier. The digests detect corruption and
    bind the English base. Source authenticity would require a separate trusted distribution path.
 3. Keep the English index active and combine its results with optional title hits by English ID.
@@ -215,7 +215,11 @@ English to keep the pack for later, or use **Remove language pack** to free its 
 
 Installation and selection are offline. Verification reads the exact installed English manifest
 and hashes the needed decoded English shards. An English library with a different manifest
-requires a compatible pack. Startup reverifies the stored files. While verification runs or
+requires a compatible pack. If the server lists the same files under updated manifest details,
+use **Refresh English library details** to verify the files already on this device and explicitly
+adopt those bytes. This fetches only the manifest. If the installed pack matched the old
+manifest, the reader keeps it available for removal or replacement and uses English.
+Startup reverifies the stored files. While verification runs or
 when a pack is missing or unreadable, the reader uses English. A failed or canceled replacement
 leaves the previous selection and pack available. The daily English update check is independent.
 
