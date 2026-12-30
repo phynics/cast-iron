@@ -340,8 +340,8 @@ test("numbered spell series use the linked versions and keep separate spells and
     const cls = base.endsWith("ally") ? "Druid" : base.endsWith("shape") ? "Alchemist" : "Wizard";
     await page.goto(`#/spells/${cls}?name=${encodeURIComponent(index.title)}`);
     const names = page.locator(".spell-row:not(.mythic-row) .spell-name");
-    await expect(names).toHaveCount(n);
-    expect(await names.evaluateAll((nodes) => nodes.map((a) => a.getAttribute("href"))))
+    // Two consecutive series can have the same row count while navigation settles.
+    await expect.poll(() => names.evaluateAll((nodes) => nodes.map((a) => a.getAttribute("href"))))
       .toEqual(members.map((id) => `#/entry/${id}`));
     await expect(page.locator(`.spell-versions[href="#/entry/${base}"]`)).toHaveCount(n);
     await expect(page.locator(".list-count")).toContainText(`${n} of `);
