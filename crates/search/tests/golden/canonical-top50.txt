@@ -1,8 +1,8 @@
 # Top-50 result ids for the 50 queries of tests/e2e/measure-library.mjs.
 # Regenerate with `cargo xtask search-golden` (after `cargo xtask content`) in every corpus-pin PR.
-# corpus 567be18826cbd50829e8a2f846e9c7edbee4236b
-# tag v1.2.3
-# content v655035577e695ebb
+# corpus 7f8286c90e8c00d5006b590d1cba9c694e4df9a5
+# tag v1.2.4
+# content vc3ac5f03257d456c
 # Format: `query: <text>` starts a block; each other line is a result id.
 query: fire
 ref/domain/fire
