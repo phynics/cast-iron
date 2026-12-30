@@ -2724,32 +2724,61 @@ fn settle() {
 /// The index of a long page (`views::page_index`), as a selector.
 const PAGE_INDEX: &str = ".page-index";
 
-/// The link or button that a click is on, unless it is in a dialog: that is gone when the reader
-/// comes back to the page.
+const SHEET_RETURN: &str = "dialog.tool-sheets .tool-sheet:not([hidden]) a[data-sheet-return]";
+
+/// The link or button that a click is on. Inside dialogs, only links in sheets rebuilt on
+/// return can keep their place.
 fn pressed_control(click: &web_sys::Event) -> Option<Control> {
     use wasm_bindgen::JsCast;
     let target = click.target()?.dyn_into::<web_sys::Element>().ok()?;
     let pressed = target.closest("a[href], button[id]").ok()??;
-    if pressed.closest("dialog").ok()?.is_some() {
-        return None;
-    }
+    let sheet_part = if pressed.closest("dialog").ok()?.is_some() {
+        Some(pressed.get_attribute("data-sheet-return")?)
+    } else {
+        None
+    };
     // A key press on a link or button arrives as a click of no button.
     let quiet = click
         .dyn_ref::<web_sys::UiEvent>()
         .is_some_and(|click| click.detail() > 0);
-    control_of(&pressed, quiet)
+    control_at(&pressed, quiet, sheet_part.as_deref())
+}
+
+/// The invoking link on a rebuilt sheet, before the dialog opens.
+pub fn returning_sheet_link() -> Option<web_sys::HtmlElement> {
+    let control = left_by()?;
+    control
+        .selector
+        .starts_with(SHEET_RETURN)
+        .then(|| find(&control))
+        .flatten()
 }
 
 /// How to find the link or button `pressed` again.
 fn control_of(pressed: &web_sys::Element, quiet: bool) -> Option<Control> {
+    control_at(pressed, quiet, None)
+}
+
+fn control_at(
+    pressed: &web_sys::Element,
+    quiet: bool,
+    sheet_part: Option<&str>,
+) -> Option<Control> {
     // An id is the better name: the link on a rule in the results can change after the list is drawn.
     let id = pressed.id();
     let (name, value) = match pressed.get_attribute("href") {
         Some(href) if id.is_empty() => ("href", href),
         _ => ("id", id),
     };
-    let value = value.replace('\\', "\\\\").replace('"', "\\\"");
-    let selector = format!("[{name}=\"{value}\"]");
+    let escape = |value: &str| value.replace('\\', "\\\\").replace('"', "\\\"");
+    let value = escape(&value);
+    let mut selector = format!("[{name}=\"{value}\"]");
+    if let Some(part) = sheet_part {
+        selector = format!(
+            "{SHEET_RETURN}{selector}[data-sheet-return=\"{}\"]",
+            escape(part)
+        );
+    }
     let same = document().query_selector_all(&selector).ok()?;
     let nth = (0..same.length()).find(|&nth| {
         same.item(nth)
@@ -2757,7 +2786,8 @@ fn control_of(pressed: &web_sys::Element, quiet: bool) -> Option<Control> {
     })?;
     let mut above = pressed.parent_element();
     // The index of a page scrolls by itself to the row that it marks.
-    let mut in_scrolled_box = matches!(pressed.closest(PAGE_INDEX), Ok(Some(_)));
+    let mut in_scrolled_box =
+        sheet_part.is_some() || matches!(pressed.closest(PAGE_INDEX), Ok(Some(_)));
     // The last one is the page itself.
     while let Some(parent) = above.filter(|parent| parent.tag_name() != "HTML") {
         in_scrolled_box |= parent.scroll_top() > 0;
@@ -2808,7 +2838,9 @@ fn place_focus(control: Option<&Control>, heading_first: bool) -> bool {
         .and_then(section_start)
         .and_then(|heading| heading.dyn_into::<web_sys::HtmlElement>().ok())
         .map(|heading| (heading, false));
-    let left = control.and_then(|control| Some((find(control)?, control.quiet)));
+    let left = control
+        .filter(|control| !control.selector.starts_with(SHEET_RETURN))
+        .and_then(|control| Some((find(control)?, control.quiet)));
     let target = if heading_first {
         heading.or(left)
     } else {
