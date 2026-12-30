@@ -359,8 +359,18 @@ impl BodyOverlay {
             // A note heading and its first paragraph move into the Notes group. Keep
             // that whole span in English so extraction cannot discard a replacement
             // or any paragraphs after the note.
-            if !note_span
-                && let Some(key) = section
+            if note_span {
+                let remaining = match span {
+                    [Block::Paragraph { .. }, following @ ..] => following,
+                    _ => span,
+                };
+                if let Some(first) = remaining
+                    .iter()
+                    .find(|block| translated::prose_block(block))
+                {
+                    prose.insert(std::ptr::from_ref(first), ProseOverlay::Fallback);
+                }
+            } else if let Some(key) = section
                 && blocks.clone().all(|block| {
                     let ptr = std::ptr::from_ref(block);
                     translated::prose_block(block)
@@ -2048,7 +2058,10 @@ mod tests {
         assert_eq!(split.notes[0].text, &body[1]);
         assert_eq!(split.main[0], &body[2]);
         assert!(!overlay.prose.contains_key(&std::ptr::from_ref(&body[1])));
-        assert!(!overlay.prose.contains_key(&std::ptr::from_ref(&body[2])));
+        assert!(matches!(
+            overlay.prose.get(&std::ptr::from_ref(&body[2])),
+            Some(ProseOverlay::Fallback)
+        ));
         assert!(matches!(
             overlay.prose.get(&std::ptr::from_ref(&body[4])),
             Some(ProseOverlay::Replace(_))

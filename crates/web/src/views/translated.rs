@@ -1,4 +1,5 @@
 //! Display-only rules overlays. Routes and mechanics use the English entry.
+use crate::library::Library;
 #[cfg(not(feature = "single-file"))]
 use crate::rules_language::{Pack, RulesLanguage, use_rules_language};
 use cast_iron_schema::language_pack::{BodyBlock, Content, Inline as Text};
@@ -71,6 +72,21 @@ impl Reading {
         read(pack.overlay(&self.id)?, &pack.manifest.locale)
     }
 
+    fn saved_content<T>(
+        &self,
+        library: Option<&Library>,
+        read: impl FnOnce(&Content, &str) -> Option<T>,
+    ) -> Option<T> {
+        let pack = self.pack()?;
+        match library {
+            Some(library) => read(
+                pack.overlay(&library.saved_printing(&self.id)?)?,
+                &pack.manifest.locale,
+            ),
+            None => read(pack.overlay(&self.id)?, &pack.manifest.locale),
+        }
+    }
+
     pub(super) fn snapshot(&self) -> Option<Snapshot> {
         let pack = self.pack()?;
         pack.overlay(&self.id)?;
@@ -125,6 +141,14 @@ impl Reading {
         None
     }
 
+    fn saved_content<T>(
+        &self,
+        _: Option<&Library>,
+        _: impl FnOnce(&Content, &str) -> Option<T>,
+    ) -> Option<T> {
+        None
+    }
+
     pub(super) fn snapshot(&self) -> Option<Snapshot> {
         None
     }
@@ -139,21 +163,31 @@ impl Reading {
 }
 
 pub(super) fn saved_name(id: EntryId, english: String) -> AnyView {
-    name(Reading::new(id), english)
+    bilingual(Reading::new(id), english, None, use_context::<Library>())
 }
 
 pub(super) fn saved_heading(id: EntryId, anchor: String, english: String) -> AnyView {
-    bilingual(Reading::new(id), english, Some(anchor))
+    bilingual(
+        Reading::new(id),
+        english,
+        Some(anchor),
+        use_context::<Library>(),
+    )
 }
 
 pub(super) fn name(reading: Option<Reading>, english: String) -> AnyView {
-    bilingual(reading, english, None)
+    bilingual(reading, english, None, None)
 }
 
-fn bilingual(reading: Option<Reading>, english: String, anchor: Option<String>) -> AnyView {
+fn bilingual(
+    reading: Option<Reading>,
+    english: String,
+    anchor: Option<String>,
+    library: Option<Library>,
+) -> AnyView {
     view! {
         {move || {
-            match reading.as_ref().and_then(|reading| reading.content(|content, locale| {
+            match reading.as_ref().and_then(|reading| reading.saved_content(library.as_ref(), |content, locale| {
                 let title = match &anchor {
                     Some(anchor) => content.sections.get(anchor)?.title.as_ref()?,
                     None => content.title.as_ref()?,

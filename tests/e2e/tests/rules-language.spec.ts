@@ -241,7 +241,7 @@ test("Translated entry text, previews and saved IDs work offline", async ({ page
 
   await page.goto("#/");
   await waitHomeIdle(page);
-  await expect(page.getByRole("region", { name: "Starred" }).getByRole("link", { name: /Dodge/ })).toHaveAttribute("href", dodgeRoute);
+  await expect(page.getByRole("region", { name: "Starred" }).getByRole("link", { name: /Geprüfter Ausweichschritt.*Dodge/ })).toHaveAttribute("href", dodgeRoute);
   await writeMeta(page, "disabled_books", bookSources().filter((id) => id !== baseBook));
   await page.reload();
   await waitHomeIdle(page);
@@ -249,6 +249,9 @@ test("Translated entry text, previews and saved IDs work offline", async ({ page
   await expect(heading).toHaveText("Dodge");
   await expect(page.getByText("English fallback · No translation available", { exact: true })).toBeVisible();
   await expect(page.locator(".bookmark-toggle")).toHaveAttribute("aria-pressed", "true");
+  await page.goto("#/");
+  const baseStar = page.getByRole("region", { name: "Starred" }).getByRole("link", { name: "Dodge", exact: true });
+  await expect(baseStar).toHaveAttribute("href", dodgeRoute);
 
   expect(errors).toEqual([]);
   expect((await server.requests()).filter((name) => name !== "sw.js")).toEqual([]);
