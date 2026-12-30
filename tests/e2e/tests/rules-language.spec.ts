@@ -131,7 +131,7 @@ test("Translated entry text, previews and saved IDs work offline", async ({ page
   await expect(page.locator(".translated-fields")).toHaveCount(0);
   await expect(page.locator(".stat-block")).not.toContainText("1 standard action");
   await expect(page.getByText("Casting time", { exact: true })).toHaveCount(1);
-  await expect(page.getByRole("button", { name: "Show English" }).locator("svg")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Original" }).locator("svg")).toBeVisible();
   await expect(page.locator(".rich").getByText("Casting time", { exact: true })).toBeVisible();
   const link = page.getByRole("link", { name: "Reflexwurf", exact: true });
   await expect(link).toBeVisible();
@@ -147,13 +147,13 @@ test("Translated entry text, previews and saved IDs work offline", async ({ page
   await expect(page.getByTitle("English fallback · No translation available", { exact: true })).toBeVisible();
   await page.goBack();
   await expect(heading).toContainText("Flammenfächer");
-  await page.getByRole("button", { name: "Show English", exact: true }).click();
+  await page.getByRole("button", { name: "Original", exact: true }).click();
   await expect(heading).toHaveText("Burning Hands");
   await expect(page.locator(".stat-block")).toContainText("1 standard action");
   await expect(page.locator(".stat-block .rule-language-fallback")).toHaveCount(0);
   await expect(page.locator("article.entry > .rich > p").first()).toContainText("A cone of searing flame");
   await expect(link).toBeHidden();
-  await page.getByRole("button", { name: "Show translation", exact: true }).click();
+  await page.getByRole("button", { name: "Translation", exact: true }).click();
   await expect(link).toBeVisible();
 
   await page.locator(".bookmark-toggle").click();
@@ -165,6 +165,14 @@ test("Translated entry text, previews and saved IDs work offline", async ({ page
   await expect(heading.locator('[lang="de"]')).toHaveText("Lichtschein");
   await expect(page.getByTitle("English fallback · Display fields", { exact: true })).toBeVisible();
   await expect(page.getByTitle("English fallback · Text", { exact: true })).toBeVisible();
+
+  await page.goto("#/entry/ref/feat/improved-initiative");
+  await expect(heading.locator('[lang="de"]')).toHaveText("Schneller kampfbereit");
+  const benefit = page.locator(".translated-fields dd");
+  await expect(benefit).toBeHidden();
+  await page.getByText("Translated fields", { exact: true }).click();
+  await expect(benefit).toBeVisible();
+  await expect(benefit).toHaveText("Du erhältst +4 auf Initiativewürfe.");
 
   const drain = "ref/rule/ability-damage-drain";
   const drainInBook = `#/entry/${drain}?book=core-rulebook`;

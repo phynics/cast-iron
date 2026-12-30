@@ -114,7 +114,6 @@ impl Reading {
                         {move || (missing_title && !english.get()).then(|| fallback("English fallback · Name"))}
                         <button class="text-btn original-toggle" type="button"
                             title=move || if english.get() { "Show translation" } else { "Show English" }
-                            aria-label=move || if english.get() { "Show translation" } else { "Show English" }
                             on:click=move |_| english.update(|value| *value = !*value)>
                             {super::icons::original_text()}
                             {move || if english.get() { "Translation" } else { "Original" }}
@@ -316,7 +315,6 @@ pub(super) fn display(reading: Reading, fields: &TypedFields, inline_spell: bool
     };
     view! {
         {move || reading.content(|content, locale| {
-
             if content.display.is_empty() {
                 return inline_spell.then(|| fallback("English fallback · Display fields"));
             }
