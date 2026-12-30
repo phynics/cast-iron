@@ -196,6 +196,18 @@ fieldset {
   margin: 0 0 var(--space-4);
 }
 
+/* The button that opens a pasted link in Search, and the line that says why it cannot. */
+.open-link {
+  display: grid;
+  gap: var(--space-3);
+  justify-items: start;
+  margin-bottom: var(--space-4);
+}
+
+.open-link > .error {
+  margin: 0;
+}
+
 a {
   color: var(--accent);
   text-underline-offset: 0.2em;
@@ -2176,7 +2188,7 @@ mark {
 
 /* The strip is a column beside the rows, and a row has the words between the name and the kind. */
 @media (min-width: 64rem) {
-  .search-parts:not(.search-alone) {
+  .search-parts:not([hidden], .search-alone) {
     display: grid;
     grid-template-columns: 13.5rem minmax(0, 1fr);
     gap: var(--space-5);
@@ -2461,8 +2473,7 @@ mark {
   border-block: var(--border);
 }
 
-.entry-sharing label,
-.open-entry-link label {
+.entry-sharing label {
   display: grid;
   gap: var(--space-1);
   min-width: 0;
@@ -2493,26 +2504,16 @@ mark {
 }
 
 .heading-star select,
-.entry-sharing :is(select, input),
-.open-entry-link input {
+.entry-sharing :is(select, input) {
   width: 100%;
   min-width: 0;
 }
 
-.entry-sharing .actions,
-.open-entry-link form {
+.entry-sharing .actions {
   display: flex;
   flex-wrap: wrap;
   gap: var(--space-2);
   align-items: center;
-}
-
-.open-entry-link form {
-  align-items: end;
-}
-
-.open-entry-link label {
-  flex: 1 1 15rem;
 }
 
 .visitor .app-header {
@@ -4897,7 +4898,6 @@ mark {
   .heading-star,
   .share-entry,
   .entry-sharing,
-  .open-entry-link,
   .entry-title-row .bookmark-control,
   .entry-use,
   .link-preview,

@@ -1,5 +1,5 @@
 import { test, expect, distManifest, goOffline, goOnline, type Page, type Stub } from "./fixtures";
-import { activeLibrary, cacheContents, contentCaches, findLibraryFile, installLibrary, readLibraryFile, storedMeta, waitControlled, waitHomeIdle, waitReady, writeMeta } from "./helpers";
+import { activeLibrary, cacheContents, contentCaches, findLibraryFile, installLibrary, openSearch, readLibraryFile, storedMeta, waitControlled, waitHomeIdle, waitReady, waitResults, writeMeta } from "./helpers";
 import { decodeCatalog } from "../catalog.cjs";
 
 const spell = "#/entry/ref/spell/make-lost";
@@ -292,22 +292,65 @@ test("Installation keeps the place and the installed reader can send and reopen 
     const copied = await page.evaluate(() => (window as any).copied);
     expect(copied).toBe(baseURL + bond);
     await page.goto("#/");
-    await page.getByText("Open a Cast Iron link").click();
-    const field = page.getByLabel("Paste an entry link");
+    await expect(page.getByText("Open a Cast Iron link")).toHaveCount(0);
+    await openSearch(page);
+    const field = page.locator("#search-input");
+    const open = page.getByRole("button", { name: "Open link", exact: true });
+    const search = page.url();
+    const recent = await storedMeta(page, "recent_searches");
     await field.fill("https://example.invalid/" + bond);
     await field.press("Enter");
-    await expect(page.getByText("Use a Cast Iron link to a rule or heading.")).toBeVisible();
+    await expect(page.getByRole("alert")).toContainText("Use a Cast Iron link");
     await expect(field).toBeFocused();
+    await field.fill(baseURL + "#/books/manage?set=ABC");
+    await open.click();
+    await expect(page.getByRole("alert")).toBeVisible();
+    await page.getByRole("button", { name: "Clear search" }).click();
+    await expect(field).toBeFocused();
+    await expect(field).toHaveValue("");
+    await expect(open).toHaveCount(0);
     await field.fill(copied);
-    // Removing a focused field can make WebKit scroll past the heading after the jump.
-    // Check that the field gives up focus on Home even when the landing happens to work.
+    await expect(open).toBeVisible();
+    await expect(page.getByRole("alert")).toHaveCount(0);
+    await expect(page.locator(".search-parts")).toBeHidden();
+    expect(page.url()).toBe(search);
+    // WebKit can scroll back to the focused field after the jump to the heading.
     await field.evaluate(input => {
       input.addEventListener("blur", () => { (window as any).leftPasteAt = location.hash; }, { once: true });
     });
     await field.press("Enter");
     await expect(page.locator("#h-arcane-bond")).toBeInViewport();
-    expect(await page.evaluate(() => (window as any).leftPasteAt)).toBe("#/");
+    expect(await page.evaluate(() => (window as any).leftPasteAt)).toBe(new URL(search).hash);
     expect(page.url()).toBe(copied);
+    await page.goBack();
+    await expect(field).toHaveValue("");
+    await expect(open).toHaveCount(0);
+    await field.fill("https://phynics.github.io/cast-iron/" + spell + "?pick=private");
+    await open.click();
+    await expect(page.getByTestId("entry-title")).toHaveText("Make Lost");
+    expect(new URL(page.url()).hash).toBe(spell);
+    await page.goBack();
+    await field.fill(copied);
+    await field.fill("ice");
+    await waitResults(page, "ice");
+    await expect(open).toHaveCount(0);
+    await field.fill(baseURL + "#/search?q=fire&kind=spell&shared=1");
+    await open.click();
+    await waitResults(page, "fire");
+    await expect(field).toHaveValue("fire");
+    await page.goBack();
+    await expect(field).toHaveValue("ice");
+    // An address that was pasted and not opened does not stay when Forward leads to another search.
+    await field.fill(copied);
+    await expect(open).toBeVisible();
+    await page.goForward();
+    await waitResults(page, "fire");
+    await expect(field).toHaveValue("fire");
+    await expect(open).toHaveCount(0);
+    expect(await storedMeta(page, "recent_searches")).toEqual(recent);
+    await field.fill(copied);
+    await open.click();
+    await expect(page.locator("#h-arcane-bond")).toBeInViewport();
     await page.reload();
     await waitReady(page);
     await expect(page.locator("#h-arcane-bond")).toBeInViewport();

@@ -18,6 +18,14 @@
 # `cargo xtask check` validates this file.
 
 [[release]]
+version = "1.8.2"
+corpus = "v1.2.1"
+app = [
+  "Paste a Cast Iron link into Search to open a rule, heading or filtered list.",
+]
+library = []
+
+[[release]]
 version = "1.8.1"
 date = "2026-12-29"
 corpus = "v1.2.1"

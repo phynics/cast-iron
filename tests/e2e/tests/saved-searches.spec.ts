@@ -1,5 +1,5 @@
 import { test, installedTest, expect, goOffline, loadCorpus, type Page } from "./fixtures";
-import { allSpellRows, installLibrary, levelHead, openSearchFilter, searchFilter, spellChoices, storedMeta, visibleWithout, waitControlled, waitHomeIdle, waitReady, waitResults, writeMeta } from "./helpers";
+import { allSpellRows, installLibrary, levelHead, openSearch, openSearchFilter, searchFilter, spellChoices, storedMeta, visibleWithout, waitControlled, waitHomeIdle, waitReady, waitResults, writeMeta } from "./helpers";
 
 const creatures = "#/browse/kind/creature?facet=creature_type:undead&facet=creature_type:aberration&facet=cr:3&facet=cr:4&facet=cr:5&facet=cr:6&sort=cr";
 const spells = "#/spells/Wizard?spell_level=3&school=evocation";
@@ -205,8 +205,8 @@ installedTest("Native sharing keeps only list criteria and obsolete filters are 
   await page.goto("#/spells/Wizard?school=obsolete&shared=1");
   await expect(page.getByText(/Some filters are unavailable/)).toBeVisible();
   await page.goto("#/");
-  await page.getByText("Open a Cast Iron link").click();
-  const field = page.getByLabel("Paste an entry link");
+  await openSearch(page);
+  const field = page.locator("#search-input");
   await field.fill(baseURL + "#/browse/kind/creature?sort=obsolete&shared=1");
   await field.press("Enter");
   await expect(page.getByText(/Some filters are unavailable/)).toBeVisible();

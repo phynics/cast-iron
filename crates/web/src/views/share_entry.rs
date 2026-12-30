@@ -111,9 +111,32 @@ pub(super) fn link_actions(url: Memo<String>, message: RwSignal<&'static str>) -
     .into_any()
 }
 
+// Recognize an address while the reader edits it, including incomplete or unsupported
+// links. Only pasted() can decide whether the reader can open it.
+pub(super) fn looks_like_link(text: &str) -> bool {
+    let text = text.trim_start();
+    text.contains("://")
+        || text.contains("#/")
+        || text.starts_with("//")
+        || [
+            "http:",
+            "https:",
+            "www.",
+            "javascript:",
+            "data:",
+            "mailto:",
+            "file:",
+        ]
+        .iter()
+        .any(|prefix| {
+            text.get(..prefix.len())
+                .is_some_and(|s| s.eq_ignore_ascii_case(prefix))
+        })
+}
+
 // A chat viewer may have no access to the Home Screen app’s offline storage. A pasted address
 // is data for this reader only. Never navigate to it, import choices, or read the clipboard.
-fn pasted(text: &str, base: &str) -> Option<String> {
+pub(super) fn pasted(text: &str, base: &str) -> Option<String> {
     let text = text.trim();
     let (from, hash) = text.split_at(text.find('#')?);
     if from != WEBSITE && (base.is_empty() || from != base) {
@@ -123,38 +146,6 @@ fn pasted(text: &str, base: &str) -> Option<String> {
         Route::Entry { id, anchor, .. } => Some(Route::entry_at(id, anchor).href()),
         // Keep obsolete filter values so the list can warn about them.
         list => saved_searches::destination(&list).map(|_| hash.to_owned()),
-    }
-}
-
-pub(super) fn open_link() -> impl IntoView {
-    let input = NodeRef::<leptos::html::Input>::new();
-    let invalid = RwSignal::new(false);
-    view! {
-        <details class="article-contents open-entry-link">
-            <summary>{icons::chevron_right("disclosure-chevron")}"Open a Cast Iron link"</summary>
-            <form on:submit=move |event| {
-                event.prevent_default();
-                if let Some(field) = input.get_untracked() {
-                    if let Some(hash) = pasted(&field.value(), &page_address()) {
-                        // If Home removes the focused input, WebKit can scroll to its former
-                        // selection after the entry has already jumped to the linked heading.
-                        let _ = field.blur();
-                        route::navigate_hash(&hash);
-                    } else {
-                        invalid.set(true);
-                    }
-                }
-            }>
-                <label>"Paste an entry link or list link"
-                    <input node_ref=input type="text" autocomplete="off" autocapitalize="off"
-                        spellcheck="false" on:input=move |_| invalid.set(false) />
-                </label>
-                <button type="submit" class="btn">"Open link"</button>
-            </form>
-            {move || invalid.get().then(|| view! {
-                <p class="error" role="alert">"Use a Cast Iron link to a rule or heading. You can also open a shared list."</p>
-            })}
-        </details>
     }
 }
 
@@ -179,6 +170,29 @@ mod tests {
             pasted(&address(WEBSITE, &id, ""), base),
             Some(Route::entry(id).href())
         );
+    }
+
+    #[test]
+    fn addresses_stay_out_of_search_while_being_edited() {
+        for text in [
+            " https:/",
+            "HTTP://example.org",
+            "www.example.org",
+            "#/settings",
+            "javascript:alert(1)",
+            "example.org/#/entry/ref/spell/fly",
+        ] {
+            assert!(looks_like_link(text), "{text}");
+        }
+        for text in [
+            "",
+            "magic missile",
+            "kind:spell",
+            "1/3",
+            "Knowledge (local)",
+        ] {
+            assert!(!looks_like_link(text), "{text}");
+        }
     }
 
     #[test]

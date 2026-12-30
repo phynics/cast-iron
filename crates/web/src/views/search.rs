@@ -625,7 +625,7 @@ impl SearchState {
     /// The hint in the field. A limited search looks through the entries that the page lists.
     fn placeholder(&self) -> String {
         match (&self.linked, self.kinds.as_slice()) {
-            (None, _) => "Search the rules".to_string(),
+            (None, _) => "Search or paste a link".to_string(),
             (Some(_), [kind]) => format!("Search these {}", kind.label().to_lowercase()),
             (Some(_), _) => "Search these entries".to_string(),
         }
@@ -2241,10 +2241,43 @@ pub fn Search() -> impl IntoView {
             }
         })
     };
+    let editing_link = Memo::new(move |_| field.link.with(Option::is_some));
+    let invalid_link = RwSignal::new(false);
+    // A pasted address belongs to the page that it was pasted on. Back and Forward between two
+    // searches keep this page mounted, so a new search state drops an address that nobody opened.
+    crate::views::util::effect(move || {
+        state.with(|_| ());
+        field.link.set(None);
+        invalid_link.set(false);
+    });
     field.wire(Wired {
-        typed: Callback::new(move |()| schedule()),
+        typed: Callback::new(move |()| {
+            invalid_link.set(false);
+            if field.link.with_untracked(Option::is_some) {
+                typing_gen.update_untracked(|g| *g += 1);
+            } else {
+                schedule();
+            }
+        }),
         flush: Callback::new(move |()| flush_now()),
         submit: Callback::new(move |()| {
+            if let Some(link) = field.link.get_untracked() {
+                let Some(hash) =
+                    super::share_entry::pasted(&link, &super::share_set::page_address())
+                else {
+                    invalid_link.set(true);
+                    field.focus();
+                    return;
+                };
+                // Otherwise WebKit can scroll back to the selection after jumping to a heading.
+                if let Some(input) = field.input.get_untracked() {
+                    let _ = input.blur();
+                }
+                text.set(state.with_untracked(|s| s.q.clone()));
+                field.link.set(None);
+                route::navigate_hash(&hash);
+                return;
+            }
             flush_now();
             remember.run(());
             if pointer_is_fine() {
@@ -2256,7 +2289,11 @@ pub fn Search() -> impl IntoView {
             }
         }),
         to_rows: Callback::new(move |()| {
-            step_rows(true);
+            if editing_link.get_untracked() {
+                focus_search_element("#open-search-link");
+            } else {
+                step_rows(true);
+            }
         }),
     });
     // Escape leaves the search from anywhere on the page. A menu that is open takes the first one.
@@ -2311,7 +2348,15 @@ pub fn Search() -> impl IntoView {
     view! {
         <div class="search-page">
             <h1 class="sr-only">"Search"</h1>
-            <div class="search-parts" class:search-alone=move || !has_strip.get()
+            <Show when=move || editing_link.get()>
+                <div class="open-link">
+                    <button type="submit" form="search-form" id="open-search-link" class="btn btn-primary">"Open link"</button>
+                    {move || invalid_link.get().then(|| view! {
+                        <p class="error" role="alert">"Use a Cast Iron link to a rule, heading or filtered list."</p>
+                    })}
+                </div>
+            </Show>
+            <div class="search-parts" hidden=move || editing_link.get() class:search-alone=move || !has_strip.get()
                 on:keydown=tab_in_kinds>
                 <Show when=move || has_strip.get()>{strip}</Show>
                 {kinds.dialog(|| false)}
