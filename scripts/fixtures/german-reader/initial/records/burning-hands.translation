@@ -1,0 +1,46 @@
++++
+target = "ref/spell/burning-hands"
+source_locator = "cast-iron/german-reader-sample/burning-hands"
+source_revision = "1"
+edition = "original local acceptance fixture"
+rights_basis = "original"
+notice = "original"
+review = "reviewed"
+english_sha256 = "d04d29d0ad5e9f52bddc1650441f9c46855946ad236d2006360c01c011c98661"
++++
+{
+  "title": "Flammenfächer",
+  "display": {
+    "casting_time": "1 Standardaktion",
+    "saving_throw": "Reflexwurf halbiert den Schaden"
+  },
+  "body": [
+    {
+      "type": "paragraph",
+      "content": [
+        {
+          "type": "text",
+          "text": "Aus den Fingerspitzen schießt Feuer in einem Kegel. Jede Kreatur darin erleidet pro Zauberstufe 1W4 Feuerschaden, insgesamt höchstens 5W4. Ein erfolgreicher "
+        },
+        {
+          "type": "link",
+          "target": "ref/rule/saving-throws",
+          "label": "Reflexwurf"
+        },
+        {
+          "type": "text",
+          "text": " halbiert den Schaden."
+        }
+      ]
+    },
+    {
+      "type": "paragraph",
+      "content": [
+        {
+          "type": "text",
+          "text": "Berühren die Flammen brennbares Material, fängt es Feuer. Brennende Gegenstände lassen sich mit einer vollen Rundenaktion löschen."
+        }
+      ]
+    }
+  ]
+}

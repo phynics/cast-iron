@@ -1,0 +1,13 @@
++++
+target = "ref/spell/detect-magic"
+source_locator = "cast-iron/german-reader-sample/detect-magic"
+source_revision = "1"
+edition = "original local acceptance fixture"
+rights_basis = "original"
+notice = "original"
+review = "draft"
+english_sha256 = "fe7bfcf9d8af0c6c363ae088aeab5073e4bd0baa65b115d30c39a3b4d86fb10d"
++++
+{
+  "title": "Entwurf: Magiegespür"
+}

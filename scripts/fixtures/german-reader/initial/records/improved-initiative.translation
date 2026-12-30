@@ -1,0 +1,27 @@
++++
+target = "ref/feat/improved-initiative"
+source_locator = "cast-iron/german-reader-sample/improved-initiative"
+source_revision = "1"
+edition = "original local acceptance fixture"
+rights_basis = "original"
+notice = "original"
+review = "reviewed"
+english_sha256 = "01f22c312aa13910c81461827e7436d84c3ae48d07cbb474b77e512ad5922411"
++++
+{
+  "title": "Schneller kampfbereit",
+  "display": {
+    "benefit": "Du erhältst +4 auf Initiativewürfe."
+  },
+  "body": [
+    {
+      "type": "paragraph",
+      "content": [
+        {
+          "type": "text",
+          "text": "Du reagierst rasch auf Gefahr und erhältst +4 auf Initiativewürfe."
+        }
+      ]
+    }
+  ]
+}
