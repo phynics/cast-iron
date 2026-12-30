@@ -235,10 +235,7 @@ fn sum(
                 .filter(|id| library.stub(id).is_some())
                 .map(|id| Route::entry(id).href());
             let name = match href {
-                Some(href) => {
-                    let part = format!("{title}: {name}");
-                    view! { <a href=href data-sheet-return=part>{name}</a> }.into_fresh()
-                }
+                Some(href) => view! { <a href=href>{name}</a> }.into_fresh(),
                 None => name.into_any(),
             };
             view! { <div><dt>{name}</dt><dd>{value}</dd></div> }
