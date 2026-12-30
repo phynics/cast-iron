@@ -1,7 +1,13 @@
 # What each release changed, in the words of a reader. Settings shows these notes
 # (docs/decisions/2026-12-23-release-notes-travel-with-the-files-they-describe.md).
 #
-# One [[release]] block per release, newest first:
+# One [[release]]
+version = "1.9.0"
+corpus = "v1.2.2"
+app = ["Install and manage a local rules language pack offline from Reading settings."]
+library = []
+
+[[release]] block per release, newest first:
 #
 #   version  the app version. The first block has the workspace version of Cargo.toml.
 #   date     the day of the release, YYYY-MM-DD. Only the newest block can be without one,
