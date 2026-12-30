@@ -18,6 +18,12 @@
 # `cargo xtask check` validates this file.
 
 [[release]]
+version = "1.8.4"
+corpus = "v1.2.2"
+app = ["On narrow screens, Back from an Attack routine rule returns keyboard focus to the link in the roll."]
+library = []
+
+[[release]]
 version = "1.8.3"
 date = "2026-12-30"
 corpus = "v1.2.2"
