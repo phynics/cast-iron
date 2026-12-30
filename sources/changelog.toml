@@ -19,9 +19,10 @@
 
 [[release]]
 version = "1.8.2"
+date = "2026-12-30"
 corpus = "v1.2.1"
 app = [
-  "Paste a Cast Iron link into Search to open a rule, heading or filtered list. Back and Forward clear an unopened link and show your results again.",
+  "Paste a Cast Iron link into Search to open a rule, heading or filtered list, even offline. Back and Forward return to your results if you leave a link unopened.",
 ]
 library = []
 
