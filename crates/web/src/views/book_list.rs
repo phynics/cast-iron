@@ -385,6 +385,7 @@ fn kind_part(book: &Book, kind: EntryKind, state: State) -> AnyView {
                     crate::list_filter::include_localized_names(
                         language,
                         needle,
+                        false,
                         &mut named,
                         stubs.iter().map(|stub| &stub.id),
                     );

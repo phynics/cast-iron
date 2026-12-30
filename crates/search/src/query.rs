@@ -296,6 +296,14 @@ impl Highlighter {
     }
 }
 
+/// A title match that the caller has already checked against its selection.
+#[derive(Clone, Copy)]
+pub struct NameMatch {
+    pub ordinal: u32,
+    /// The counted document this printing replaces under the same canonical route.
+    pub replaces: Option<u32>,
+}
+
 impl SearchIndex {
     pub(crate) fn passes(&self, ord: usize, f: &Filters) -> bool {
         let d = &self.meta.docs[ord];
@@ -606,7 +614,7 @@ impl SearchIndex {
         text: &str,
         filters: &Filters,
         mask: &crate::EligibleMask,
-        named: &[u32],
+        named: &[NameMatch],
     ) -> FilterCounts {
         let n = self.meta.docs.len();
 
@@ -620,9 +628,22 @@ impl SearchIndex {
             base.extend(
                 named
                     .iter()
-                    .copied()
-                    .filter(|&ord| mask.allows(ord as usize)),
+                    .filter(|hit| hit.replaces.is_none())
+                    .map(|hit| hit.ordinal),
             );
+            for hit in named.iter().filter(|hit| hit.replaces.is_some()) {
+                if let Some(base_ord) = hit.replaces
+                    && base.contains(&base_ord)
+                {
+                    // Keep the base when it alone passes the current filters. Otherwise the
+                    // matching revision supplies the publication and facet values.
+                    if !self.passes(hit.ordinal as usize, filters) {
+                        continue;
+                    }
+                    base.retain(|&ord| ord != base_ord);
+                }
+                base.push(hit.ordinal);
+            }
             cast_iron_sort::sort(&mut base);
             base.dedup();
         }

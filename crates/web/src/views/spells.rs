@@ -644,6 +644,7 @@ fn ListPage(lists: Shared<SpellLists>, class: String, library: Library) -> impl 
                 crate::list_filter::include_localized_names(
                     language,
                     &wanted,
+                    false,
                     &mut named,
                     places.iter().map(|&(_, at)| &lists.spells[at as usize].0),
                 );

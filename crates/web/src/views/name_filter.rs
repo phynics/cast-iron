@@ -42,6 +42,7 @@ impl RuleNames {
             crate::list_filter::include_localized_names(
                 self.language,
                 needle,
+                false,
                 &mut matching,
                 self.ids.iter(),
             );

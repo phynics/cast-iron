@@ -1109,11 +1109,35 @@ pub fn Search() -> impl IntoView {
                 let began = now();
                 let index_wait_ms = began - search_began;
                 #[cfg(not(feature = "single-file"))]
-                let names: Vec<u32> = pack
-                    .iter()
-                    .flat_map(|pack| pack.lookup(&query.text))
-                    .flat_map(|id| ready.index.ordinals(id.as_str()))
-                    .collect();
+                let (names, promote_names) = {
+                    let same_title = |title: &str| {
+                        title
+                            .split_whitespace()
+                            .map(str::to_lowercase)
+                            .eq(query.text.split_whitespace().map(str::to_lowercase))
+                    };
+                    let mut promote = false;
+                    let names: Vec<u32> = pack
+                        .iter()
+                        .flat_map(|pack| pack.lookup(&query.text).map(|id| (pack, id)))
+                        .flat_map(|(pack, id)| {
+                            let ordinals = ready.index.ordinals(id.as_str());
+                            if pack
+                                .overlay(id)
+                                .and_then(|content| content.title.as_deref())
+                                .is_some_and(same_title)
+                                && ready
+                                    .index
+                                    .doc(ordinals.start)
+                                    .is_some_and(|doc| !same_title(doc.title))
+                            {
+                                promote = true;
+                            }
+                            ordinals
+                        })
+                        .collect();
+                    (names, promote)
+                };
                 let options = Options {
                     kinds: &current.kinds,
                     include_inactive: include,
@@ -1121,6 +1145,10 @@ pub fn Search() -> impl IntoView {
                     names: &names,
                     #[cfg(feature = "single-file")]
                     names: &[],
+                    #[cfg(not(feature = "single-file"))]
+                    promote_names,
+                    #[cfg(feature = "single-file")]
+                    promote_names: false,
                 };
                 let Some(found) = run_cache.try_update_value(|cache| {
                     find(
@@ -2067,6 +2095,9 @@ pub fn Search() -> impl IntoView {
                 #[cfg(not(feature = "single-file"))]
                 installed: rules_language.installed(),
                 #[cfg(not(feature = "single-file"))]
+                index: cached_pages
+                    .with_value(|slot| slot.as_ref().map(|cache| cache.index.clone())),
+                #[cfg(not(feature = "single-file"))]
                 prefer_localized: rules_language.active().is_some(),
                 spell_lists,
             };
@@ -2726,6 +2757,8 @@ struct Rows {
     #[cfg(not(feature = "single-file"))]
     installed: Option<Rc<crate::rules_language::Pack>>,
     #[cfg(not(feature = "single-file"))]
+    index: Option<Rc<SearchIndex>>,
+    #[cfg(not(feature = "single-file"))]
     prefer_localized: bool,
     spell_lists: ReadSignal<Option<Option<Rc<SpellLists>>>, LocalStorage>,
 }
@@ -2735,8 +2768,10 @@ impl Rows {
         let english = marked(&hit.title, &hit.title_matches);
         #[cfg(not(feature = "single-file"))]
         if let Some(pack) = &self.installed {
-            let localized = EntryId::parse(hit.id.clone())
-                .ok()
+            let localized = self
+                .index
+                .as_deref()
+                .and_then(|index| crate::search_run::printing_id(index, hit))
                 .and_then(|id| pack.overlay(&id))
                 .and_then(|overlay| overlay.title.clone());
             let locale = &pack.source.locale;

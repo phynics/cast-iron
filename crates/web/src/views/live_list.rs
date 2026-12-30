@@ -422,6 +422,7 @@ fn page(
                     crate::list_filter::include_localized_names(
                         language,
                         needle,
+                        kind == EntryKind::Creature,
                         &mut named,
                         all.iter().map(|stub| &stub.id),
                     );

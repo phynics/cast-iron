@@ -285,7 +285,7 @@ impl<S: Shelf> Ready<S> {
         &self,
         text: &str,
         filters: &Filters,
-        names: &[u32],
+        names: &[cast_iron_search::NameMatch],
         key: u64,
         counted: impl Fn(&str) -> bool,
     ) -> FilterCounts {
