@@ -247,14 +247,20 @@ fn one(words: &[&str], at: &mut usize, ok: &dyn Fn(&str) -> bool) -> Option<bool
 /// statement of what upstream publishes, and the license. The license is MIT, or the `used_under`
 /// license of the answer with its text from the file `license_text`.
 fn answer_texts(answer: &Value, what: &str) -> Result<Vec<String>> {
-    let names = |key: &str| -> Option<Vec<&str>> {
-        Some(
-            answer[key]
-                .as_array()?
-                .iter()
-                .filter_map(Value::as_str)
-                .collect(),
-        )
+    // A key of another form is an error, so that no copyright line is dropped in silence.
+    let names = |key: &str| -> Result<Option<Vec<&str>>> {
+        let Some(value) = answer.get(key) else {
+            return Ok(None);
+        };
+        let names: Option<Vec<&str>> = value
+            .as_array()
+            .and_then(|list| list.iter().map(Value::as_str).collect());
+        match names {
+            Some(names) => Ok(Some(names)),
+            None => Err(format!(
+                "{ANSWERS}: `{key}` for {what} must be a list of texts"
+            )),
+        }
     };
     let declared = answer["declared"].as_str().unwrap_or_default();
     let used = answer["used_under"].as_str().unwrap_or("MIT");
@@ -271,7 +277,7 @@ fn answer_texts(answer: &Value, what: &str) -> Result<Vec<String>> {
         None if used == "MIT" => None,
         None => return Err(format!("{ANSWERS}: no license_text for {what}")),
     };
-    match (names("copyright"), names("authors")) {
+    match (names("copyright")?, names("authors")?) {
         (Some(lines), None) if !lines.is_empty() && license.is_none() => Ok(vec![format!(
             "MIT License\n\n{}\n\n{MIT_TERMS}",
             lines.join("\n")
@@ -382,8 +388,9 @@ fn render(crates: &[Crate], answers: &Value) -> Result<String> {
     let mut out = format!(
         "Cast Iron: license notices of the Rust code in the app\n\n\
          The app holds compiled code of the Rust standard library and of the crates below.\n\
-         Each crate is used under a license that it offers. The texts that the crates and\n\
-         their authors give are after the list. Cast Iron's own code is under the MIT license.\n\n\
+         Each crate is used under a license that it offers. The license texts are after the\n\
+         list. Where a crate publishes no copyright line, the text there says so. Cast Iron's\n\
+         own code is under the MIT license.\n\n\
          {list}"
     );
     let mut groups: Vec<(Vec<String>, String)> = groups
@@ -534,6 +541,8 @@ mod tests {
             json!({"declared": both, "used_under": "Zlib", "authors": [], "crates": ["bare"]}),
             json!({"declared": both, "crates": ["bare"]}),
             json!({"declared": both, "authors": [], "copyright": ["C"], "crates": ["bare"]}),
+            json!({"declared": both, "authors": [], "copyright": "C", "crates": ["bare"]}),
+            json!({"declared": both, "authors": ["Ann", 1], "crates": ["bare"]}),
         ] {
             assert!(render_with(bad.clone(), both).is_err(), "{bad}");
         }

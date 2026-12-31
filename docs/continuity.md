@@ -128,8 +128,8 @@ with other tool versions needs a new table. Keep the resulting
 `cast-iron-sources-v1.8.0.tar.gz` and `.sha256` together and record the digest separately.
 Test the packer with `python3 scripts/test-offline-kit.py`.
 
-Keep these files private: nobody has reviewed the terms for handing on the tools. A kit rebuilt
-v1.8.3 in a clean container with no network ([#1348](https://github.com/phynics/cast-iron/issues/1348)).
+Keep these files private: nobody has reviewed the terms for handing on the tools. v1.8.3 was
+rebuilt from a kit in a clean container with no network ([#1348](https://github.com/phynics/cast-iron/issues/1348)).
 No other person has repeated the rebuild, and the golden edition does not require it.
 
 ## 4. Publish a fork at another address
