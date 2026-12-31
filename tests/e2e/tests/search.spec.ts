@@ -1954,4 +1954,7 @@ test("A link that follows the typing at once opens its page, and Back keeps the 
   await expect(page.getByRole("heading", { name: "Books", level: 1 })).toBeVisible();
   await page.waitForTimeout(500);
   await expect(page).toHaveURL(/#\/books$/);
+
+  await typeAndFollow("#book-find", "core", 'header a[href="#/settings"]');
+  await expect(page.getByRole("heading", { name: "Settings", level: 1 })).toBeVisible();
 });
