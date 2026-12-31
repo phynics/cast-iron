@@ -19,6 +19,7 @@
 
 [[release]]
 version = "1.8.4"
+date = "2026-12-31"
 corpus = "v1.2.5"
 app = [
   "On narrow screens, Back from an Attack routine rule returns keyboard focus to the link in the roll.",
