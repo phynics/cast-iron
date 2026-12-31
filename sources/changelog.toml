@@ -18,6 +18,14 @@
 # `cargo xtask check` validates this file.
 
 [[release]]
+version = "1.8.8"
+corpus = "v1.2.9"
+app = [
+  "A link that you open right after typing in Search or Find by name now always opens.",
+]
+library = []
+
+[[release]]
 version = "1.8.7"
 date = "2027-01-01"
 corpus = "v1.2.9"

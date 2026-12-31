@@ -1914,3 +1914,44 @@ installedTest("Back to results shows the pages that Show more results added, at 
   await waitResults(page, "ice");
   await expect(hits).toHaveCount(50);
 });
+
+test("A link that follows the typing at once opens its page, and Back keeps the words (#1431)", async ({ page }) => {
+  // The page hears of a new address one event after the click. Hold that event back, so the pause
+  // after the last key always ends in the gap.
+  await page.addInitScript(() => {
+    window.addEventListener("hashchange", (event) => {
+      if (!event.isTrusted) return;
+      event.stopImmediatePropagation();
+      const { oldURL, newURL } = event;
+      setTimeout(() => window.dispatchEvent(new HashChangeEvent("hashchange", { oldURL, newURL })), 400);
+    }, true);
+  });
+  await installLibrary(page);
+  // Types and follows the link in one task, or as soon as the link is there.
+  const typeAndFollow = (field: string, text: string, link: string) =>
+    page.evaluate(async ([field, text, link]) => {
+      const input = document.querySelector<HTMLInputElement>(field)!;
+      input.value = text;
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+      while (!document.querySelector(link)) await new Promise(requestAnimationFrame);
+      document.querySelector<HTMLElement>(link)!.click();
+    }, [field, text, link]);
+
+  await page.goto("#/search?q=fir");
+  await waitResults(page, "fir");
+  await typeAndFollow("#search-input", "fireball", '.results a[href="#/entry/ref/spell/fireball"]');
+  await expect(page.getByTestId("entry-title")).toHaveText("Fireball");
+  await page.goBack();
+  await expect(searchField(page)).toHaveValue("fireball");
+  await waitResults(page, "fireball");
+
+  await typeAndFollow("#search-input", "fireballs", 'header a[href="#/books"]');
+  await expect(page.getByRole("heading", { name: "Books", level: 1 })).toBeVisible();
+
+  await page.goto("#/browse/kind/feat");
+  await expect(page.locator("#list-filter")).toBeVisible();
+  await typeAndFollow("#list-filter", "dodge", 'header a[href="#/books"]');
+  await expect(page.getByRole("heading", { name: "Books", level: 1 })).toBeVisible();
+  await page.waitForTimeout(500);
+  await expect(page).toHaveURL(/#\/books$/);
+});
