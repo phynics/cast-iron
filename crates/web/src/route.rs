@@ -1987,6 +1987,13 @@ pub fn current_hash() -> String {
         .unwrap_or_default()
 }
 
+/// Whether the address already names another page than `shown`, the route on screen. A link changes
+/// the address one event before the page follows. A write that waited for the end of the typing must
+/// not land in that gap: it would replace the page that the reader opens.
+pub fn is_leaving(shown: &Route) -> bool {
+    *shown != Route::parse(&current_hash())
+}
+
 /// The DOM id of the Updates section on Settings.
 pub const UPDATES_SECTION_ID: &str = "set-updates";
 

@@ -14,7 +14,7 @@
 //! groups are drawn by `browse::groups_view`.
 
 use crate::fmt;
-use crate::route::{Route, replace, use_route};
+use crate::route::{Route, is_leaving, replace, use_route};
 use crate::views::book_series::display_title;
 use crate::views::book_tier::Tier;
 use crate::views::browse::BookListEntry;
@@ -156,6 +156,9 @@ impl Find {
         // address before the page leaves, so a stale field could type into the next page. The
         // reader may also have left the page in this frame. The removed-book line and a share
         // link are the same page as Books and Manage books; the text replaces their address.
+        if self.route.with_untracked(is_leaving) {
+            return;
+        }
         let route = self.route.get_untracked();
         // A blank text beside a link's question is no change: the address would lose the code
         // for nothing, and the frame would treat that as a new page.
