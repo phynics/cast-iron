@@ -139,8 +139,9 @@ test("A hybrid, a prestige class and an NPC class show only the rows they have a
   // Adept (NPC): printed in sections, so the card keeps what the table and the typed fields say.
   await openClass(page, "ref/npcclass/adept", 390);
   expect(await cellTexts(page)).toEqual(CELLS);
-  expect(await rowTexts(page)).toEqual(["Spellcasting"]);
+  expect(await rowTexts(page)).toEqual(["Alignment", "Spellcasting"]);
   await expect(cellOf(page, "Good saves").locator("dd")).toHaveText("Will");
+  await expect(rowOf(page, "Alignment").locator("dd")).toHaveText("Any");
   await expect(rowOf(page, "Spellcasting").locator("dd")).toContainText("Divine, prepared · Wisdom");
   expect(await overflow(page)).toBeLessThanOrEqual(0);
 });

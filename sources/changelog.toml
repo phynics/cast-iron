@@ -20,7 +20,7 @@
 [[release]]
 version = "1.8.6"
 date = "2026-12-31"
-corpus = "v1.2.7"
+corpus = "v1.2.8"
 app = []
 library = [
   "Every Core Rulebook feat, spell, class, race, skill and rule was compared with print again and corrected.",
