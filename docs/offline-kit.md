@@ -1,8 +1,8 @@
 # Rebuild Cast Iron from a source kit
 
-For private rehearsal on x86_64 Linux. Keep the kit local. Redistribution review and the
-independent clean-machine test are still open. A kit holds the tool archives only when it was
-packed with `--tools`; `tools_included` in `kit.json` says which.
+For private rehearsal on x86_64 Linux. Keep the kit local. The redistribution terms of its tools
+are not reviewed, and nobody else has repeated the rebuild. A kit holds the tool archives only when
+it was packed with `--tools`; `tools_included` in `kit.json` says which.
 
 ## Before disconnecting
 

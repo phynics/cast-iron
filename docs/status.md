@@ -1,6 +1,6 @@
 # Status
 
-Updated 2026-12-30. This page says what readers have now. The history is a log with one file per entry in [`docs/status/`](status/README.md). Decisions are in [`docs/decisions/`](decisions/README.md). Open work is in [GitHub Issues](https://github.com/phynics/cast-iron/issues).
+Updated 2026-12-31. This page says what readers have now. The history is a log with one file per entry in [`docs/status/`](status/README.md). Decisions are in [`docs/decisions/`](decisions/README.md). Open work is in [GitHub Issues](https://github.com/phynics/cast-iron/issues).
 
 Only the pull request that records a release edits this page ([releasing.md](releasing.md)).
 
@@ -8,17 +8,17 @@ Only the pull request that records a release edits this page ([releasing.md](rel
 
 | | |
 |---|---|
-| Version | [`v1.8.3`](https://github.com/phynics/cast-iron/releases/tag/v1.8.3), published 2026-12-30 |
-| Commit | `3d0569d6887bbd27c0c497c69d8e64b9da4d79b7`, the tip of `release` |
-| Corpus | `phynics/cast-iron-data` tag `v1.2.2`, corpus format 4 |
-| Content version | `v7015913f8a1a8100` |
+| Version | [`v1.8.4`](https://github.com/phynics/cast-iron/releases/tag/v1.8.4), published 2026-12-31 |
+| Commit | `158b2ba50d0d3f30516f58f737d3528924891e72`, the tip of `release` |
+| Corpus | `phynics/cast-iron-data` tag `v1.2.5`, corpus format 4 |
+| Content version | `va2813175ab3da036` |
 | Library | 32,254 entries, 445 publications, 445 books |
 | Formats | `SCHEMA_VERSION` 11, `INDEX_FORMAT_VERSION` 3 |
-| Checks | [Release entry](status/2026-12-30-release-1-8-3.md) covers CI, Pages, upgrade and live checks |
+| Checks | [Release entry](status/2026-12-31-release-1-8-4.md) covers CI, Pages, upgrade and live checks |
 
 In Settings, open **About Cast Iron**, choose **Check now**, then **Reload app**.
 Then choose **Check now** again and **Download library update**. Check that
-the app shows 1.8.3 and the library shows v1.2.2.
+the app shows 1.8.4 and the library shows v1.2.5.
 
 The [feature freeze](decisions/2026-12-29-feature-freeze.md) is in effect.
 Only fixes and small improvements land while we prepare for the Golden Release.
