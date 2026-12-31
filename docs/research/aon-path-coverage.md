@@ -6,10 +6,10 @@ Every canonical entry of the pinned corpus that has no verified Archives of Neth
 
 | | |
 |---|---|
-| Corpus | [`phynics/cast-iron-data`](https://github.com/phynics/cast-iron-data/tree/f0b5823c5d6902da2e18011b681a83cc018810fc) |
-| Tag | `v1.2.8` |
-| Commit | `f0b5823c5d6902da2e18011b681a83cc018810fc` |
-| Tree hash | `dc6bb2896c5669cfc306668cbb5501c098214f78e78e6410c6487230775edbaa` |
+| Corpus | [`phynics/cast-iron-data`](https://github.com/phynics/cast-iron-data/tree/21661369bfe8d2edf0f42da025804bfda6c4bf82) |
+| Tag | `v1.2.9` |
+| Commit | `21661369bfe8d2edf0f42da025804bfda6c4bf82` |
+| Tree hash | `030c870ba430a127565976e05228effb60b016c5faaf9953dfe3325d6a533e6c` |
 | Entries | 32,349 |
 | Publications | 445 |
 
@@ -75,7 +75,7 @@ Every canonical entry of the pinned corpus that has no verified Archives of Neth
 
 [`aon-path-coverage.tsv`](aon-path-coverage.tsv) holds one row per missing entry, sorted by kind then id: `id`, `kind`, and `title`, with a header row. 19,826 data rows.
 
-SHA-256 of the list: `a2e8edd163cb3f48f8d7e3ce7e657daa1cbe33744f5b0635eedc9a345a8bada6`
+SHA-256 of the list: `8b0bef4dc5c0e11cba2da51abd22fdb213317057067076cc6271c27b8fb7d292`
 
 ## What a missing row means
 

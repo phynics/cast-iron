@@ -1,8 +1,8 @@
 # Top-50 result ids for the 50 queries of tests/e2e/measure-library.mjs.
 # Regenerate with `cargo xtask search-golden` (after `cargo xtask content`) in every corpus-pin PR.
-# corpus f0b5823c5d6902da2e18011b681a83cc018810fc
-# tag v1.2.8
-# content v4fd23a9c5aa9844e
+# corpus 21661369bfe8d2edf0f42da025804bfda6c4bf82
+# tag v1.2.9
+# content v7911f0dbc4507f5b
 # Format: `query: <text>` starts a block; each other line is a result id.
 query: fire
 ref/domain/fire
@@ -161,8 +161,8 @@ query: dragon
 ref/type/dragon
 ref/mystery/dragon
 ref/rule/creature-type-grafts
-ref/sidekick/eidolon
 ref/carried/bestiary/rules/creature-types/creature-types
+ref/sidekick/eidolon
 ref/carried/ultimate-magic/rules/spellcasting-class-options/summoner
 ref/arc-ranger/dragon-hunter
 ref/family/dragon-esoteric
@@ -278,8 +278,8 @@ ref/monster/phantom-armor-phantom-lancer
 ref/monster/phantom-armor-hollow-helm
 ref/rule/pclass-duelist/duelist
 ref/rule/pclass-assassin/assassin
-ref/rule/class-barbarian/barbarian
 ref/arc-samurai/yojimbo
+ref/rule/class-barbarian/barbarian
 ref/arc-magus/staff-magus
 ref/carried/ultimate-combat/rules/variant-rules/variant-rules
 ref/rule/combat-modifiers
@@ -288,8 +288,8 @@ ref/class/barbarian
 ref/druiddomain/frog
 ref/arc-magus/spell-dancer
 ref/monster/goblin-monkey-goblin
-ref/feat/prone-shooter
 ref/feat/mobility
+ref/feat/prone-shooter
 ref/trait/expert-duelist-organized-play-4-3
 ref/trait/expert-duelist-guild-guide-8-0
 ref/trait/defender-of-the-society
@@ -437,6 +437,7 @@ ref/carried/ultimate-combat/rules/class-archetypes/class-archetypes
 ref/carried/advanced-players-guide/rules/races/half-elves
 ref/magic-weapon/wizard-hook
 ref/rule/wizard-spells-and-borrowed-spellbooks
+ref/rule/calling-outsiders
 ref/rule/sample-libraries
 ref/carried/monster-codex/rules/appendix/modifying-monsters
 ref/carried/core-rulebook/rules/feats/types-of-feats
@@ -462,7 +463,6 @@ ref/feat/improved-flexible-wizardry
 ref/npc/investigator-wizard
 ref/npc/thunder-wizard
 ref/rule/preparing-wizard-spells
-ref/npc/jungle-wizard
 query: bless
 ref/spell/bless
 ref/feat/bless-equipment
@@ -1191,9 +1191,9 @@ ref/spell/draconic-malice
 ref/feat/champion-of-malevolence
 ref/spell/shared-suffering
 ref/arc-antipaladin/knight-of-the-sepulcher
+ref/arc-antipaladin/iron-tyrant
 ref/faith/lanishra
 ref/faith/varg
-ref/arc-antipaladin/iron-tyrant
 ref/spell/defile-armor
 ref/spell/bestow-auras
 ref/spell/inflict-moderate-wounds
@@ -1437,11 +1437,11 @@ ref/companion/bear
 ref/aspect/bear
 ref/arc-druid/bear-shaman
 ref/eq-misc/bear-trap
+ref/trap/bear-trap
 ref/eq-misc/bear-trap-offset
 ref/eq-misc/bear-trap-sawtooth
 ref/feat/bear-hug
 ref/magic-wondrous/bear-pelt-of-the-bonebreaker
-ref/trap/bear-trap
 ref/spell/bears-endurance
 ref/monster/devil-bearded-devil-barbazu
 ref/feat/bears-balance
@@ -1795,8 +1795,8 @@ ref/blessing/chaos
 ref/arc-paladin/chaos-knight
 ref/magic-wondrous/chaos-emerald
 ref/magic-wondrous/chaos-cutter
-ref/ragepower/chaos-totem
 ref/magic-weapon/chaos-hammer
+ref/ragepower/chaos-totem
 ref/monster/chaos-beast
 ref/npc/chaos-arrow
 ref/spell/chaos-hammer
@@ -1809,8 +1809,8 @@ ref/spell/detect-chaos
 ref/spell/maw-of-chaos
 ref/spell/word-of-chaos
 ref/ragepower/lesser-chaos-totem
-ref/ragepower/greater-chaos-totem
 ref/spell/protection-from-chaos
+ref/ragepower/greater-chaos-totem
 ref/spell/shard-of-chaos
 ref/spell/protection-from-chaos-communal
 ref/spell/cloak-of-chaos
@@ -1864,6 +1864,7 @@ ref/carried/advanced-players-guide/rules/races/elves
 ref/rule/class-background-tables
 ref/carried/ultimate-combat/rules/class-archetypes/class-archetypes
 ref/rule/cleric-oracle-words
+ref/rule/calling-outsiders
 ref/ability/channel-energy
 ref/ability/domains
 ref/carried/monster-codex/rules/appendix/modifying-monsters
@@ -1890,7 +1891,6 @@ book-section/pathfinder-unchained/1-1099
 ref/feat/versatile-channeler
 ref/feat/adept-channel
 ref/eq-weaponenh/consecrated-weapon
-ref/arc-cleric/separatist
 query: cold
 ref/subtype/cold
 ref/spelldef/cold
@@ -2295,10 +2295,10 @@ ref/monster/girtablilu-divine-chieftain
 ref/spell/divine-favor/mythic
 ref/spell/divine-pursuit/mythic
 ref/trait/divine-the-mystery
-ref/rule/calling-outsiders
 ref/rule/class-paladin/paladin
 ref/rule/spirit-hierophant/hierophant
 ref/carried/mythic-adventures/rules/mythic-heroes/hierophant
+ref/rule/mythic-simple-templates
 query: dwarf
 ref/race/dwarf
 ref/subtype/dwarf

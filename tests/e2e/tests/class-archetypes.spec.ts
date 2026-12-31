@@ -612,7 +612,8 @@ test("Fighter shows each trade at its level and keeps Combine with independent o
   await expect(special(page, 7).getByRole("link")).toHaveText("Backswing");
   await expect(special(page, 11).getByRole("link")).toHaveText("Piledriver");
   await expect(special(page, 15).getByRole("link")).toHaveText("Greater Power Attack");
-  await expect(special(page, 5)).toHaveText("Weapon training 1");
+  // Weapon Training still comes at level 5, but only for two-handed melee weapons.
+  await expect(special(page, 5)).toHaveText("Weapon training 1 (changed)");
   await expect(page.locator("#page-index-panel")).not.toContainText("Bravery");
   await expect(page.locator("#page-index-panel")).toContainText("Shattering Strike");
   await special(page, 7).getByRole("link").click();
