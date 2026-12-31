@@ -830,15 +830,26 @@ test("Entry reading puts rules first and exposes requirement links", async ({ pa
     expect(positions.primary).toBeLessThan(positions.related);
   }
 
-  // A feat's printed requirements include named feats, and the page links each one.
-  const feat = firstEntry("a feat with named prerequisite links", (entry) =>
-    entry.kind === "feat" && (entry.relations ?? []).some((relation: any) => relation.kind === "prerequisite"));
-  await page.goto(`#/entry/${feat.id}`);
-  const requirements = page.locator(".rel-prereq");
-  for (const relation of (feat.relations ?? []).filter((candidate: any) => candidate.kind === "prerequisite")) {
-    const target = corpus.entries.get(relation.target);
-    if (!target) continue;
-    await expect(requirements.locator(`a[href="#/entry/${target.id}"]`)).toBeVisible();
+  // The page links each recorded prerequisite feat. When the printed text has every link, there is
+  // no separate list. A missing link or an either-or choice needs the list.
+  const required = (entry: any): any[] =>
+    (entry.relations ?? []).filter((relation: any) => relation.kind === "prerequisite");
+  const inText = (entry: any) => {
+    const targets = new Set(bodyLinks(entry.body).map((link) => link.target));
+    return required(entry).every((relation) => relation.label !== "or" && targets.has(relation.target));
+  };
+  for (const printed of [true, false]) {
+    const feat = firstEntry(`a feat with its requirement links in ${printed ? "the text" : "a list"}`, (entry) =>
+      entry.kind === "feat" && required(entry).length > 0 && inText(entry) === printed);
+    await page.goto(`#/entry/${feat.id}`);
+    await expect(page.getByRole("heading", { level: 1, name: feat.title, exact: true })).toBeVisible();
+    const list = page.locator(".rel-prereq");
+    const place = printed ? page.locator(".entry > .rich") : list;
+    for (const relation of required(feat)) {
+      if (!corpus.entries.has(relation.target)) continue;
+      await expect(place.locator(`a[href="#/entry/${relation.target}"]`).first()).toBeVisible();
+    }
+    await expect(list).toHaveCount(printed ? 0 : 1);
   }
 
   // A prestige class keeps its category crumb and its publication link.
