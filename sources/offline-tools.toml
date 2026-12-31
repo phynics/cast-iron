@@ -1,0 +1,88 @@
+# Official x86_64 Linux release archives a source kit can carry (scripts/offline-kit.py --tools).
+# `sha256` matched the publisher's checksum file (the URL plus `publisher_checksum`) when recorded.
+# `license_files` are paths inside the archive. An archive with none has `license_texts`
+# instead: the files at the release tag, saved as sources/license-texts/<sha256>.txt.
+
+[[tool]]
+name = "rustc"
+version = "1.99.1"
+url = "https://static.rust-lang.org/dist/rustc-1.99.1-x86_64-unknown-linux-gnu.tar.xz"
+sha256 = "2ff05ff9c08a90861e7f6e4065b40a8b87463b4576186fd613871c3e37f2091f"
+publisher_checksum = ".sha256"
+license = "MIT OR Apache-2.0"
+license_files = [
+  "rustc-1.99.1-x86_64-unknown-linux-gnu/COPYRIGHT",
+  "rustc-1.99.1-x86_64-unknown-linux-gnu/LICENSE-APACHE",
+  "rustc-1.99.1-x86_64-unknown-linux-gnu/LICENSE-MIT",
+]
+
+[[tool]]
+name = "cargo"
+version = "1.99.1"
+url = "https://static.rust-lang.org/dist/cargo-1.99.1-x86_64-unknown-linux-gnu.tar.xz"
+sha256 = "53f3521949404d595efb06a55c12c5658d4ed1c75566f33d3d514eaebe70bd8a"
+publisher_checksum = ".sha256"
+license = "MIT OR Apache-2.0"
+license_files = [
+  "cargo-1.99.1-x86_64-unknown-linux-gnu/LICENSE-APACHE",
+  "cargo-1.99.1-x86_64-unknown-linux-gnu/LICENSE-MIT",
+  "cargo-1.99.1-x86_64-unknown-linux-gnu/LICENSE-THIRD-PARTY",
+]
+
+[[tool]]
+name = "rust-std"
+version = "1.99.1"
+url = "https://static.rust-lang.org/dist/rust-std-1.99.1-x86_64-unknown-linux-gnu.tar.xz"
+sha256 = "109b074225bf5b9ea3820890876bfdf4ed161adbfaf94b2b4b5984c85ee5d958"
+publisher_checksum = ".sha256"
+license = "MIT OR Apache-2.0"
+license_files = [
+  "rust-std-1.99.1-x86_64-unknown-linux-gnu/COPYRIGHT",
+  "rust-std-1.99.1-x86_64-unknown-linux-gnu/LICENSE-APACHE",
+  "rust-std-1.99.1-x86_64-unknown-linux-gnu/LICENSE-MIT",
+]
+
+[[tool]]
+name = "rust-std-wasm32"
+version = "1.99.1"
+url = "https://static.rust-lang.org/dist/rust-std-1.99.1-wasm32-unknown-unknown.tar.xz"
+sha256 = "5f628f857dd00a8aa3fcac2e275665d2782066a5795274ed124c5b560f46423c"
+publisher_checksum = ".sha256"
+license = "MIT OR Apache-2.0"
+license_files = [
+  "rust-std-1.99.1-wasm32-unknown-unknown/COPYRIGHT",
+  "rust-std-1.99.1-wasm32-unknown-unknown/LICENSE-APACHE",
+  "rust-std-1.99.1-wasm32-unknown-unknown/LICENSE-MIT",
+]
+
+[[tool]]
+name = "trunk"
+version = "0.22.1"
+url = "https://github.com/trunk-rs/trunk/releases/download/v0.22.1/trunk-x86_64-unknown-linux-gnu.tar.gz"
+sha256 = "2ab8d548fd5ed9cda50906f61fd8654204e7893bd52ebbfd90533862b7d71ee1"
+publisher_checksum = ".sha256"
+license = "MIT OR Apache-2.0"
+license_files = []
+license_texts = [{ path = "LICENSE-APACHE", sha256 = "a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2" }, { path = "LICENSE-MIT", sha256 = "23f18e03dc49df91622fe2a76176497404e46ced8a715d9d2b67a7446571cca3" }]
+
+[[tool]]
+name = "wasm-bindgen"
+version = "0.2.130"
+url = "https://github.com/wasm-bindgen/wasm-bindgen/releases/download/0.2.130/wasm-bindgen-0.2.130-x86_64-unknown-linux-musl.tar.gz"
+sha256 = "9687f3bb551b9f66f37ed32a40d7913a00f7962db653054e56857bc306c3227f"
+publisher_checksum = ".sha256sum"
+license = "MIT OR Apache-2.0"
+license_files = [
+  "wasm-bindgen-0.2.130-x86_64-unknown-linux-musl/LICENSE-APACHE",
+  "wasm-bindgen-0.2.130-x86_64-unknown-linux-musl/LICENSE-MIT",
+]
+
+[[tool]]
+name = "binaryen"
+version = "131"
+url = "https://github.com/WebAssembly/binaryen/releases/download/version_131/binaryen-version_131-x86_64-linux.tar.gz"
+sha256 = "b5bf1f0eaf17c63ee588ff7a5954dc8f6ce2c26989051c66f24dfe9ece3e46db"
+publisher_checksum = ".sha256"
+license = "Apache-2.0"
+license_files = []
+license_texts = [{ path = "LICENSE", sha256 = "64c0d02491e16eced74826440ecd2bcf7722d37fa586faf457b2494293afbffe" }]
