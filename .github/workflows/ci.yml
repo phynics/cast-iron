@@ -303,8 +303,8 @@ jobs:
     # The image carries the Playwright version's browsers and system libraries, so
     # the job installs neither. Keep its tag equal to the lock file (checked by the
     # Rust job). Across three full runs of 1.8.x the tests add up to 50 to 57 minutes,
-    # and with four shards the longest job took 20.0 of its 20 minutes. Five shards
-    # should put the longest job at 12 to 14 minutes. The limit only cuts a hang.
+    # and with four shards the longest job took 20.0 of its 20 minutes. With five, the
+    # longest job took 13 to 14 minutes in the two runs of 1.8.4. The limit only cuts a hang.
     container:
       image: mcr.microsoft.com/playwright:v1.65.2-noble
     timeout-minutes: 20
@@ -368,11 +368,10 @@ jobs:
       image: mcr.microsoft.com/playwright:v1.65.2-noble
     # The suite has grown to about 38 runner minutes of WebKit tests (run 44555076541:
     # 2300 s over 372 tests, against 1800 s over 358 in run 44508434885), and WebKit runs
-    # the same tests 2 to 4 times slower than Chromium. Four shards keep each at about
-    # 11 minutes. The limit only cuts a hang: a cancelled shard makes the whole run
-    # `cancelled`, which scripts/promote-release.py refuses, so it keeps the Chromium
-    # jobs' 20 minutes.
-    timeout-minutes: 20
+    # the same tests 2 to 4 times slower than Chromium. The four shards took 11 to 18
+    # minutes in the two runs of 1.8.4. The limit only cuts a hang: a cancelled shard makes
+    # the whole run `cancelled`, which scripts/promote-release.py refuses, so it leaves room.
+    timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:

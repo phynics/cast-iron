@@ -84,7 +84,7 @@ impl Note {
 }
 
 /// The paragraph a preview reads. A rule's is its first block. A deity and a template open with
-/// labelled rows (`**Acquired:** present`), so theirs is the first paragraph without a label: for
+/// labelled rows (`**Template:** acquired`), so theirs is the first paragraph without a label: for
 /// a deity, the one under `Description` when it has that heading.
 fn opening_block(entry: &RuleEntry) -> Option<&Block> {
     let unlabelled = |block: &&Block| {
