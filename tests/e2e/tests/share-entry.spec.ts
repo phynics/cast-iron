@@ -331,7 +331,7 @@ test("Installation keeps the place and the installed reader can send and reopen 
     expect(new URL(page.url()).hash).toBe(spell);
     await page.goBack();
     // Wait for the Search page, as a reader does. On a slow machine WebKit lost text that came within
-    // 60 ms of Back (#1428).
+    // a tenth of a second of Back (#1428).
     await expect(field).toHaveValue("");
     await expect(open).toHaveCount(0);
     await field.fill(copied);
