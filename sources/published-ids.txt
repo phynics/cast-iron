@@ -6346,6 +6346,7 @@ ref/ability/trap-sense
 ref/ability/trapfinding
 ref/ability/uncanny-dodge
 ref/ability/variant-channeling
+ref/ability/variant-divine-bonds
 ref/ability/vows
 ref/ability/ward-aspects
 ref/ability/weapon-groups
@@ -10373,25 +10374,35 @@ ref/companion/zebra
 ref/curse/baleful-polymorph-spell
 ref/curse/bestow-curse-trap
 ref/curse/blasted-vitality
+ref/curse/creeping-senility
 ref/curse/curse-of-bestial-dreams
 ref/curse/curse-of-the-ages
 ref/curse/cursed-earth
+ref/curse/daybane
+ref/curse/dayblind
+ref/curse/dissolution
 ref/curse/endless-night
+ref/curse/famine
+ref/curse/fevered-dreams
+ref/curse/font-of-truth
 ref/curse/haunting-major
 ref/curse/haunting-minor
 ref/curse/hunt-of-the-ankou
 ref/curse/hunt-of-the-bogeyman
 ref/curse/jealous-structure
 ref/curse/mummy-rot
+ref/curse/parched
 ref/curse/perilous-demesne-grand
 ref/curse/perilous-demesne-greater
 ref/curse/perilous-demesne-major
 ref/curse/perilous-demesne-minor
+ref/curse/ravenous
 ref/curse/sealed-fate
 ref/curse/shattered-self
 ref/curse/tormenting-visions
 ref/curse/unluck
 ref/curse/unseasonable-weather
+ref/curse/vulnerability
 ref/curse/weeping-wound
 ref/curse/werewolf-lycanthropy
 ref/deed/bleeding-wound
@@ -10569,6 +10580,7 @@ ref/discovery/purging-mutagen
 ref/discovery/rag-doll-mutagen
 ref/discovery/ranged-baptism
 ref/discovery/remedy-extract
+ref/discovery/remote-bomb
 ref/discovery/rocket-bomb
 ref/discovery/sand-bomb
 ref/discovery/sandstone-solution
@@ -10690,6 +10702,8 @@ ref/drug/adyton
 ref/drug/aether
 ref/drug/blood-sap
 ref/drug/bloodbrush-extract
+ref/drug/catnip
+ref/drug/daemon-seed
 ref/drug/dreamtime-tea
 ref/drug/dwarven-fire-ale
 ref/drug/elven-absinthe
@@ -10715,6 +10729,7 @@ ref/drug/pesh
 ref/drug/ruk-tar
 ref/drug/scour
 ref/drug/serpents-kiss
+ref/drug/shackles-rum-ration
 ref/drug/shiver
 ref/drug/silvertongue
 ref/drug/slavers-drops
@@ -12001,6 +12016,7 @@ ref/eq-misc/night-stalkers-tonic
 ref/eq-misc/night-tea
 ref/eq-misc/nightsage
 ref/eq-misc/nimble-nectar
+ref/eq-misc/nobles-excursion-kit
 ref/eq-misc/nobles-outfit
 ref/eq-misc/nostalgia-oil
 ref/eq-misc/nurse
@@ -12213,6 +12229,7 @@ ref/eq-misc/riding-kit-common
 ref/eq-misc/riding-kit-exotic-mount
 ref/eq-misc/riding-rat-combat-trained
 ref/eq-misc/riding-rat-common
+ref/eq-misc/rifle-scope
 ref/eq-misc/ritual-bell
 ref/eq-misc/ritual-disk
 ref/eq-misc/road-or-gate-toll
@@ -12291,6 +12308,7 @@ ref/eq-misc/shears-small
 ref/eq-misc/sheep
 ref/eq-misc/sherrifs-whistle
 ref/eq-misc/shield-sconce
+ref/eq-misc/shifters-kit
 ref/eq-misc/shinobi-shozoku
 ref/eq-misc/ships-boat
 ref/eq-misc/ships-boat-travel-per-mile
@@ -12349,6 +12367,7 @@ ref/eq-misc/snake-constrictor
 ref/eq-misc/snake-oil
 ref/eq-misc/snake-tongue-concoction
 ref/eq-misc/snake-viper
+ref/eq-misc/snakebite-kit
 ref/eq-misc/snapping-turtle
 ref/eq-misc/snorkel-common
 ref/eq-misc/snorkel-masterwork
@@ -12463,7 +12482,9 @@ ref/eq-misc/sylirican-lemons
 ref/eq-misc/symptom-kit
 ref/eq-misc/synthetic-mumia
 ref/eq-misc/tabard
+ref/eq-misc/tachanka
 ref/eq-misc/talking-board
+ref/eq-misc/tanners-kit
 ref/eq-misc/tattoo
 ref/eq-misc/taxidermy-tools
 ref/eq-misc/tea-ceremonial-cup
@@ -12613,6 +12634,7 @@ ref/eq-misc/wagon-heavy-travel-per-mile
 ref/eq-misc/wagon-light
 ref/eq-misc/wagon-light-or-medium-travel-per-mile
 ref/eq-misc/wagon-medium
+ref/eq-misc/waist-pouch
 ref/eq-misc/wall-hook
 ref/eq-misc/wandermeal-per-day
 ref/eq-misc/war-spirit-pouch
@@ -12762,6 +12784,7 @@ ref/eq-poison/hazemind-concentrate
 ref/eq-poison/hazemind-mist
 ref/eq-poison/hemlock
 ref/eq-poison/hydrofluoric-acid
+ref/eq-poison/ice-troll-phlegm
 ref/eq-poison/id-moss
 ref/eq-poison/indigo-dreams
 ref/eq-poison/insanity-mist
@@ -12877,6 +12900,7 @@ ref/eq-reagent/thunderstone
 ref/eq-reagent/urea
 ref/eq-reagent/void-shard
 ref/eq-reagent/whimsy-star
+ref/eq-siegeengine/aasen-mortar
 ref/eq-siegeengine/alchemists-fire
 ref/eq-siegeengine/ballista-gate-breaker
 ref/eq-siegeengine/ballista-heavy
@@ -13184,6 +13208,7 @@ ref/eq-weapon/flying-talon
 ref/eq-weapon/fuse-grenade
 ref/eq-weapon/gandasa
 ref/eq-weapon/garrote
+ref/eq-weapon/gas-cylinder
 ref/eq-weapon/gastraphetes
 ref/eq-weapon/gauntlet
 ref/eq-weapon/ghast-retch-flask
@@ -13272,6 +13297,7 @@ ref/eq-weapon/lance
 ref/eq-weapon/lantern-staff
 ref/eq-weapon/lasso
 ref/eq-weapon/launching-crossbow
+ref/eq-weapon/lawrence-1917-flamethrower
 ref/eq-weapon/light-crank-crossbow
 ref/eq-weapon/light-crossbow
 ref/eq-weapon/light-flail
@@ -13290,7 +13316,10 @@ ref/eq-weapon/lucerne-hammer
 ref/eq-weapon/lungchuan-tamo
 ref/eq-weapon/lyddric-essence
 ref/eq-weapon/m1914-concussion-grenade
+ref/eq-weapon/m1914-fragmentation-grenade
+ref/eq-weapon/m1917-chemical-grenade
 ref/eq-weapon/machete
+ref/eq-weapon/madsen-light-machine-gun
 ref/eq-weapon/mancatcher
 ref/eq-weapon/manople
 ref/eq-weapon/masterwork-silver-dagger
@@ -13305,6 +13334,7 @@ ref/eq-weapon/morningstar
 ref/eq-weapon/mosin-nagant-m1891-rifle
 ref/eq-weapon/mu-spore-secretions
 ref/eq-weapon/musket
+ref/eq-weapon/nagant-m1895-revolver
 ref/eq-weapon/naginata
 ref/eq-weapon/net
 ref/eq-weapon/nine-ring-broadsword
@@ -14410,6 +14440,7 @@ ref/feat/balor-whip
 ref/feat/baneful-judgment
 ref/feat/banish-possessor
 ref/feat/banishing-critical
+ref/feat/banishing-critical-blood-of-angels
 ref/feat/banner-of-doom
 ref/feat/barracuda-dash
 ref/feat/barracuda-slam
@@ -16538,6 +16569,7 @@ ref/feat/master-craftsman
 ref/feat/master-delver
 ref/feat/master-hammer-throw
 ref/feat/master-of-knowledge
+ref/feat/master-of-the-ledger
 ref/feat/master-of-wonders
 ref/feat/master-of-your-kind
 ref/feat/master-performer
@@ -17811,6 +17843,7 @@ ref/feat/take-this
 ref/feat/taldan-conscript
 ref/feat/taldan-duelist
 ref/feat/taldan-duelist/stamina
+ref/feat/taldan-knight
 ref/feat/taldan-squire
 ref/feat/talented-magician
 ref/feat/talmandors-lifting
@@ -21062,6 +21095,7 @@ ref/magic-weapon/slavers-cane
 ref/magic-weapon/slaying-arrow-greater
 ref/magic-weapon/slaying-arrow-normal
 ref/magic-weapon/sleep-arrow
+ref/magic-weapon/sleeping-sap
 ref/magic-weapon/smugglers-sling
 ref/magic-weapon/snakebite
 ref/magic-weapon/snakebite-dagger
@@ -23832,6 +23866,7 @@ ref/mercy/nauseated
 ref/mercy/paralyzed
 ref/mercy/petrified
 ref/mercy/poisoned
+ref/mercy/restorative
 ref/mercy/riled
 ref/mercy/shaken
 ref/mercy/sickened
@@ -23863,6 +23898,7 @@ ref/misc/bedroom
 ref/misc/bell-tower
 ref/misc/blinded
 ref/misc/blocking
+ref/misc/blood-spa
 ref/misc/bonus
 ref/misc/book-repository
 ref/misc/brace
@@ -23917,6 +23953,7 @@ ref/misc/elite-guards
 ref/misc/elite-soldiers
 ref/misc/emanation
 ref/misc/escape-route
+ref/misc/execution-yard
 ref/misc/exhausted
 ref/misc/experience-points
 ref/misc/extraordinary-abilities
@@ -24375,6 +24412,7 @@ ref/monster/bore-worm-bore-worm-monarch
 ref/monster/bore-worm-bore-worm-swarm
 ref/monster/bore-worm-empress-bore-worm
 ref/monster/boreal-yrthak
+ref/monster/boroboroton
 ref/monster/boruta
 ref/monster/botfly-botfly-swarm
 ref/monster/botfly-giant-botfly
@@ -24601,6 +24639,7 @@ ref/monster/cyclops-oracular-cyclops
 ref/monster/cyclops-savage-great-cyclops
 ref/monster/cynosoma
 ref/monster/cyphergull
+ref/monster/cytillesh-zombie
 ref/monster/cytillipede
 ref/monster/daemon-acrididaemon
 ref/monster/daemon-anisydaemon
@@ -24728,6 +24767,8 @@ ref/monster/demon-vrock
 ref/monster/demon-vrock-mythic
 ref/monster/demon-vrolikai
 ref/monster/demon-yaenit
+ref/monster/demonic-deadfall-scorpion
+ref/monster/demonic-giant-spider
 ref/monster/denizen-of-leng
 ref/monster/derhii
 ref/monster/derro
@@ -25021,6 +25062,7 @@ ref/monster/eagle
 ref/monster/eagle-giant-eagle
 ref/monster/eaisge
 ref/monster/earth-elemental
+ref/monster/earth-infused-giant-porcupine
 ref/monster/ebon-acolytus
 ref/monster/echeneis
 ref/monster/ecorche
@@ -25056,6 +25098,7 @@ ref/monster/empyreal-lord-ragathiel
 ref/monster/empyreal-lord-vildeis
 ref/monster/encantado
 ref/monster/enchanter-heron
+ref/monster/energized-ice-golem
 ref/monster/enlightened-construct-clockwork-soldier
 ref/monster/ephemeral-echo
 ref/monster/erlking
@@ -25199,6 +25242,8 @@ ref/monster/fleshwarp-grothlut
 ref/monster/fleshwarp-halsora
 ref/monster/fleshwarp-irnakurse
 ref/monster/fleshwarp-oronci
+ref/monster/floodslain-arsinoitherium
+ref/monster/floodslain-orc
 ref/monster/flotsam-terror
 ref/monster/flumph
 ref/monster/fluxwraith
@@ -25401,6 +25446,7 @@ ref/monster/goblin-grizzled-rider
 ref/monster/goblin-monkey-goblin
 ref/monster/goblin-snake
 ref/monster/goezspall
+ref/monster/golden-defender
 ref/monster/golden-guardian
 ref/monster/goldpebble
 ref/monster/golem-adamantine-golem
@@ -25523,6 +25569,7 @@ ref/monster/hag-mute-hag
 ref/monster/hag-sea-hag
 ref/monster/hag-storm-hag
 ref/monster/hag-winter-hag
+ref/monster/half-ogre-thanegraves-looter
 ref/monster/hallowed-lynx
 ref/monster/hamadryad
 ref/monster/hangman-tree
@@ -25534,6 +25581,7 @@ ref/monster/havero-havero-tentacle
 ref/monster/heart-thief
 ref/monster/heartrot-tree
 ref/monster/heikegani
+ref/monster/hell-engine-adamantine-golem
 ref/monster/hell-hound
 ref/monster/hell-hound-mythic
 ref/monster/hell-hound-nessian-warhound
@@ -25729,6 +25777,7 @@ ref/monster/karkadann
 ref/monster/karkinoi
 ref/monster/karkinoi-karkinoi-brood-swarm
 ref/monster/karumzek
+ref/monster/kasa-obake
 ref/monster/kasatha
 ref/monster/kasthezvi
 ref/monster/katroome
@@ -25768,6 +25817,7 @@ ref/monster/kongmato
 ref/monster/korir-kokembe
 ref/monster/korred
 ref/monster/kortash-khain
+ref/monster/koto-furunishi
 ref/monster/kraken
 ref/monster/kraken-qwoshokk
 ref/monster/krampus
@@ -25905,6 +25955,7 @@ ref/monster/malbolgian-cerberi
 ref/monster/malsandra
 ref/monster/malziarax
 ref/monster/mamiwa
+ref/monster/man-eating-aurochs
 ref/monster/manananggal
 ref/monster/manasaputra-maharishi-manu
 ref/monster/manasaputra-manu
@@ -26089,6 +26140,8 @@ ref/monster/ogre-ogre-king
 ref/monster/ogre-ogre-mancatcher
 ref/monster/ogre-ogre-priest
 ref/monster/ogre-ogre-stalker
+ref/monster/ogrekin-kin-seeker
+ref/monster/ogrekin-stroud-apprentice
 ref/monster/ohancanu
 ref/monster/old-mage-jatembe
 ref/monster/old-wulunga
@@ -26233,6 +26286,7 @@ ref/monster/psyche-serpent
 ref/monster/psychemental
 ref/monster/psychepore
 ref/monster/psychic-stalker
+ref/monster/psychoplasmic-behir
 ref/monster/psychopomp-ahmuuth
 ref/monster/psychopomp-algea
 ref/monster/psychopomp-calaca
@@ -26375,6 +26429,7 @@ ref/monster/rukh
 ref/monster/rukh-juvenile-rukh
 ref/monster/rune-guardian
 ref/monster/runeslave-hill-giant
+ref/monster/runewarped-goblin
 ref/monster/rusalka
 ref/monster/rust-monster
 ref/monster/rust-risen
@@ -26405,6 +26460,7 @@ ref/monster/sahuagin-sahuagin-scout
 ref/monster/sahuagin-sahuagin-shark-sentry
 ref/monster/sahuagin-sahuagin-underpriestess
 ref/monster/salamander
+ref/monster/sample-gallowdead
 ref/monster/samsaran
 ref/monster/samsaran-reborn-samsaran
 ref/monster/sandman
@@ -26447,6 +26503,7 @@ ref/monster/sea-scourge
 ref/monster/sea-serpent
 ref/monster/sea-snake
 ref/monster/sea-snake-giant-sea-snake
+ref/monster/sea-sworn-chelish-marine
 ref/monster/sea-urchin-giant-black-spot
 ref/monster/sea-urchin-giant-glass-urchin
 ref/monster/sea-urchin-giant-great-diadem-urchin
@@ -26527,6 +26584,7 @@ ref/monster/shrike-worm
 ref/monster/shulsaga
 ref/monster/siabrae
 ref/monster/siktempora-misery-siktempora
+ref/monster/silverblood-werewolf
 ref/monster/simurgh
 ref/monster/sin-seeker
 ref/monster/sinspawn
@@ -26645,6 +26703,7 @@ ref/monster/su
 ref/monster/suli
 ref/monster/sump-steward
 ref/monster/sun-falcon
+ref/monster/sunbaked-zombie
 ref/monster/svartalfar
 ref/monster/svathurim
 ref/monster/svirfneblin
@@ -26690,6 +26749,7 @@ ref/monster/thawn
 ref/monster/the-first-owlbear
 ref/monster/the-mistress-of-the-fen
 ref/monster/the-mourning-one
+ref/monster/the-plagued-one
 ref/monster/the-surface-caller
 ref/monster/the-whispering-tyrant
 ref/monster/thessalhydra
@@ -26931,6 +26991,8 @@ ref/monster/weaverworm
 ref/monster/weedwhip
 ref/monster/wendigo
 ref/monster/weremantis
+ref/monster/werespider
+ref/monster/werewasp
 ref/monster/whale
 ref/monster/whale-great-white-whale
 ref/monster/whaler-jellyfish
@@ -26946,6 +27008,7 @@ ref/monster/wild-hunt-wild-hunt-hound
 ref/monster/wild-hunt-wild-hunt-monarch
 ref/monster/wild-hunt-wild-hunt-scout
 ref/monster/will-o-wisp
+ref/monster/winter-redcap
 ref/monster/winter-wolf-mythic
 ref/monster/winterwight
 ref/monster/wisagatcak
@@ -28458,6 +28521,7 @@ ref/ragepower/ancestor-totem
 ref/ragepower/animal-fury
 ref/ragepower/animal-fury-unchained-barbarian
 ref/ragepower/armor-ripper
+ref/ragepower/aryzuls-curse
 ref/ragepower/atavism-totem
 ref/ragepower/auspicious-mark
 ref/ragepower/auspicious-mark-unchained-barbarian
@@ -28584,6 +28648,7 @@ ref/ragepower/hissing-rage
 ref/ragepower/hive-totem
 ref/ragepower/hive-totem-resilience
 ref/ragepower/hive-totem-toxicity
+ref/ragepower/hshurhas-veil
 ref/ragepower/hurling
 ref/ragepower/hurling-charge
 ref/ragepower/ice-linnorm-death-curse
@@ -28597,6 +28662,7 @@ ref/ragepower/internal-fortitude
 ref/ragepower/intimidating-glare
 ref/ragepower/intimidating-glare-unchained-barbarian
 ref/ragepower/inured-to-the-dead
+ref/ragepower/kelizandris-tide
 ref/ragepower/knockback
 ref/ragepower/knockback-unchained-barbarian
 ref/ragepower/knockdown
@@ -28729,6 +28795,7 @@ ref/ragepower/witch-hunter-unchained-barbarian
 ref/ragepower/world-serpent-spirit
 ref/ragepower/world-serpent-totem
 ref/ragepower/world-serpent-totem-unity
+ref/ragepower/ymeris-pyre
 ref/rangertrap/acid-trap
 ref/rangertrap/alarm-trap
 ref/rangertrap/anchoring-trap
@@ -28899,6 +28966,7 @@ ref/rule/altering-existing-items
 ref/rule/altering-feats
 ref/rule/altering-skill-bonuses
 ref/rule/altering-traits
+ref/rule/alternate-bestow-curse-effects
 ref/rule/alternate-classes
 ref/rule/alternate-cosmologies
 ref/rule/alternate-crafting-rules
@@ -29052,6 +29120,7 @@ ref/rule/big-and-little-creatures-in-combat
 ref/rule/binary-mindscapes
 ref/rule/binding-outsiders
 ref/rule/binding-words
+ref/rule/bindings
 ref/rule/birth-circumstances-and-more
 ref/rule/black-market-perceptions
 ref/rule/black-market-qualities-disadvantages-feats
@@ -29304,6 +29373,7 @@ ref/rule/concealing-words
 ref/rule/concealment
 ref/rule/concentration
 ref/rule/concluding-a-psychic-duel
+ref/rule/concoctions
 ref/rule/conditions
 ref/rule/conflict-and-behavior
 ref/rule/confrontation
@@ -29421,6 +29491,7 @@ ref/rule/critical-hits
 ref/rule/critical-hits-and-defense
 ref/rule/critical-hits-pu
 ref/rule/crowd-attitudes
+ref/rule/cruel-curses
 ref/rule/cult-events
 ref/rule/cultural-considerations
 ref/rule/cunning
@@ -29701,6 +29772,7 @@ ref/rule/events-ui
 ref/rule/evil-characters
 ref/rule/evil-overlord
 ref/rule/evil-priest
+ref/rule/evil-spells
 ref/rule/example-black-markets
 ref/rule/example-components
 ref/rule/example-heist
@@ -29737,18 +29809,29 @@ ref/rule/extraterrestrial-planes
 ref/rule/extraterrestrials
 ref/rule/eye
 ref/rule/f-antislavery
+ref/rule/f-arcanamirium
 ref/rule/f-bards
 ref/rule/f-clans
 ref/rule/f-gravepath
+ref/rule/f-green-faith
 ref/rule/f-imperial
+ref/rule/f-lantern-bearers
 ref/rule/f-lawknights
 ref/rule/f-legion
+ref/rule/f-lion-blades
+ref/rule/f-mendev-crusaders
 ref/rule/f-merceneries
 ref/rule/f-old-cults
+ref/rule/f-pathfinder-society
 ref/rule/f-profiteers
 ref/rule/f-profits
+ref/rule/f-razmir
+ref/rule/f-red-mantis
+ref/rule/f-religious
 ref/rule/f-second-life
+ref/rule/f-shackles-pirates
 ref/rule/f-vangard
+ref/rule/f-varisian-wanderers
 ref/rule/face-cards
 ref/rule/facing-and-movement
 ref/rule/faction-basics
@@ -30063,6 +30146,7 @@ ref/rule/hpt-shields
 ref/rule/hpt-stars
 ref/rule/hpt-swords
 ref/rule/human-background
+ref/rule/human-languages-in-place-of-common
 ref/rule/hunger-rules
 ref/rule/hybrid-classes
 ref/rule/hybrid-items
@@ -30102,6 +30186,7 @@ ref/rule/infamy-and-disrepute-per-port
 ref/rule/infamy-and-disrepute-scores
 ref/rule/infamy-threshold
 ref/rule/infernal-contracts
+ref/rule/infernal-duke-traits
 ref/rule/infestations
 ref/rule/infiltrate
 ref/rule/infiltration
@@ -30133,6 +30218,7 @@ ref/rule/intelligence-teams
 ref/rule/intelligent-animals
 ref/rule/intelligent-item-ability-scores
 ref/rule/intelligent-item-alignment
+ref/rule/intelligent-item-cohorts
 ref/rule/intelligent-item-powers
 ref/rule/intelligent-items
 ref/rule/intense-stratagems
@@ -30392,6 +30478,7 @@ ref/rule/misleading-echoes
 ref/rule/misleading-path
 ref/rule/mismatched-levels
 ref/rule/mithral
+ref/rule/modern-firearms
 ref/rule/modify-an-existing-monster
 ref/rule/mole
 ref/rule/monastery-events
@@ -30446,6 +30533,7 @@ ref/rule/mundane-and-magical-fortune-telling
 ref/rule/mundane-cosmology
 ref/rule/music
 ref/rule/music-ha
+ref/rule/mustard-gas
 ref/rule/mysteries-and-investigations
 ref/rule/mysteries-within-mysteries
 ref/rule/mythic-ascension
@@ -31619,6 +31707,7 @@ ref/rule/the-villains-escape-kit
 ref/rule/the-worlds-reaction
 ref/rule/theater-events
 ref/rule/thematic-creepiness
+ref/rule/themed-monster-cohorts
 ref/rule/thespian
 ref/rule/thieves-guild-events
 ref/rule/thin-ice
@@ -31649,6 +31738,7 @@ ref/rule/training-mt
 ref/rule/traits
 ref/rule/traits-and-other-details
 ref/rule/traits-of-a-plane
+ref/rule/transcendent-artifacts
 ref/rule/transfering-resources
 ref/rule/transmutation-uw-1
 ref/rule/transmutation-uw-2
@@ -36404,6 +36494,7 @@ ref/template/cleric
 ref/template/colour-blighted
 ref/template/commando-construct
 ref/template/counterpoised
+ref/template/crystal-creature
 ref/template/cursed-lord
 ref/template/cytillesh-zombie
 ref/template/dark
@@ -36437,6 +36528,7 @@ ref/template/first-world-creature
 ref/template/fleshwarped-creature
 ref/template/floodslain
 ref/template/foo-creature
+ref/template/forsaken-lich
 ref/template/frostfallen-creature
 ref/template/fungal-creature
 ref/template/fungoid
@@ -36689,6 +36781,7 @@ ref/trait/axe-to-grind
 ref/trait/azlant-fanatic
 ref/trait/azlanti-engineering
 ref/trait/azlanti-inheritor
+ref/trait/azlanti-inheritor-humans-of-golarion
 ref/trait/azlanti-scholar-hftf
 ref/trait/azlanti-scholar-roapg
 ref/trait/back-for-more

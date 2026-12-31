@@ -6,11 +6,11 @@ Every canonical entry of the pinned corpus that has no verified Archives of Neth
 
 | | |
 |---|---|
-| Corpus | [`phynics/cast-iron-data`](https://github.com/phynics/cast-iron-data/tree/9617c8a65b5e8969201c13a4db233e6b3566a6e4) |
-| Tag | `v1.2.6` |
-| Commit | `9617c8a65b5e8969201c13a4db233e6b3566a6e4` |
-| Tree hash | `a20b84ffc7c60f88df5447d0583c7abb3658f4a4645c72586100c5a164b32437` |
-| Entries | 32,256 |
+| Corpus | [`phynics/cast-iron-data`](https://github.com/phynics/cast-iron-data/tree/87dcdd0232ee05bebbcef8055c53764dd71c11f9) |
+| Tag | `v1.2.7` |
+| Commit | `87dcdd0232ee05bebbcef8055c53764dd71c11f9` |
+| Tree hash | `3664cffdaf89c5e2dc01e73f613b435a34bef4fbb337e25164c38e131c8827f8` |
+| Entries | 32,349 |
 | Publications | 445 |
 
 ## Totals by kind
@@ -19,25 +19,25 @@ Every canonical entry of the pinned corpus that has no verified Archives of Neth
 
 | Kind | Matched | Missing | Total |
 |---|---:|---:|---:|
-| affliction | 0 | 467 | 467 |
+| affliction | 0 | 480 | 480 |
 | archetype | 1,246 | 54 | 1,300 |
 | class | 49 | 0 | 49 |
-| class_option | 30 | 2,838 | 2,868 |
-| creature | 2,193 | 1,517 | 3,710 |
+| class_option | 30 | 2,844 | 2,874 |
+| creature | 2,193 | 1,543 | 3,736 |
 | deity | 0 | 463 | 463 |
-| feat | 3,442 | 217 | 3,659 |
+| feat | 3,443 | 219 | 3,662 |
 | haunt | 0 | 59 | 59 |
-| item | 477 | 7,618 | 8,095 |
+| item | 478 | 7,633 | 8,111 |
 | prestige_class | 115 | 0 | 115 |
 | race | 74 | 2 | 76 |
 | racial_trait | 0 | 717 | 717 |
-| rule | 0 | 5,354 | 5,354 |
+| rule | 0 | 5,380 | 5,380 |
 | skill | 0 | 38 | 38 |
 | spell | 2,999 | 31 | 3,030 |
-| template | 0 | 170 | 170 |
-| trait | 1,896 | 130 | 2,026 |
+| template | 0 | 172 | 172 |
+| trait | 1,896 | 131 | 2,027 |
 | trap | 0 | 60 | 60 |
-| **Total** | **12,521** | **19,735** | **32,256** |
+| **Total** | **12,523** | **19,826** | **32,349** |
 
 ## Publications
 
@@ -73,9 +73,9 @@ Every canonical entry of the pinned corpus that has no verified Archives of Neth
 
 ## The per-entry list
 
-[`aon-path-coverage.tsv`](aon-path-coverage.tsv) holds one row per missing entry, sorted by kind then id: `id`, `kind`, and `title`, with a header row. 19,735 data rows.
+[`aon-path-coverage.tsv`](aon-path-coverage.tsv) holds one row per missing entry, sorted by kind then id: `id`, `kind`, and `title`, with a header row. 19,826 data rows.
 
-SHA-256 of the list: `d09cc4f36b0a1d3a3e3112c61a9735b2347f79eaa0b59089fe1eb2d14499c9c8`
+SHA-256 of the list: `a2e8edd163cb3f48f8d7e3ce7e657daa1cbe33744f5b0635eedc9a345a8bada6`
 
 ## What a missing row means
 
