@@ -98,6 +98,9 @@ cargo xtask single-file    # writes target/single-file/prepared-cast-iron-X.Y.Z.
 3. **Open the release pull request** when everything for the release is merged. It changes the newest
    block and nothing else: the date, the order and the wording. The date is the day it is merged,
    because Settings also shows the day of the promoted commit. The promotion stops when the two differ.
+   GitHub writes a merge commit in the time zone of the account that merges, so close to midnight that
+   day can differ from the day on your computer. Check it with `git log -1 --format=%cs` before you start
+   the full CI run.
 4. **Start the full CI run** on the merged commit, before anything else merges:
    `gh workflow run ci.yml --ref main`. It tests the commit that `main` has at that moment. Later merges
    and other runs do not stop it. If it fails, merge the fix and run again. Correct the date if the day
