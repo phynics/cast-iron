@@ -23,8 +23,8 @@ date = "2026-12-31"
 corpus = "v1.2.9"
 app = []
 library = [
-  "Every entry of the Advanced Player’s Guide, Ultimate Magic, Ultimate Combat and Advanced Class Guide was compared with print again and corrected.",
-  "Totem and blood rage powers now say that a barbarian can choose from only one group.",
+  "Every entry of the Advanced Player’s Guide, Ultimate Magic, Ultimate Combat and Advanced Class Guide was compared with print again, and the errors found are corrected.",
+  "The rules now say that a barbarian can choose only one group of totem powers and one of blood rage powers.",
   "Cackle now says that it works once per round and only on creatures that hear the witch.",
   "The eidolon page now explains how evolutions work.",
   "Archetypes that alter a class feature without replacing it now say so.",
