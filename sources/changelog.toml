@@ -19,11 +19,33 @@
 
 [[release]]
 version = "1.8.5"
-corpus = "v1.2.5"
+date = "2026-12-31"
+corpus = "v1.2.6"
 app = [
   "The license notices now say which three Rust libraries publish no copyright line.",
 ]
-library = []
+library = [
+  "Weapon and armor special abilities now show the crafting cost that their book prints.",
+  "Cursed items now list the magic items they can come from instead of calling them requirements.",
+  "Artifacts now say whether they are major or minor.",
+  "Figurines of wondrous power now show their own crafting requirements and link to the right creatures.",
+  "The lesser, normal and greater Stygian metamagic rods weigh 1 lb.",
+  "The random tables for foot, hand and rod items have their missing names, prices and ranges back.",
+  "Elementals now list their language.",
+  "Templates now say in one line whether they are acquired, inherited or simple.",
+  "Monster spell lists now name the spellcasting class where their book does.",
+  "The norn is immune to cold, and no longer to energy drain and negative energy.",
+  "The Blue Warder carries a potion of cure moderate wounds.",
+  "Matravash now grants the River subdomain.",
+  "Desert Child is open to characters from any desert, not only from Thuvia.",
+  "Grow Plant Creature now says which plants you can create.",
+  "Possess Location and Possess Object now say that their targets get no daily save.",
+  "The duergar poison spellscorch now shows its effect.",
+  "The rules for armor and weapon modifications from Adventurer’s Armory 2 are now included.",
+  "Four feats now have their printed name, Unusual Origin.",
+  "The vampire encounters from the Monster Codex have their descriptions back.",
+  "Links, wording and page references are corrected in many other entries.",
+]
 
 [[release]]
 version = "1.8.4"
