@@ -3,6 +3,7 @@
 
 import hashlib
 import importlib
+import io
 import json
 import os
 from pathlib import Path
@@ -236,6 +237,9 @@ class KitTests(unittest.TestCase):
         # AUTHORS alone is not a license file.
         with self.assertRaisesRegex(ValueError, "no row.*other-1"):
             kit.crate_notices(self.kit, self.inventory("AUTHORS", name="other-1"), root)
+        for source in ("src/license.rs", "license.rs", "docs/LICENSE"):
+            with self.subTest(source=source), self.assertRaisesRegex(ValueError, "no row.*other-1"):
+                kit.crate_notices(self.kit, self.inventory(source, name="other-1"), root)
         own = self.inventory("LICENSE-MIT", name="other-1")
         self.assertEqual(kit.crate_notices(self.kit, own, root), [])
         self.assertFalse((self.kit / "license-texts").exists())
@@ -300,6 +304,55 @@ class KitTests(unittest.TestCase):
         (folder / "cargo.tar").write_bytes(b"changed")
         with self.assertRaisesRegex(ValueError, "SHA-256 mismatch: cargo.tar"):
             kit.carry_tools(self.kit, folder, app, packages, root)
+        (folder / "cargo.tar").unlink()
+        (self.kit / "tools").rename(self.kit / "second")
+        with self.assertRaisesRegex(FileNotFoundError, "cargo.tar"):
+            kit.carry_tools(self.kit, folder, app, packages, root)
+
+    def test_trunk_archive_must_be_the_one_the_app_pins(self):
+        app, root, folder, packages = self.tool_fixture()
+        setup = app / ".github/actions/setup-build/action.yml"
+        setup.write_text(setup.read_text().replace(sha(b"trunk"), sha(b"other")))
+        with self.assertRaisesRegex(ValueError, "TRUNK_SHA256"):
+            kit.carry_tools(self.kit, folder, app, packages, root)
+        self.assertFalse((self.kit / "tools").exists())
+
+    def test_install_takes_only_the_archives_that_the_checksums_name(self):
+        tools = self.kit / "tools"
+        tools.mkdir()
+        script = (kit.ROOT / "scripts/install-tools.sh").read_bytes()
+        (self.kit / "install-tools.sh").write_bytes(script)
+
+        def archive(name, mode, files):
+            with tarfile.open(tools / name, mode) as tar:
+                for path, data in files.items():
+                    member = tarfile.TarInfo(path)
+                    member.size, member.mode = len(data), 0o755
+                    tar.addfile(member, io.BytesIO(data))
+
+        rust = b'#!/bin/sh\nfor a; do case $a in --prefix=*) touch "${a#*=}/bin/rustc";; esac; done\n'
+        archive("rustc-1.tar.xz", "w:xz", {"rustc-1/install.sh": rust})
+        archive("trunk-x.tar.gz", "w:gz", {"trunk": b"t"})
+        archive("wasm-bindgen-1.tar.gz", "w:gz", {"wasm-bindgen-1/wasm-bindgen": b"w"})
+        archive("binaryen-1.tar.gz", "w:gz", {"binaryen-1/bin/wasm-opt": b"o"})
+        kit.write_kit(self.kit, self.root / "kit.tar.gz")
+
+        def install(prefix):
+            return subprocess.run(["bash", "install-tools.sh", self.root / prefix], cwd=self.kit,
+                                  capture_output=True)
+
+        run = install("prefix")
+        self.assertEqual(run.returncode, 0, run.stderr)
+        self.assertEqual(sorted(p.name for p in (self.root / "prefix/bin").iterdir()),
+                         ["rustc", "trunk", "wasm-bindgen", "wasm-opt"])
+        for extra in ("rustc-2.tar.xz", ".hidden"):
+            with self.subTest(extra=extra):
+                (tools / extra).write_bytes(b"unverified")
+                run = install("refused")
+                self.assertNotEqual(run.returncode, 0)
+                self.assertIn(f"tools/{extra} is not in SHA256SUMS".encode(), run.stderr)
+                self.assertFalse((self.root / "refused").exists())
+                (tools / extra).unlink()
 
     def test_wrong_cli_version_is_rejected(self):
         setup = self.root / ".github/actions/setup-build/action.yml"

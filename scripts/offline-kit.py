@@ -162,8 +162,10 @@ def crate_notices(kit, inventory, root=ROOT):
              tomllib.loads((root / "sources/crate-notices.toml").read_text())["crate"]}
     missing, unresolved, used = [], [], []
     for name, crate in sorted(inventory.items()):
-        if any(Path(path).name.lower().startswith(("license", "licence", "copying", "unlicense"))
-               or path == crate["license_file"] for path in crate["notice_candidates"]):
+        # A license file is at the crate root or named by the manifest; src/license.rs is code.
+        if any(path == crate["license_file"] or "/" not in path and not path.endswith(".rs")
+               and path.lower().startswith(("license", "licence", "copying", "unlicense"))
+               for path in crate["notice_candidates"]):
             continue
         row = table.get(name)
         if not row:

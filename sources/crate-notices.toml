@@ -125,7 +125,7 @@ repository = "https://github.com/leptos-rs/leptos"
 commit = "5bd412582399f8ca1ef7e62b7d40ed802c0c4995"
 recorded_commit = "58fe6c1ad0cd175e9c8ec204895a9739d52fda16"
 status = "complete"
-note = "The commit recorded in the crate is not on GitHub. This commit (before tag v0.8.22) has the same version: 7 of 8 packaged files are identical; README.md is a symlink in the repository."
+note = "The commit recorded in the crate is not on GitHub. This commit (before tag v0.8.22) has the same version: 8 of 8 packaged files are identical; the packaged README.md is the repository's root README.md."
 texts = [{ path = "LICENSE", sha256 = "76356e713a0d1ea0bde549f4236b01c750100ab31790019843faa5aec449310f" }]
 
 [[crate]]
@@ -237,7 +237,7 @@ repository = "https://github.com/leptos-rs/leptos"
 commit = "5bd412582399f8ca1ef7e62b7d40ed802c0c4995"
 recorded_commit = "95f574434a11ba607d58bc0018d3ab5a17e7ac8b"
 status = "complete"
-note = "The commit recorded in the crate is not on GitHub. This commit (before tag v0.8.22) has the same version: 4 of 5 packaged files are identical; README.md is a symlink in the repository."
+note = "The commit recorded in the crate is not on GitHub. This commit (before tag v0.8.22) has the same version: 5 of 5 packaged files are identical; the packaged README.md is the repository's root README.md."
 texts = [{ path = "LICENSE", sha256 = "76356e713a0d1ea0bde549f4236b01c750100ab31790019843faa5aec449310f" }]
 
 [[crate]]

@@ -9,11 +9,21 @@ packed with `--tools`; `tools_included` in `kit.json` says which.
 Read `kit.json` for the app and corpus revisions, site archive digest, Rust targets and versions
 observed on the packing host.
 
-**Base system, never in the kit.** Prepare installation media for Linux with glibc 2.39 or
-newer, development headers, a C compiler and linker, assembler and archiver, Bash, GNU
-coreutils, tar, gzip, xz, cmp, Git, Python 3.11 or newer and Perl with Digest::SHA and
-MIME::Base64. The dynamically linked tools expect the usual `/lib64` loader. On NixOS use a
-container or FHS environment of another distribution.
+**Base system, never in the kit.** Prepare installation media for Linux with development
+headers, a C compiler and linker, assembler and archiver, Bash, GNU coreutils, grep, sed, tar,
+gzip, xz, cmp, Git, Python 3.11 or newer and Perl with Digest::SHA and MIME::Base64.
+
+The official binaries also load these libraries through the usual `/lib64` loader. On NixOS
+use a container or FHS environment of another distribution.
+
+| Libraries | Needed by | Debian 13 package |
+|---|---|---|
+| glibc 2.39 or newer: `ld-linux-x86-64.so.2`, `libc.so.6`, `libm.so.6`, `libdl.so.2`, `librt.so.1`, `libpthread.so.0` | Rust, Cargo and Trunk; Trunk needs the version | `libc6` |
+| `libgcc_s.so.1` | Rust and Cargo | `libgcc-s1` |
+| `libz.so.1` | Rust's `libLLVM` and `rust-lld` | `zlib1g` |
+| `libssl.so.3`, `libcrypto.so.3` | Trunk 0.22.1 | `libssl3t64` |
+
+The wasm-bindgen and wasm-opt binaries are statically linked.
 
 **Build tools.** A kit packed with `--tools` holds them. Otherwise provide the following.
 
@@ -29,6 +39,7 @@ After the base system, with networking still disconnected, unpack the kit as und
 In the kit folder, install into a new folder and put it first on `PATH`.
 
 ```sh
+set -eo pipefail
 bash install-tools.sh ../tools
 export PATH="$PWD/../tools/bin:$PATH"
 bash rebuild.sh 2>&1 | tee ../rebuild.log
