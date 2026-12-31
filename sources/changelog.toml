@@ -18,6 +18,14 @@
 # `cargo xtask check` validates this file.
 
 [[release]]
+version = "1.8.5"
+corpus = "v1.2.5"
+app = [
+  "The license notices now say which three Rust libraries publish no copyright line.",
+]
+library = []
+
+[[release]]
 version = "1.8.4"
 date = "2026-12-31"
 corpus = "v1.2.5"

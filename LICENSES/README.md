@@ -26,7 +26,8 @@ The WASM holds compiled code of the Rust crates that the web app depends on, and
 of the Rust standard library. `cargo xtask build-site` writes their notices to
 `crate-licenses.txt` of the site, from `Cargo.lock` and the license files of the
 crate sources, so the file is also in the archive of a release. A crate without a
-license file has a checked-in answer in `sources/license-answers.json`.
+license file has a checked-in answer in `sources/license-answers.json`. The notices say
+so when the sources of a crate have no copyright line.
 `cargo xtask check` fails for a license that is not on the list in
 `crates/xtask/src/notices.rs`.
 
