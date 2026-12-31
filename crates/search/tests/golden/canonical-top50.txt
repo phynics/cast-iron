@@ -1,8 +1,8 @@
 # Top-50 result ids for the 50 queries of tests/e2e/measure-library.mjs.
 # Regenerate with `cargo xtask search-golden` (after `cargo xtask content`) in every corpus-pin PR.
-# corpus 15cc0d637556d848bec321ee09b851891367b873
-# tag v1.2.5
-# content va2813175ab3da036
+# corpus 9617c8a65b5e8969201c13a4db233e6b3566a6e4
+# tag v1.2.6
+# content vbb445fc2809cf6bf
 # Format: `query: <text>` starts a block; each other line is a result id.
 query: fire
 ref/domain/fire
@@ -987,8 +987,8 @@ ref/spell/summon-laborers
 ref/spell/summon-genie
 ref/spell/summon-eidolon
 ref/spell/summon-accuser
-ref/magic-enh/summon-bane
 ref/spell/summon-derghodaemon
+ref/magic-enh/summon-bane
 ref/spell/summon-lesser-psychopomp
 ref/spell/summon-instrument
 ref/spell/summon-thanadaemon
@@ -1186,6 +1186,7 @@ ref/arc-antipaladin/fearmonger
 ref/spell/widen-auras
 ref/arc-antipaladin/insinuator
 ref/carried/monster-codex/rules/bugbears/new-rules
+ref/monster/bugbear-bugbear-tyrant
 ref/spell/draconic-malice
 ref/feat/champion-of-malevolence
 ref/spell/shared-suffering
@@ -1227,7 +1228,6 @@ ref/spell/bane
 ref/spell/inflict-light-wounds
 ref/spell/litany-of-warding
 ref/spell/sickening-strikes
-ref/spell/inflict-pain
 query: arcane
 ref/blrgbloodline/arcane
 ref/sorcbloodline/arcane
@@ -1303,6 +1303,7 @@ ref/carried/ultimate-equipment/rules/magic-arms-and-armor/armor-special-abilitie
 ref/magic-armor/armor-of-grim-triumph-orc
 ref/feat/armor-focus
 ref/eq-misc/armor-truss
+ref/rule/armor-modifications
 ref/feat/armor-adept
 ref/ability/armor-training
 ref/rule/armor-class
@@ -1329,7 +1330,6 @@ ref/magic-armor/armor-of-the-sands
 ref/magic-armor/armor-of-fragmenting-stone
 ref/feat/armor-material-mastery/stamina
 ref/rule/armor-pieces-for-unusual-creatures
-ref/feat/armor-of-the-pit
 query: arrow
 ref/eq-weapon/arrow
 ref/magic-weapon/arrow-splitter
@@ -2036,8 +2036,8 @@ ref/affliction/spark-nettle/levitation-poison
 ref/eq-misc/blood-clotter-salve
 ref/eq-misc/antidote
 ref/disease/sleeping-sickness
-ref/magic-artifact/apollyon-ring
 ref/eq-misc/surgical-jelly
+ref/magic-artifact/apollyon-ring
 ref/carried/bestiary-2/monsters/qlippoth/chernobue/special-abilities/poison/chernobue-venom
 ref/rule/disease-templates
 ref/disease/bluespit
@@ -2167,8 +2167,8 @@ ref/trait/demon-eradicator
 ref/feat/demon-grafter
 ref/magic-armor/demon-armor
 ref/npc/demon-hunter
-ref/magic-artifact/demon-prince-armor
 ref/carried/mythic-adventures/monsters/demon/nalfeshnee/mythic
+ref/magic-artifact/demon-prince-armor
 ref/feat/demon-hunter/stamina
 ref/trait/demon-smiter
 ref/npc/demon-blooded-sorcerer
@@ -2339,8 +2339,8 @@ ref/arc-monk/ouat
 ref/trait/ruthless
 ref/magic-wondrous/gray-gamblers-hat
 ref/trait/goldsniffer
-ref/magic-artifact/axe-of-the-dwarvish-lords
 ref/trait/fungal-brewing
+ref/magic-artifact/axe-of-the-dwarvish-lords
 ref/trait/grounded
 ref/trait/spellcasters-anathema
 ref/trait/clearheaded

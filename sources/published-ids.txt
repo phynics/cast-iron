@@ -28947,6 +28947,7 @@ ref/rule/armor-attunement
 ref/rule/armor-class
 ref/rule/armor-for-unusual-creatures
 ref/rule/armor-glitches
+ref/rule/armor-modifications
 ref/rule/armor-piece-descriptions
 ref/rule/armor-pieces-and-armor-suits
 ref/rule/armor-pieces-and-proficiency
@@ -31896,6 +31897,7 @@ ref/rule/weapon-descriptions
 ref/rule/weapon-encumbrance
 ref/rule/weapon-encumbrance/teitr
 ref/rule/weapon-glitches
+ref/rule/weapon-modifications
 ref/rule/weapon-proficiency
 ref/rule/weapon-special-features
 ref/rule/weapon-types

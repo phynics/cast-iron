@@ -15586,6 +15586,7 @@ ref/rule/armor-attunement	rule	Armor Attunement
 ref/rule/armor-class	rule	Armor Class
 ref/rule/armor-for-unusual-creatures	rule	Armor for Unusual Creatures
 ref/rule/armor-glitches	rule	Armor Glitches
+ref/rule/armor-modifications	rule	Armor Modifications
 ref/rule/armor-piece-descriptions	rule	Armor Piece Descriptions
 ref/rule/armor-pieces-and-armor-suits	rule	Armor Pieces and Armor Suits
 ref/rule/armor-pieces-and-proficiency	rule	Armor Pieces and Proficiency
@@ -18528,6 +18529,7 @@ ref/rule/weapon-descriptions	rule	Weapon Descriptions
 ref/rule/weapon-encumbrance	rule	Weapon Encumbrance and Size
 ref/rule/weapon-encumbrance/teitr	rule	Weapon Encumbrance and Size (The Elephant in the Room)
 ref/rule/weapon-glitches	rule	Weapon Glitches
+ref/rule/weapon-modifications	rule	Weapon Modifications
 ref/rule/weapon-proficiency	rule	Weapon Proficiency (Combat)
 ref/rule/weapon-special-features	rule	Weapon Special Features
 ref/rule/weapon-types	rule	Weapon Types
