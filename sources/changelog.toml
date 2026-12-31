@@ -18,6 +18,24 @@
 # `cargo xtask check` validates this file.
 
 [[release]]
+version = "1.8.7"
+date = "2026-12-31"
+corpus = "v1.2.9"
+app = []
+library = [
+  "Every entry of the Advanced Player’s Guide, Ultimate Magic, Ultimate Combat and Advanced Class Guide was compared with print again and corrected.",
+  "Totem and blood rage powers now say that a barbarian can choose from only one group.",
+  "Cackle now says that it works once per round and only on creatures that hear the witch.",
+  "The eidolon page now explains how evolutions work.",
+  "Archetypes that alter a class feature without replacing it now say so.",
+  "The piecemeal armor tables and the adamantine gate now show the printed values.",
+  "The Technomancer, Soul Warden, Genie Binder and Chernasardo Warden tables have corrected saves and attack bonuses.",
+  "Animated objects now show their caster level, crafting requirements and cost.",
+  "Create Pit, Greater Contagion, Shared Wrath and other spells have corrected text, spell resistance, descriptors or summaries.",
+  "Rules that lost a printed page reference now link to the rule instead.",
+]
+
+[[release]]
 version = "1.8.6"
 date = "2026-12-31"
 corpus = "v1.2.8"
