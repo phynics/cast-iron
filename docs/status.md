@@ -8,17 +8,17 @@ Only the pull request that records a release edits this page ([releasing.md](rel
 
 | | |
 |---|---|
-| Version | [`v1.8.4`](https://github.com/phynics/cast-iron/releases/tag/v1.8.4), published 2026-12-31 |
-| Commit | `158b2ba50d0d3f30516f58f737d3528924891e72`, the tip of `release` |
-| Corpus | `phynics/cast-iron-data` tag `v1.2.5`, corpus format 4 |
-| Content version | `va2813175ab3da036` |
-| Library | 32,254 entries, 445 publications, 445 books |
+| Version | [`v1.8.5`](https://github.com/phynics/cast-iron/releases/tag/v1.8.5), published 2026-12-31 |
+| Commit | `b33c1c163fbd4657b1abdb0609bdcf488507f82c`, the tip of `release` |
+| Corpus | `phynics/cast-iron-data` tag `v1.2.6`, corpus format 4 |
+| Content version | `vbb445fc2809cf6bf` |
+| Library | 32,256 entries, 445 publications, 445 books |
 | Formats | `SCHEMA_VERSION` 11, `INDEX_FORMAT_VERSION` 3 |
-| Checks | [Release entry](status/2026-12-31-release-1-8-4.md) covers CI, Pages, upgrade and live checks |
+| Checks | [Release entry](status/2026-12-31-release-1-8-5.md) covers CI, Pages, upgrade and live checks |
 
 In Settings, open **About Cast Iron**, choose **Check now**, then **Reload app**.
 Then choose **Check now** again and **Download library update**. Check that
-the app shows 1.8.4 and the library shows v1.2.5.
+the app shows 1.8.5 and the library shows v1.2.6.
 
 The [feature freeze](decisions/2026-12-29-feature-freeze.md) is in effect.
 Only fixes and small improvements land while we prepare for the Golden Release.
