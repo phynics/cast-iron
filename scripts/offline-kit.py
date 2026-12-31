@@ -145,6 +145,44 @@ def locked_files(kit, name, checksum):
     return files
 
 
+def carry_texts(kit, root, rows):
+    """Copy the license texts that table rows name, each once, and check their bytes."""
+    for row in rows:
+        for text in row:
+            source = root / "sources/license-texts" / f"{text['sha256']}.txt"
+            if sha256(source) != text["sha256"]:
+                raise ValueError(f"license text differs from its SHA-256: {source.name}")
+            (kit / "license-texts").mkdir(exist_ok=True)
+            shutil.copyfile(source, kit / "license-texts" / source.name)
+
+
+def crate_notices(kit, inventory, root=ROOT):
+    """A crate has its own license file, or a row of sources/crate-notices.toml."""
+    table = {f"{row['name']}-{row['version']}": row for row in
+             tomllib.loads((root / "sources/crate-notices.toml").read_text())["crate"]}
+    missing, unresolved, used = [], [], []
+    for name, crate in sorted(inventory.items()):
+        if any(Path(path).name.lower().startswith(("license", "licence", "copying", "unlicense"))
+               or path == crate["license_file"] for path in crate["notice_candidates"]):
+            continue
+        row = table.get(name)
+        if not row:
+            missing.append(name)
+            continue
+        if row["declared"] != crate["license"]:
+            raise ValueError(f"{name} declares {crate['license']}, its notice row {row['declared']}")
+        if row["status"] not in ("complete", "incomplete") or (row["status"] == "complete" and not row["texts"]):
+            raise ValueError(f"bad notice row: {name}")
+        crate["table_notice"] = row
+        used.append(row["texts"])
+        if row["status"] == "incomplete":
+            unresolved.append(name)
+    if missing:
+        raise ValueError("no license file and no row in sources/crate-notices.toml: " + ", ".join(missing))
+    carry_texts(kit, root, used)
+    return unresolved
+
+
 def crate_inventory(kit, packages):
     """Check every locked package, including crates outside the WASM dependency tree."""
     inventory = {}
@@ -176,8 +214,49 @@ def crate_inventory(kit, packages):
         }
     if set(inventory) != {path.name for path in (kit / "vendor").iterdir()}:
         raise ValueError("vendor directory differs from Cargo.lock")
+    unresolved = crate_notices(kit, inventory)
     write_json(kit / "crates.json", inventory)
-    return len(inventory)
+    return {"vendored_crates": len(inventory), "unresolved_notices": unresolved}
+
+
+def app_pins(app, packages):
+    """The tool versions that the tagged app names."""
+    channel = tomllib.loads((app / "rust-toolchain.toml").read_text())["toolchain"]["channel"]
+    setup = (app / ".github/actions/setup-build/action.yml").read_text()
+    trunk = re.search(r'^\s*TRUNK_VERSION: "([\d.]+)"', setup, re.MULTILINE)
+    trunk_sha256 = re.search(r'^\s*TRUNK_SHA256: ([0-9a-f]{64})$', setup, re.MULTILINE)
+    bindgen = {p["version"] for p in packages if p["name"] == "wasm-bindgen"}
+    if not trunk or len(bindgen) != 1:
+        raise ValueError("cannot determine Trunk and wasm-bindgen pins")
+    return {"rustc": channel, "cargo": channel, "trunk": trunk[1], "wasm-bindgen": bindgen.pop()}, \
+        trunk_sha256 and trunk_sha256[1]
+
+
+def carry_tools(kit, folder, app, packages, root=ROOT):
+    """Copy the downloaded official archives of sources/offline-tools.toml into the kit.
+
+    Binaryen's version is the default of the pinned Trunk, so the table pins it for that
+    Trunk version; the app names no Binaryen version itself.
+    """
+    table = root / "sources/offline-tools.toml"
+    tools = tomllib.loads(table.read_text())["tool"]
+    pins, trunk_sha256 = app_pins(app, packages)
+    pins["rust-std"] = pins["rust-std-wasm32"] = pins["rustc"]
+    versions = {tool["name"]: tool["version"] for tool in tools}
+    for name, version in pins.items():
+        if versions.get(name) != version:
+            raise ValueError(f"sources/offline-tools.toml needs {name} {version}, has {versions.get(name)}")
+    if any(tool["name"] == "trunk" and tool["sha256"] != trunk_sha256 for tool in tools):
+        raise ValueError("Trunk archive SHA-256 differs from the app's TRUNK_SHA256")
+    (kit / "tools").mkdir()
+    for tool in tools:
+        name = tool["url"].rsplit("/", 1)[1]
+        shutil.copyfile(folder / name, kit / "tools" / name)
+        if sha256(kit / "tools" / name) != tool["sha256"]:
+            raise ValueError(f"tool archive SHA-256 mismatch: {name}")
+    carry_texts(kit, root, [tool.get("license_texts", []) for tool in tools])
+    shutil.copyfile(table, kit / "offline-tools.toml")
+    shutil.copyfile(root / "scripts/install-tools.sh", kit / "install-tools.sh")
 
 
 def tool_versions(app, packages):
@@ -186,13 +265,7 @@ def tool_versions(app, packages):
     if f"host: {host}" not in subprocess.check_output(["rustc", "-vV"], text=True).splitlines():
         raise ValueError(f"the rebuild instructions require {host}")
     toolchain = tomllib.loads((app / "rust-toolchain.toml").read_text())["toolchain"]
-    setup = (app / ".github/actions/setup-build/action.yml").read_text()
-    trunk = re.search(r'^\s*TRUNK_VERSION: "([\d.]+)"', setup, re.MULTILINE)
-    bindgen = {p["version"] for p in packages if p["name"] == "wasm-bindgen"}
-    if not trunk or len(bindgen) != 1:
-        raise ValueError("cannot determine Trunk and wasm-bindgen pins")
-    expected = {"rustc": toolchain["channel"], "cargo": toolchain["channel"],
-                "trunk": trunk[1], "wasm-bindgen": bindgen.pop()}
+    expected, _ = app_pins(app, packages)
     observed = {}
     for tool in [*expected, "wasm-opt", "cc", "ld", "ar", "perl", "git", "bash", "tar",
                  "gzip", "sha256sum", "cmp", "python3"]:
@@ -227,7 +300,7 @@ def write_kit(kit, path):
                     tar.addfile(member, source)
 
 
-def build(version, corpus, site, digest, output):
+def build(version, corpus, site, digest, output, tools=None):
     tag = "v" + version
     name = "cast-iron-sources-" + tag
     output.mkdir(parents=True, exist_ok=True)
@@ -252,12 +325,14 @@ def build(version, corpus, site, digest, output):
         check_corpus(kit / "corpus.tar", pin)
         reference = freeze_reference(site, digest, version, pin, kit)
         packages = tomllib.loads((app / "Cargo.lock").read_text())["package"]
+        if tools:
+            carry_tools(kit, tools, app, packages)
         write_json(kit / "kit.json", {
             "app": {"repository": package["repository"], "tag": tag, "commit": commit},
             "corpus": pin, **reference, "site_tar_sha256": digest,
             "cargo_lock_sha256": sha256(app / "Cargo.lock"),
-            "vendored_crates": vendor(app, kit, packages),
-            "tools_included": False, "redistribution_reviewed": False,
+            **vendor(app, kit, packages),
+            "tools_included": bool(tools), "redistribution_reviewed": False,
             **tool_versions(app, packages),
         })
         shutil.copyfile(ROOT / "docs/offline-kit.md", kit / "README.md")
@@ -276,9 +351,11 @@ def main():
     parser.add_argument("site", type=Path, help="released cast-iron-site-vX.Y.Z.tar")
     parser.add_argument("sha256", help="trusted SHA-256 of the released site tar")
     parser.add_argument("output", type=Path)
+    parser.add_argument("--tools", type=Path,
+                        help="folder with the downloaded archives of sources/offline-tools.toml")
     args = parser.parse_args()
     try:
-        path, digest = build(args.version, args.corpus, args.site, args.sha256, args.output)
+        path, digest = build(args.version, args.corpus, args.site, args.sha256, args.output, args.tools)
     except (OSError, ValueError, KeyError, tarfile.TarError, subprocess.CalledProcessError,
             release.ArchiveError) as error:
         sys.exit(f"offline-kit: {error}")

@@ -118,14 +118,19 @@ machine's cache. Keep the original `.crate` archives in Cargo's registry cache. 
 with those archives. Cargo may omit `.gitignore` and `.gitattributes` files.
 
 The packer verifies the site archive, library and notices before saving the reference manifest.
-Keep the resulting
+It fails when a vendored crate has neither a license file nor a row in
+[crate-notices.toml](../sources/crate-notices.toml).
+
+To put the official tool releases in the kit, download the URLs of
+[offline-tools.toml](../sources/offline-tools.toml) into one folder and add
+`--tools <folder>`. The packer checks each SHA-256 and the versions that the tag pins. A tag
+with other tool versions needs a new table. Keep the resulting
 `cast-iron-sources-v1.8.0.tar.gz` and `.sha256` together and record the digest separately.
 Test the packer with `python3 scripts/test-offline-kit.py`.
 
 Keep these files private. [#1348](https://github.com/phynics/cast-iron/issues/1348) tracks review
-of the source and tool redistribution terms, offline installers and a disconnected rebuild by
-another person on a clean machine. A rehearsal with preinstalled tools cannot establish that the
-installation media are complete.
+of the source and tool redistribution terms and a disconnected rebuild by another person on a
+clean machine.
 
 ## 4. Publish a fork at another address
 

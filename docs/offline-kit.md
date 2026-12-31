@@ -1,21 +1,43 @@
 # Rebuild Cast Iron from a source kit
 
 For private rehearsal on x86_64 Linux. Keep the kit local. Redistribution review and the
-independent clean-machine test are still open. The kit contains no tool installers.
+independent clean-machine test are still open. A kit holds the tool archives only when it was
+packed with `--tools`; `tools_included` in `kit.json` says which.
 
 ## Before disconnecting
 
 Read `kit.json` for the app and corpus revisions, site archive digest, Rust targets and versions
-observed on the packing host. Prepare separate offline installation media for the following.
+observed on the packing host.
 
-- Linux, glibc, development headers, a C compiler and linker, assembler, archiver and runtime
-  libraries for all tools. Include Bash, GNU coreutils, tar, gzip, cmp, Git, Python 3.11 or
-  newer and Perl with Digest::SHA and MIME::Base64.
+**Base system, never in the kit.** Prepare installation media for Linux with glibc 2.39 or
+newer, development headers, a C compiler and linker, assembler and archiver, Bash, GNU
+coreutils, tar, gzip, xz, cmp, Git, Python 3.11 or newer and Perl with Digest::SHA and
+MIME::Base64. The dynamically linked tools expect the usual `/lib64` loader. On NixOS use a
+container or FHS environment of another distribution.
+
+**Build tools.** A kit packed with `--tools` holds them. Otherwise provide the following.
+
 - The pinned Rust compiler, Cargo and standard libraries for the host and wasm32-unknown-unknown.
   Use the actual tools on PATH. A rustup shim with an empty home may try to fetch a toolchain.
 - Trunk, the wasm-bindgen CLI matching Cargo.lock and Binaryen's wasm-opt on PATH. Include their
   shared libraries. A Nix store path copied alone may depend on other store paths.
 - A current browser for the reading check. The build does not need npm or Playwright.
+
+## Install the tools from the kit
+
+After the base system, with networking still disconnected, unpack the kit as under "Rebuild".
+In the kit folder, install into a new folder and put it first on `PATH`.
+
+```sh
+bash install-tools.sh ../tools
+export PATH="$PWD/../tools/bin:$PATH"
+bash rebuild.sh 2>&1 | tee ../rebuild.log
+```
+
+`offline-tools.toml` lists each archive with its version, official URL, SHA-256, license and
+the license files inside it. The Trunk and Binaryen archives hold none, so their texts at the
+release tag are in `license-texts/`. Those are the projects' own files only. Notices for the
+libraries linked into the prebuilt binaries are not reviewed.
 
 ## Rebuild
 
@@ -57,7 +79,9 @@ Record the browser version and both results with the log.
 ## Notices
 
 Keep the app's LICENSE and LICENSES directory, the corpus LICENSE.md, LICENSES and legal.toml,
-and every vendor file. NOTICE.txt and crate-licenses.txt come from the released site. The latter
+and every vendor file. A vendored crate without a license file of its own has a `table_notice`
+in `crates.json`, with the upstream repository, commit and path of each text in
+`license-texts/`. `unresolved_notices` in `kit.json` lists the crates for which no text exists. NOTICE.txt and crate-licenses.txt come from the released site. The latter
 covers the Rust code in the app. Use crates.json for the larger set of source dependencies,
 including build-only crates. It lists declarations and possible notice files by name. An empty
 list needs investigation, including the app's sources/license-answers.json. Verify the evidence
