@@ -18,6 +18,38 @@
 # `cargo xtask check` validates this file.
 
 [[release]]
+version = "1.8.6"
+date = "2026-12-31"
+corpus = "v1.2.7"
+app = []
+library = [
+  "Every Core Rulebook feat, spell, class, race, skill and rule was compared with print again and corrected.",
+  "About 200 printed rules that no page had are now included, and about 90 new pages.",
+  "Dispel Good, Law and Chaos now name the right targets.",
+  "Weapon Finesse now includes the elven curve blade.",
+  "The rules tables now give the right monk starting wealth and brawler skill ranks.",
+  "Rules and classes from later books now stand apart in Core Rulebook tables and name their book.",
+  "72 more of Paizo’s official answers are applied, and some missed errata.",
+  "More than 100 spells have corrected descriptors, ranges, durations, targets or other details.",
+  "Spell lists now include missing classes, and wrong red mantis assassin levels are gone.",
+  "Many creatures now state their extra maneuver values and mark their bonus feats.",
+  "Many poisons, diseases and curses now show all their damage, saves and onset times.",
+  "Animal companion pages now say that +2 Dexterity and Constitution can replace an advancement.",
+  "Paladin mercies now state their minimum level and when a condition returns.",
+  "Archetype lists on class pages now agree with the archetypes.",
+  "The Stalwart Defender has its AC bonus again.",
+  "Items with several versions now show the text, price and weight of each version.",
+  "The Stygian metamagic rods weigh 5 lbs. again.",
+  "Traits and feats now state missing alignment, region and type requirements.",
+  "All 24 factions of the Faction Guide are now included.",
+  "The werespider, the werewasp and 23 sample creatures of templates are now included.",
+  "Kinetic blasts and defense talents now show a dash instead of level 0.",
+  "Links that opened a different thing with the same name now open the right one.",
+  "More than 1,300 page references now name the page that holds the text.",
+  "About 170 spelling errors are corrected.",
+]
+
+[[release]]
 version = "1.8.5"
 date = "2026-12-31"
 corpus = "v1.2.6"
