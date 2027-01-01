@@ -20,6 +20,19 @@
 # `cargo xtask check` validates this file.
 
 [[release]]
+date = "2027-01-01"
+corpus = "v1.2.10"
+library = [
+  "Archetypes that add spells, formulae, proficiencies or class skills now say that they alter that part of the class.",
+  "The four archetypes for former clerics, druids, monks and paladins now say how the character can atone.",
+  "Six wayfinders now say that they have the abilities of a basic wayfinder.",
+  "Thirteen prestige classes now say that they give no additional weapon or armor proficiencies.",
+  "Fiendish Obedience now gives the spell level and caster level of its boons.",
+  "The Monster Advancement table now shows the right attack bonus change for challenge rating 2.",
+  "About twenty links now open the right rule.",
+]
+
+[[release]]
 version = "1.8.8"
 date = "2027-01-01"
 corpus = "v1.2.9"
