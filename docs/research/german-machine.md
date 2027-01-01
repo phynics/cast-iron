@@ -32,6 +32,22 @@ whole-library coverage. Remove the limit for all Core entries. Remove both
 selection flags for the entire library. Use `--scope titles` or `--scope bodies`
 to restrict inference. Each run needs a fresh output path.
 
+## Expand beyond Core
+
+After a Core pass, use `--exclude-core --scope bodies --kind spell` in place of
+`--core --limit 64` in the machine command. Repeat with `feat`, `creature` and
+`item`, giving each run a separate output directory. An entry that cites Core
+and another publication stays in the Core pass. Selection happens before the
+limit. To make checkpoints, increase the limit between runs with the same
+cache and use only the latest tree per kind when composing the pack.
+
+The default is one inference worker. Use `--workers 4` to send independent
+batches to four model workers on the same CPU. Each worker uses one thread.
+The caller writes results to SQLite in batch order. Keep the machine output
+separate from the inputs to the [field compositor](german-field-composition.md)
+until its English context and source priorities can be checked. Count the
+selected fields after composition, since multiple sources can cover one ID.
+
 ## What can be reused
 
 SQLite commits each batch of up to 64 segments. Resume with the same cache.

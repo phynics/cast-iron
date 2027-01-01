@@ -1,6 +1,7 @@
 """Local, resumable provisional German translation. No network or publication step."""
 import argparse
 from collections import Counter
+from concurrent.futures import ThreadPoolExecutor
 from hashlib import sha256
 import json
 import os
@@ -23,12 +24,12 @@ def digest(value):
     return sha256(P["dump"](value).encode()).hexdigest()
 
 
-def engine(path):
+def engine(path, workers=1):
     import ctranslate2
     import sentencepiece
     files = {name: sha256((path / name).read_bytes()).hexdigest() for name in MODEL_FILES}
     tokenizer = sentencepiece.SentencePieceProcessor(model_file=str(path / "sentencepiece.model"))
-    translator = ctranslate2.Translator(str(path / "model"), device="cpu", intra_threads=1,
+    translator = ctranslate2.Translator(str(path / "model"), device="cpu", intra_threads=1, inter_threads=workers,
                                        compute_type="float32")
 
     def translate(texts):
@@ -80,11 +81,12 @@ class Cache:
     def key(self, source):
         return sha256((self.revision + source).encode()).hexdigest()
 
-    def generate(self, translate):
+    def generate(self, translate, dispatch=map):
         requests = sorted(self.pending.items(), key=lambda pair: len(pair[1]))
-        for start in range(0, len(requests), 64):
-            batch = requests[start:start + 64]
-            results = translate([source for _, source in batch])
+        batches = [requests[i:i + 64] for i in range(0, len(requests), 64)]
+        inputs = ([source for _, source in batch] for batch in batches)
+        # Only model inference runs concurrently. Commit each batch in source order.
+        for batch, results in zip(batches, dispatch(translate, inputs), strict=True):
             with self.db:
                 for (key, source), result in zip(batch, results, strict=True):
                     self.db.execute("INSERT OR REPLACE INTO segments VALUES (?, ?)",
@@ -204,6 +206,18 @@ def fields(row, cache, collect, counts, scope):
     return result
 
 
+def selection(contexts, kind, core, exclude_core, limit):
+    ranked = []
+    for key, row in contexts.items():
+        entry = row["entry"]
+        is_core = "core-rulebook" in entry["source_ids"]
+        if (core and not is_core) or (exclude_core and is_core):
+            continue
+        if kind is None or entry["kind"] == kind:
+            ranked.append((not is_core, len(str(entry["body"])), key))
+    return [key for _, _, key in sorted(ranked)[:limit]]
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     for name in ("model", "cache", "context", "out"):
@@ -212,7 +226,11 @@ def main():
     parser.add_argument("--library", type=Path, default=Path("generated/content"))
     parser.add_argument("--xtask", type=Path, default=Path("target/debug/xtask"))
     parser.add_argument("--limit", type=int)
-    parser.add_argument("--core", action="store_true")
+    books = parser.add_mutually_exclusive_group()
+    books.add_argument("--core", action="store_true")
+    books.add_argument("--exclude-core", action="store_true")
+    parser.add_argument("--kind", help="one English entry kind, such as spell")
+    parser.add_argument("--workers", type=int, default=1, choices=range(1, 9))
     parser.add_argument("--scope", choices=["titles", "bodies", "all"], default="all")
     parser.add_argument("--cached-only", action="store_true")
     args = parser.parse_args()
@@ -223,21 +241,17 @@ def main():
     contexts = BULK["verified_context"](args, {"library": header["base"],
                                               "corpus": {"tag": header["corpus_tag"]}})
 
-    def priority(key):
-        entry = contexts[key]["entry"]
-        return ("core-rulebook" not in entry["source_ids"], len(str(entry["body"])), key)
-
-    keys = sorted((key for key in contexts if not args.core or not priority(key)[0]),
-                  key=priority)[:args.limit]
+    keys = selection(contexts, args.kind, args.core, args.exclude_core, args.limit)
     if not keys:
         parser.error("selection is empty")
-    model, translate = engine(args.model)
+    model, translate = engine(args.model, args.workers)
     glossary = tomllib.loads(args.glossary.read_text())
     cache = Cache(sqlite3.connect(args.cache), model, glossary["terms"], glossary.get("required"))
     counts = Counter()
     failures = {}
     revision = "mt-" + cache.revision[:24]
-    with tempfile.TemporaryDirectory(dir=args.out.parent) as directory:
+    with (tempfile.TemporaryDirectory(dir=args.out.parent) as directory,
+          ThreadPoolExecutor(max_workers=args.workers) as pool):
         output = Path(directory) / "run"
         records = output / "editable" / "records"
         records.mkdir(parents=True)
@@ -250,7 +264,7 @@ def main():
             if not args.cached_only:
                 for key in batch:
                     fields(contexts[key], cache, True, Counter(), args.scope)
-                cache.generate(translate)
+                cache.generate(translate, pool.map if args.workers > 1 else map)
             for key in batch:
                 row = contexts[key]
                 rejected = Counter()
@@ -271,7 +285,8 @@ def main():
             print(min(start + 64, len(keys)), "/", len(keys), dict(counts), flush=True)
         (output / "report.json").write_text(P["dump"](dict(
             model=model, revision=cache.revision, glossary=digest(glossary), english=header,
-            scope=args.scope, core=args.core, selected=len(keys), counts=counts, failures=failures)))
+            scope=args.scope, core=args.core, exclude_core=args.exclude_core, kind=args.kind,
+            workers=args.workers, selected=len(keys), counts=counts, failures=failures)))
         output.rename(args.out)
 
 
