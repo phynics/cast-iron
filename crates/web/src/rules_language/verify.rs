@@ -3,7 +3,7 @@ use crate::{gunzip, js, library::Library};
 use cast_iron_schema::EntryId;
 use cast_iron_schema::language_pack::{
     English, LOOKUP, MAX_STORED, NOTICES, PROVISIONAL_LOOKUP, PROVISIONAL_TITLES, PilotManifest,
-    PilotSidecars, TITLES, TitleSidecars,
+    PilotSidecars, Record, TITLES, TitleSidecars,
 };
 use js_sys::Uint8Array;
 use serde_json::value::RawValue;
@@ -70,6 +70,11 @@ pub(super) async fn verify(
             records.extend(manifest.read_chunk(index, &decoded)?);
         }
     }
+    // Historical composed packs can combine sourced and machine fields in one
+    // record. Reject the whole pack, including machine attribution in drafts.
+    let notices = files[NOTICES].to_vec();
+    reject_machine_attribution(&notices, &records)?;
+
     let mut ids = BTreeSet::new();
     for record in &records {
         record.referenced_ids(&mut ids);
@@ -83,7 +88,7 @@ pub(super) async fn verify(
     });
     let verified = manifest.verify_local_records(
         PilotSidecars {
-            notices: &files[NOTICES].to_vec(),
+            notices: &notices,
             titles: &files[TITLES].to_vec(),
             lookup: &files[LOOKUP].to_vec(),
         },
@@ -102,7 +107,6 @@ pub(super) async fn verify(
     )?;
     // Discard draft and stale records before exposing the reader snapshot.
     let mut origins: BTreeMap<String, BTreeSet<Origin>> = BTreeMap::new();
-    let mut machine = BTreeSet::new();
     let mut compounds: BTreeMap<String, Vec<EntryId>> = BTreeMap::new();
     let overlays = cast_iron_sort::map_of(records.into_iter().filter_map(|record| {
         let metadata = record.metadata;
@@ -113,11 +117,6 @@ pub(super) async fn verify(
                 .is_some_and(|mode| mode.usable.contains(&metadata.target))
         {
             return None;
-        }
-        if metadata.notice == "machine"
-            || verified.source.notices[&metadata.notice].contains(super::MACHINE_NOTICE)
-        {
-            machine.insert(metadata.target.clone());
         }
         if verified.source.locale == "de"
             && let Some(title) = &record.content.title
@@ -148,11 +147,33 @@ pub(super) async fn verify(
         stored_bytes,
         origins,
         overlays,
-        machine,
         compounds,
         lookup: verified.reviewed.lookup,
         provisional: verified.provisional,
     })
+}
+
+fn reject_machine_attribution(notices: &[u8], records: &[Record]) -> Result<(), String> {
+    const MACHINE_NOTICE: &str =
+        "Maschinell übersetzt (Machine translation). Englisch bleibt maßgeblich.";
+    let notices: BTreeMap<String, String> =
+        serde_json::from_slice(notices).map_err(|e| format!("{NOTICES}: {e}"))?;
+    if notices.contains_key("machine")
+        || notices
+            .values()
+            .any(|notice| notice.contains(MACHINE_NOTICE))
+        || records.iter().any(|record| {
+            record.metadata.notice == "machine"
+                || record
+                    .metadata
+                    .source_locator
+                    .split(" | ")
+                    .any(|locator| locator.starts_with("machine/"))
+        })
+    {
+        return Err("This pack contains machine translations. Choose a source-only pack.".into());
+    }
+    Ok(())
 }
 
 async fn english_entries(

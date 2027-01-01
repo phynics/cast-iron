@@ -2881,19 +2881,21 @@ impl Rows {
                 .as_ref()
                 .and_then(|id| pack.overlay(id))
                 .and_then(|overlay| overlay.title.clone());
-            let status = printing.as_ref().and_then(|id| pack.translation_status(id));
+            let provisional = printing
+                .as_ref()
+                .is_some_and(|id| pack.shows_provisional(id));
             let locale = pack.locale().to_owned();
             return match (self.prefer_localized, localized) {
                 (true, Some(title)) => view! {
                     <span lang=locale.clone()>{title}</span>
                     <small class="hit-other-name" lang="en">{english}</small>
-                    {status.map(super::translated::translation_status_label)}
+                    {provisional.then(super::translated::provisional_label)}
                 }
                 .into_any(),
                 (false, Some(title)) => view! {
                     {english}
                     <small class="hit-other-name" lang=locale.clone()>{title}</small>
-                    {status.map(super::translated::translation_status_label)}
+                    {provisional.then(super::translated::provisional_label)}
                 }
                 .into_any(),
                 (true, None) => view! {

@@ -43,6 +43,7 @@ function pack(
   base = servedManifest,
   provisionalTitle: string | null = null,
   primary = spell,
+  attribution: "machine" | "mixed-notice" | "mixed-locator" | null = null,
 ): File[] {
   const record = (
     entry: typeof spell, label: string, review: string, digest: string,
@@ -81,6 +82,21 @@ function pack(
       "0": [{ type: "paragraph", content: [{ type: "text", text: "Ein schwebendes Augenknäuel." }] }],
     } });
   }
+  const notices: Record<string, string> = { original: notice };
+  if (attribution === "machine") {
+    for (const { metadata } of records) {
+      metadata.notice = "machine";
+      metadata.source_locator = `machine/${metadata.target}`;
+    }
+    delete notices.original;
+    notices.machine = "Local provisional machine translation. Rights pending.";
+  } else if (attribution === "mixed-notice") {
+    records[0].metadata.notice = "composed";
+    notices.composed = `${notice} Maschinell übersetzt (Machine translation). Englisch bleibt maßgeblich.`;
+  } else if (attribution === "mixed-locator") {
+    const { metadata } = records[1]; // Drafts count even though the reader would hide them.
+    metadata.source_locator += ` | machine/${metadata.target}`;
+  }
   records.sort((a, b) => a.metadata.target < b.metadata.target ? -1 : 1);
   const decoded = json(records);
   const chunk = gzipSync(decoded, { level: 6 });
@@ -90,7 +106,7 @@ function pack(
   const files = [
     file("entries-000000.json.gz", chunk),
     file("lookup.json", json(lookup)),
-    file("notices.json", json({ original: notice })),
+    file("notices.json", json(notices)),
     file("titles.json", json([{ target: primary.id, english: primary.title, localized }])),
   ];
   if (provisionalTitle) {
@@ -130,6 +146,58 @@ const picker = (page: Page) => page.getByLabel(/^(?:Choose language pack files|D
 const language = (page: Page) => page.getByRole("combobox", { name: /^(?:Rules language|Regelsprache)$/ });
 const preview = (page: Page) => page.getByRole("region", { name: /^(?:Language pack preview|Sprachpaket-Vorschau)$/ });
 const alert = (page: Page) => page.locator(".rules-language-setting").getByRole("alert");
+
+test("Historical machine packs are rejected on offline install and restore", async ({ page, context, server }) => {
+  await installLibrary(page);
+  await waitControlled(page);
+  await server.clearLog();
+  await context.setOffline(true);
+  await page.goto("#/settings");
+
+  await expect(picker(page)).toBeEnabled();
+  await picker(page).setInputFiles(pack("source-only", title, null, manifestBytes.toString()));
+  await page.getByRole("button", { name: "Install language pack", exact: true }).click();
+  await expect(language(page)).toHaveValue("pack");
+  const sourceToken = (await storedMeta(page, "rules_language"))[0];
+  const rejected = "This pack contains machine translations. Choose a source-only pack.";
+  const historicalPacks = (["machine", "mixed-notice", "mixed-locator"] as const).map((attribution) => ({
+    attribution,
+    files: pack(attribution, secondTitle, null, manifestBytes.toString(),
+      attribution === "machine" ? null : "Eigenes Vorschauwort", spell, attribution),
+  }));
+  for (const { files } of historicalPacks) {
+    await expect(picker(page)).toBeEnabled();
+    await picker(page).setInputFiles(files);
+    await expect(alert(page)).toContainText(rejected);
+    await expect(preview(page)).toHaveCount(0);
+    await expect(language(page)).toHaveValue("pack");
+    expect((await storedMeta(page, "rules_language"))[0]).toBe(sourceToken);
+  }
+  await page.reload();
+  await expect(language(page)).toHaveValue("pack");
+  await page.goto(`#/entry/${spell.id}`);
+  await expect(page.getByTestId("entry-title").locator('[lang="de"]')).toHaveText(title);
+
+  for (const { attribution, files } of historicalPacks) {
+    // Seed the selected and preview-enabled record that an older reader could save.
+    await writeMeta(page, "rules_language", [
+      attribution, true, files.map(({ name, buffer }) => [name, Uint8Array.from(buffer)]), true,
+    ]);
+    await page.reload();
+    await expect(page.getByTestId("entry-title")).toHaveText(spell.title);
+    await page.goto("#/settings");
+    await expect(page.getByText(/Saved pack unavailable. Using English./)).toContainText(rejected);
+    await expect(language(page)).toHaveValue("english");
+    await expect(language(page).locator("option")).toHaveCount(1);
+    await page.goto(`#/entry/${spell.id}`);
+  }
+
+  await page.goto("#/settings");
+  await page.getByRole("button", { name: "Remove language pack", exact: true }).click();
+  await expect(page.getByRole("status").filter({ hasText: "Language pack removed. Using English." })).toBeVisible();
+  expect(await storedMeta(page, "rules_language")).toBeNull();
+  expect((await server.requests()).filter((name) => name.startsWith("content/"))).toEqual([]);
+});
 
 test("Interface language is independent of rules language and persists offline", async ({ page, context, server, guard, browserName }, testInfo) => {
   const errors: string[] = [];
