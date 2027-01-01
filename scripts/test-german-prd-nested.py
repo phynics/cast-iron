@@ -190,5 +190,87 @@ class Fallback(unittest.TestCase):
             self.assertEqual(self.records[TARGET][0]["review"], "provisional")
 
 
+class SpellSnapshots(unittest.TestCase):
+    def setUp(self):
+        self.target = "ref/spell/bells"
+        self.contexts = {self.target: dict(english_sha256="test", entry=dict(
+            kind="spell", source_ids=["workshop"], fields=dict(
+                school="illusion", levels=[dict(level=2, **{"class": "Wizard"})]),
+            body=[dict(t="paragraph", content=[dict(t="text", v="Ring 2 bells.")])]))}
+        self.index = {7: dict(Schule="Illusion", Magier="2", Beschreibung="Summary only")}
+        self.rows = {("spell", 7): dict(title="Klang", book="Werkstatt", digest=prd["digest"](self.index[7]))}
+        self.meta = dict(source_locator="fixture", source_revision="revision", edition="test",
+                         review="provisional", english_sha256="test", notice="foundry")
+        self.source = (
+            '<section id="section-content" class="page dbclick">'
+            '<a id="Klang" class="anchor" title=""></a>'
+            '<h3 id="h7-1" class="heading"><span class="cl-stat-block-title">Klang</span>'
+            '<a class="self-link" href="#h7-1"></a></h3><br>'
+            '<p id="p7-1" class="auto"><strong>Schule:</strong> Illusion; Grad: MAG 2</p><br>'
+            '<p id="p7-2" class="auto">Läute 2 Glocken.</p></section>')
+
+    def run_import(self, source, **content):
+        records = {target: (self.meta, dict(title="Klang", **content)) for target in self.contexts}
+        report = prd["inventory"](self.contexts, records, self.rows, BOOKS)
+        with tempfile.TemporaryDirectory() as tmp:
+            if source:
+                (Path(tmp) / "7.html").write_text(source)
+            prd["add_spells"](Path(tmp), self.index, report, records, self.rows, self.contexts)
+        return report[self.target], *records[self.target]
+
+    def test_provisional_body_with_snapshot_provenance(self):
+        result, meta, content = self.run_import(self.source)
+        self.assertEqual(result["added"], ["body"])
+        self.assertEqual(meta["review"], "provisional")
+        self.assertIn(prd["sha"](self.source.encode()), meta["source_revision"])
+        self.assertEqual(content["title"], "Klang")
+        self.assertEqual(content["body"][0]["content"][0]["text"], "Läute 2 Glocken.")
+
+    def test_preserves_existing_prose_and_holds_shared_candidates(self):
+        self.assertEqual(self.run_import(self.source, body=["original"])[2]["body"], ["original"])
+        self.assertNotIn("body", self.run_import(self.source, paragraphs={"1": "partial"})[2])
+        self.contexts["ref/spell/other"] = self.contexts[self.target]
+        self.assertNotIn("body", self.run_import(self.source)[2])
+
+    def test_mismatch_never_substitutes_summary(self):
+        for source in (None, self.source.replace("h7-", "h8-"), self.source.replace("Klang", "Ton"),
+                       self.source.replace("2 Glocken", "4 Glocken"), self.source.replace("Illusion", "Bannzauber"),
+                       self.source.replace("</section>", ""), self.source.replace("Läute", "<script>Läute</script>")):
+            with self.subTest(source=source):
+                self.assertNotIn("body", self.run_import(source)[2])
+        self.contexts[self.target]["entry"]["fields"]["levels"][0]["level"] = 3
+        self.assertNotIn("body", self.run_import(self.source)[2])
+
+    def test_checks_every_paragraph_even_with_reordered_attributes(self):
+        extra = '<p class="auto" id="p8-3">Andere Glocke.</p>'
+        result = self.run_import(self.source.replace("</section>", extra + "</section>"))[0]
+        self.assertEqual(result["body_fallback"], "inconsistent paragraphs")
+
+    def test_only_confirmed_page_can_supply_a_link(self):
+        other = "ref/spell/chime"
+        self.contexts[other] = self.contexts[self.target]
+        self.contexts[self.target]["entry"]["body"][0]["content"].append(
+            dict(t="link", target=other, c=[dict(t="text", v="bells")]))
+        for page in (8, 9):
+            records = {self.target: (self.meta, dict(title="Klang"))}
+            report = prd["inventory"](self.contexts, records, self.rows, BOOKS)
+            report[other].update(status="confirmed", page=9, leads=[8])
+            with tempfile.TemporaryDirectory() as tmp:
+                link = f'<a href="/Permalink?page_id={page}">Glocken</a>'
+                (Path(tmp) / "7.html").write_text(self.source.replace("Glocken", link))
+                prd["add_spells"](Path(tmp), self.index, report, records, self.rows, self.contexts)
+            self.assertEqual("body" in records[self.target][1], page == 9)
+
+    def test_only_resolves_the_english_link(self):
+        body = self.contexts[self.target]["entry"]["body"]
+        body[0]["content"].append(dict(t="link", target=self.target, c=[dict(t="text", v="bells")]))
+        self.assertNotIn("body", self.run_import(self.source)[2])
+        linked = self.source.replace("Glocken", '<a href="/Permalink?page_id=7">Glocken</a>')
+        named = linked.replace('href="/Permalink?page_id=7"', 'id="a-7" href="/Werkstatt/Zauber/Klang"')
+        for markup in (linked, named):
+            self.assertEqual(list(prd["bulk"]["PILOT"]["links"](self.run_import(markup)[2])), [(self.target, None)])
+        self.assertNotIn("body", self.run_import(named.replace("a-7", "a-8"))[2])
+
+
 if __name__ == "__main__":
     unittest.main()

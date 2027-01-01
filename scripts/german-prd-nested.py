@@ -95,6 +95,7 @@ class PassageTree(HTML["Tree"]):
 
     def __init__(self, source):
         self.links = []
+        self.link_ids = []
         super().__init__(source)
 
     def handle_starttag(self, tag, attrs):
@@ -126,6 +127,7 @@ class PassageTree(HTML["Tree"]):
         require(not re.search(r"[{}<>]", label), "unsupported PRD link label")
         index = len(self.links)
         self.links.append(link.attrs["href"])
+        self.link_ids.append(link.attrs.get("id", ""))
         self.stack[-1].children.append(f"@UUID[{index}]{{{label}}}")
 
     def handle_data(self, data):
@@ -296,6 +298,143 @@ def apply_reviews(report, records, rows, books, contexts, reviews, pages=None):
                            content | fields)
 
 
+SCHOOLS = {
+    "abjuration": "Bannzauber", "conjuration": "Beschwörung", "divination": "Erkenntnis",
+    "enchantment": "Verzauberung", "evocation": "Hervorrufung", "illusion": "Illusion",
+    "necromancy": "Nekromantie", "transmutation": "Verwandlung", "universal": "Allgemein",
+}
+CLASSES = {
+    "Magier": "Wizard", "Hexenmeister": "Sorcerer", "Kleriker": "Cleric",
+    "Druide": "Druid", "Barde": "Bard", "Paladin": "Paladin", "Waldläufer": "Ranger",
+    "Hexe": "Witch", "Alchemist": "Alchemist", "Inquisitor": "Inquisitor",
+    "Kampfmagus": "Magus", "Paktmagier": "Summoner", "Antipaladin": "Antipaladin",
+    "Blutwüter": "Bloodrager", "Schamane": "Shaman", "Jäger": "Hunter", "Mystiker": "Oracle",
+}
+
+
+PRINTED_CLASSES = {
+    "MAG": "Wizard", "HXM": "Sorcerer", "BAR": "Bard", "KLE": "Cleric",
+    "DRU": "Druid", "PAL": "Paladin", "WAL": "Ranger",
+    "ALC": "Alchemist", "INQ": "Inquisitor", "HEX": "Witch", "PKM": "Summoner",
+    "ANP": "Antipaladin", "MYS": "Oracle", "KAM": "Magus",
+}
+
+
+class SpellTree(PassageTree):
+    def __init__(self, source, page):
+        self.page = page
+        self.next_paragraph = 2
+        super().__init__(source)
+        require(self.next_paragraph > 2, "missing description")
+
+    def handle_starttag(self, tag, attrs):
+        if tag == "p":
+            require(dict(attrs).get("id") == f"p{self.page}-{self.next_paragraph}",
+                    "inconsistent paragraphs")
+            self.next_paragraph += 1
+        super().handle_starttag(tag, attrs)
+
+
+def spell_body(source, page, row, entry, destinations):
+    """Extract one complete standalone spell. Never use the index summary as prose."""
+    fields = entry["fields"]
+    school = row["Schule"]
+    require(school and SCHOOLS.get(fields.get("school")) == school, "different school")
+    levels = {level["class"]: level["level"] for level in fields["levels"]}
+    shared = [(levels[name], row[key]) for key, name in CLASSES.items()
+              if name in levels and row.get(key) is not None]
+    require(shared and all(str(level) == printed for level, printed in shared),
+            "missing or conflicting class levels")
+    sections = re.findall(r'<section id="section-content"[^>]*>(.*?)</section>', source, re.S)
+    require(len(sections) == 1, "expected one complete content section")
+    # Additional spell variants are separate entries. Reject interleaved prose.
+    pieces = sections[0].split("<!--include-->")
+    for extra in pieces[1:]:
+        part, separator, tail = extra.partition("<!--/include-->")
+        variant = re.search(r'<h3 id="h(\d+)-1" class="heading">', part)
+        require(separator and variant and int(variant[1]) != page and not tail.strip(),
+                "unverified additional material")
+    match = re.fullmatch(
+        r'\s*<a [^>]+ class="anchor" title=""></a>\s*'
+        fr'<h3 id="h{page}-1" class="heading"><span class="cl-stat-block-title">([^<>]+)</span>'
+        fr'<a class="self-link" href="#h{page}-1"></a></h3>\s*<br>\s*'
+        fr'<p id="p{page}-1" class="auto">((?:(?!</?p\b).)*)</p>(.*)', pieces[0], re.S)
+    require(match and page_title(unescape(match[1])) == page_title(row["title"]),
+            "different spell heading or layout")
+    stats = " ".join(unescape(re.sub("<[^>]+>", "", match[2])).split())
+    require(re.match(r"Schule: " + re.escape(school) + r"\b", stats) and "Grad:" in stats,
+            "spell header differs from index")
+    grades = stats.split("Grad:", 1)[1].split("Zeitaufwand:", 1)[0]
+    observed = [(levels[name], int(level)) for group, level in
+                re.findall(r"\b([A-ZÄÖÜ]{2,}(?:/[A-ZÄÖÜ]{2,})*)\s*([0-9])\b", grades)
+                for code in group.split("/") if (name := PRINTED_CLASSES.get(code)) in levels]
+    require(observed and all(a == b for a, b in observed), "unconfirmed printed level")
+    prose = re.sub(r'<a id="([^"]+)" name="\1" href="#\1" class="anchor" title=""></a>', "", match[3])
+    tree = SpellTree(prose, page)
+    english = entry["body"]
+    expected = Counter(bulk["PILOT"]["links"](english))
+    remaining = expected.copy()
+
+    def resolve(form, address, label, at):
+        # A PRD-only cross-reference retains its visible label. Restore a canonical
+        # link only for a unique, same-page spell match required by English.
+        href = tree.links[int(address)]
+        target = destinations.get(href)
+        if re.fullmatch(r"/[^/]+/Zauber/[^/#?]+", href):
+            target = destinations.get(tree.link_ids[int(address)])
+        if target and remaining[target, None]:
+            remaining[target, None] -= 1
+            return dict(type="link", target=target, label=label)
+        return dict(type="text", text=label)
+
+    root = tree.stack[0]
+    blocks = HTML["blocks"](root.children, resolve, root)
+    require(Counter(bulk["PILOT"]["links"](blocks)) == expected, "unresolved English links")
+    bulk["compare_span"](english, blocks)
+    return blocks
+
+
+def add_spells(directory, index, report, records, rows, contexts):
+    """Only fill missing bodies for one-to-one Foundry title, kind and book leads."""
+    owners = defaultdict(list)
+    for target, result in report.items():
+        if result["kind"] == "spell":
+            pages = [result["page"]] if result["status"] == "confirmed" else result["leads"]
+            for page in pages:
+                owners[page].append(target)
+    destinations = {}
+    for page, targets in owners.items():
+        if len(targets) == 1 and report[targets[0]]["status"] in {"lead", "confirmed"}:
+            destinations[f"a-{page}"] = targets[0]
+            destinations[f"/Permalink?page_id={page}"] = targets[0]
+    for target, result in report.items():
+        if result["kind"] != "spell" or result["status"] != "lead" or "body" not in result["missing"]:
+            continue
+        page, = result["leads"]
+        row = rows["spell", page]
+        meta, content = records[target]
+        path = directory / f"{page}.html"
+        try:
+            require(len(owners[page]) == 1, "shared PRD page")
+            require(not content.get("sections") and not content.get("paragraphs"), "partial Foundry prose")
+            require(path.is_file() and path.resolve().parent == directory.resolve(), "snapshot missing")
+            raw = path.read_bytes()
+            result["snapshot_sha256"] = sha(raw)
+            require(digest(index[page]) == row["digest"], "changed spell index")
+            blocks = spell_body(raw.decode(), page, index[page] | {"title": row["title"]},
+                                contexts[target]["entry"], destinations)
+        except ValueError as error:
+            result["body_fallback"] = str(error)
+            continue
+        locator = f"https://prd.5footstep.de/Permalink?page_id={page}"
+        result.update(status="provisional", added=["body"], page=page, row_sha256=row["digest"])
+        records[target] = (meta | dict(
+            source_locator=meta["source_locator"] + f" | PRD page {page} (body) " + locator,
+            source_revision=meta["source_revision"] + " | " + row["digest"] + "/" + sha(raw),
+            edition=meta["edition"] + " | PF1 " + row["book"],
+            rights_basis="pending source review", notice="mixed"), content | {"body": blocks})
+
+
 def write_pack(directory, header, records):
     (directory / "records").mkdir(parents=True)
     notices = header["notices"].copy()
@@ -314,6 +453,7 @@ def main():
     for arg in ("library", "context", "foundry", "indexes", "evidence", "xtask"):
         parser.add_argument("--" + arg, type=Path, required=True)
     parser.add_argument("--pages", type=Path, help="private directory of reviewed chapter HTML snapshots")
+    parser.add_argument("--spell-pages", type=Path, help="local standalone spell snapshots named ID.html")
     args = parser.parse_args()
     with args.context.open("rb") as stream:
         header = decode(stream.readline())
@@ -324,6 +464,9 @@ def main():
     books = evidence["books"]
     report = inventory(contexts, records, rows, books)
     apply_reviews(report, records, rows, books, contexts, evidence["reviews"], args.pages)
+    if args.spell_pages:
+        index = decode((args.indexes / "spell.json").read_bytes())["data"]
+        add_spells(args.spell_pages, {row["ID"]: row for row in index}, report, records, rows, contexts)
     totals = defaultdict(Counter)
     coverage = defaultdict(Counter)
     for result in report.values():
