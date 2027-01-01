@@ -6,6 +6,10 @@
 commit. That is normally a run on `main`; for [an urgent fix](#ship-an-urgent-fix) it is a run on the
 branch of the fix ([AGENTS.md](../AGENTS.md), "Test scope").
 
+There are two kinds of release. An **app release** has a new app version. A **library release** publishes a
+new rules library under the live app version ([Publish a new library only](#publish-a-new-library-only)). This
+page describes an app release where it does not say otherwise.
+
 The first four sections are the policy. The rest is the procedure. The reasons are in the
 [decision](decisions/2026-12-24-release-and-changelog-policy.md) and the
 [audit](research/release-process-audit-2026-12-24.md).
@@ -19,7 +23,7 @@ The app version has three numbers, such as `1.4.2`. Its one source is the worksp
 |---|---|
 | First | The owner decides it. Meant for a release after which a reader loses something or has to act. |
 | Second | The release has a new feature, or raises `SCHEMA_VERSION`, `INDEX_FORMAT_VERSION` or `DB_VERSION`. |
-| Third | Everything else: fixes, speed, a new corpus tag, maintenance. |
+| Third | Everything else: fixes, speed, a new corpus tag that ships with the app, maintenance. A new library alone needs no new number. |
 
 A release that raises a format cannot be taken back ([Recover a failed release](#recover-a-failed-release)),
 so a change of only the third number tells a maintainer that it can.
@@ -47,7 +51,9 @@ and the GitHub release copies it.
   stays the same, Settings shows no library notes, so nothing else explains that download.
 - **Before the release:** the release pull request puts the most useful line first, joins lines about
   one thing, and aims for eight lines or fewer in each list.
-- **After the release:** a block whose version has a tag does not change. CI refuses it.
+- **A library release** has its own block, without `version` and without `app`
+  ([Publish a new library only](#publish-a-new-library-only)). About shows its lines with the library.
+- **After the release:** a block whose release has a tag does not change. CI refuses it.
 
 ## Which record holds what
 
@@ -57,6 +63,7 @@ Write each fact once, and link to it from elsewhere.
 |---|---|
 | What changed for a reader? | `sources/changelog.toml` |
 | Which commit is a version? | The tag `vX.Y.Z` on the promoted commit |
+| Which commit is a library release? | The tag `library-vX.Y.Z`, with the corpus tag, on the promoted commit |
 | What do people on GitHub read? | The GitHub release: the block, copied ([Verify publication](#verify-publication), step 6) |
 | What was checked, and what was not? | One release entry in `docs/status/`. It does not repeat the changes for readers |
 | What is live now? | `docs/status.md`. Only the pull request with the release entry edits it |
@@ -83,8 +90,9 @@ cargo xtask single-file    # writes target/single-file/prepared-cast-iron-X.Y.Z.
 
 ## When to release
 
-- The owner decides when. There is no limit on how often, and a corpus pin can ship on its own.
-- A release holds everything on `main`. Do not merge what must not ship. Only
+- The owner decides when. There is no limit on how often, and a corpus pin can ship on its own, as a
+  [library release](#publish-a-new-library-only).
+- An app release holds everything on `main`. Do not merge what must not ship. Only
   [an urgent fix](#ship-an-urgent-fix) can leave the rest of `main` behind.
 - For information: a reader who takes a changed library downloads all of it, about 39 MB.
 
@@ -106,15 +114,15 @@ cargo xtask single-file    # writes target/single-file/prepared-cast-iron-X.Y.Z.
    and other runs do not stop it. If it fails, merge the fix and run again. Correct the date if the day
    has changed.
 
-Every promotion after a tagged release needs a higher version and a dated block with a note, also when a
+Every app release after a tagged release needs a higher version and a dated block with a note, also when a
 reader notices no change. In that case raise the third number and say "Maintenance only. Nothing changes
 for you."
 
 A compiler change that alters the library under the same corpus tag is described in `app`, because
 readers find library notes by their tag.
 
-`cargo xtask check` validates the file. It fails when the newest block does not have the workspace
-version or does not name the corpus tag of `sources/corpus.toml`.
+`cargo xtask check` validates the file. It fails when the newest block with a version does not have the
+workspace version, or when the newest block does not name the corpus tag of `sources/corpus.toml`.
 
 ### Check the changelog line
 
@@ -125,7 +133,7 @@ version or does not name the corpus tag of `sources/corpus.toml`.
   new order or a date is not a changed note. The paths that count are at the top of the script. All of
   `crates/xtask/` is among them, because it builds the site. The version files and the tests in a crate's
   `tests/` folder are not.
-- The block of a version that has a tag changed. Only the text at the tag can be put back.
+- The block of a release that has a tag changed. Only the text at the tag can be put back.
 
 The check reads the description when it runs. An edit of the description alone starts no run, so after you
 add the sentence, run the failed job again: `gh run rerun RUN_ID --failed`. A green result also stays when
@@ -164,8 +172,8 @@ Before the push, all of these must hold:
 | Gate | Checked by |
 |---|---|
 | The commit is on `main`, and `release` is behind it | `promote-release.py` |
-| The block of every released version is the one at its tag | `promote-release.py` |
-| The version has no tag and is not the one on `release`; its block has a note, the pinned corpus tag, and the day of the commit as its date | `promote-release.py` |
+| The block of every release with a tag is the one at its tag | `promote-release.py` |
+| App release: the version has no tag and is not the one on `release`; its block has a note, the pinned corpus tag, and the day of the commit as its date | `promote-release.py` |
 | A successful full CI run of this exact commit, on any branch, with green content, site, Chromium and, where the commit's workflow has it, size budget jobs | `promote-release.py` |
 | The [upgrade check](#upgrade-check-for-a-format-change), when a format changed | you |
 | The whole range is read, including changes from other issues | you |
@@ -198,7 +206,7 @@ Use Git, Python 3, and an authenticated GitHub CLI with Actions read access and 
 
 GitHub enforces part of this with two rulesets, without exceptions for anyone: `release` cannot be
 force-pushed or deleted, and a `v*` tag cannot be moved or deleted. So check the commit before you create
-the tag: a wrong tag stays.
+the tag: a wrong tag stays. The rulesets do not cover `library-v*` tags, so never move or delete one.
 
 Do not open a pull request with base `release`. Its button can create commits that exist only on
 `release` and block the next fast-forward. To read the range on GitHub, open
@@ -298,6 +306,153 @@ Do not switch to publishing from a branch folder, which would publish the source
    - new lines of `sources/published-ids.txt` ([Published ids](#published-ids)), or the sentence in the
      entry that there are none.
 
+## Publish a new library only
+
+A library release publishes a new rules library under the app version that is live. Every published file
+outside `content/` is the file of that app release, byte for byte: Pages takes it from the release archive
+of `vX.Y.Z` and builds nothing. So an installed app offers a library update and no app update
+([decision](decisions/2027-01-01-a-library-release-keeps-the-app-files.md)).
+
+The app of `vX.Y.Z` must be able to use the new library. When `SCHEMA_VERSION`, `INDEX_FORMAT_VERSION` or
+`DB_VERSION` differs from the tag, or the reader needs new app code, make an app release.
+
+The examples use the app version `1.8.8` and the corpus tag `v1.2.10`.
+
+### Prepare the commit
+
+1. **Pin the corpus** as usual ([AGENTS.md](../AGENTS.md), "Layout"). Keep the version in `Cargo.toml`.
+2. **Add a block** without a version at the top of `sources/changelog.toml`:
+
+   ```toml
+   [[release]]
+   date = "2027-01-15"
+   corpus = "v1.2.10"
+   library = [
+     "One line for a reader.",
+   ]
+   ```
+
+   The date is the day of the promoted commit. A later release pull request can add it, as for an app
+   release. When the newest block is an app release that is not released yet, do not add a library block:
+   its notes go in that block, and it ships as an app release. An app pull request that comes after an
+   unreleased library block moves the `corpus` and `library` lines into its app block.
+3. **Start the full CI run** on the merged commit, as for an app release.
+4. **Build the site that Pages will publish**, on the commit:
+
+   ```sh
+   gh release download v1.8.8 --repo phynics/cast-iron --pattern 'cast-iron-site-v1.8.8.tar*' --dir target/released-site
+   (cd target/released-site && sha256sum -c cast-iron-site-v1.8.8.tar.sha256)
+   cargo xtask content
+   cargo xtask library-site target/released-site/cast-iron-site-v1.8.8.tar    # writes dist/
+   ```
+
+5. **Check that the released app takes the new library.** CI tests the app of the commit, not that of the
+   tag. Use the files that readers will get:
+   - Unpack `cast-iron-site-v1.8.8.tar` and serve its `cast-iron` folder with `tests/e2e/server.mjs`
+     (`E2E_DIST=FOLDER`). Install its library in a browser profile and star an entry.
+   - Stop that server and serve `dist/` on the same address. Settings must offer the library update and no
+     app update. Update the library, then search, open a changed entry, go offline and reload.
+
+   Then run the tag's own reader on every entry:
+
+   ```sh
+   git worktree add --detach ../cast-iron-app v1.8.8
+   (content="$PWD/generated/content"; cd ../cast-iron-app &&
+     cargo xtask entries-round-trip "$content" && cargo xtask stat-blocks "$content")
+   ```
+
+   `entries-round-trip` compares bytes, so it also fails on a new field that the old app ignores. When
+   either command fails, find the cause. If the library has data that the app of the tag does not know,
+   make an app release.
+
+**When `main` already has a higher version that is not released**, start from `release`, as
+[an urgent fix](#ship-an-urgent-fix) does. Branch from `origin/release`, make steps 1 and 2 there, and merge
+to `main` with a merge commit. In the conflict, keep the version of `main` and put the library block below
+the unreleased block. If the unreleased block has an earlier date, remove that date; its release pull request
+sets it again. The corpus tag of that block must not be lower than the new one, and it must not repeat
+the `library` lines of the same tag. Then run steps 3 to 5 on the release commit, not the merge, with a branch on it for
+the CI run ([step 4 of an urgent fix](#ship-an-urgent-fix)), and promote that commit. The branch must hold this procedure: when `release` is from before it, cherry-pick the
+change that added it (#1446) first.
+
+### Promote and publish
+
+Run the same preview and push as for an app release ([Promote a tested commit](#promote-a-tested-commit)).
+`promote-release.py` sees from the newest block that it is a library release, and requires all of these:
+
+- The commit is on `main`, and `release` is behind it.
+- The workspace version has its tag `vX.Y.Z`, it is the newest such tag, and `release` has that version.
+- The newest block has no version, names the pinned corpus tag, has library notes only, and has the day of
+  the commit as its date.
+- The corpus tag is higher than the one that `release` pins, and it has no `library-` tag. A library
+  release that failed can keep its corpus tag with `--replace-failed-release` (see below).
+- `SCHEMA_VERSION`, `INDEX_FORMAT_VERSION` and `DB_VERSION` are those of `vX.Y.Z`.
+- The block of every release with a tag is the one at its tag.
+- The same green full CI run of this exact commit.
+
+`pages.yml` asks the same script which kind of release the commit is (`--kind`). For a library release it
+compiles the library, downloads `cast-iron-site-v1.8.8.tar` and its `.sha256` from the GitHub release,
+checks them, and runs `cargo xtask library-site` instead of `build-site`. A missing or different archive
+stops the job, and the previous site stays live.
+
+### Verify and record
+
+1. Check the Pages run and the live site as in [Verify publication](#verify-publication), steps 1 to 4. A
+   profile with the previous library must offer the library update and no app update, and Settings must show
+   the new notes.
+2. Create the tag and the GitHub release at the promoted commit. `--latest` matters: the single HTML file
+   links to the latest release.
+
+   ```sh
+   gh release create library-v1.2.10 --repo phynics/cast-iron --target FULL_MAIN_SHA --latest \
+     --title "Cast Iron rules library v1.2.10" --notes-file NOTES.md
+   ```
+
+3. Attach the site, as in step 7 there, with both versions. `build` also fails when a file outside
+   `content/` differs from the archive of the app release.
+
+   ```sh
+   gh run download RUN_ID --repo phynics/cast-iron --name github-pages --dir target/pages
+   git fetch --tags origin
+   python3 scripts/release-archive.py build target/pages/artifact.tar 1.8.8 target/release-archive \
+     --library v1.2.10 --app-archive target/released-site/cast-iron-site-v1.8.8.tar
+   gh release upload library-v1.2.10 --repo phynics/cast-iron target/release-archive/cast-iron-site-v1.8.8-library-v1.2.10.tar*
+   ```
+
+4. Add Prepared Cast Iron from the CI run of the commit. That run built the app of this one file from the
+   source of the commit. So first list what differs from the tag in the code of the app:
+
+   ```sh
+   git diff --stat v1.8.8 FULL_MAIN_SHA -- crates/web crates/schema crates/search crates/sort web \
+     crates/xtask/src/single_file.rs Trunk.toml Cargo.toml Cargo.lock rust-toolchain.toml .cargo ':!crates/*/tests'
+   ```
+
+   When it lists a file, or when `prepared` says that files differ, do not use the file of CI: copy
+   `generated/content` into the worktree of the tag (`../cast-iron-app`), run `cargo xtask single-file`
+   there, and set `page` below to that file instead of the download.
+
+   ```sh
+   gh run download CI_RUN_ID --repo phynics/cast-iron --name prepared-cast-iron --dir target/prepared
+   page=target/prepared/prepared-cast-iron-1.8.8.html
+   python3 scripts/check-publication.py $page
+   python3 scripts/release-archive.py prepared $page target/pages/artifact.tar 1.8.8 target/release-archive \
+     --library v1.2.10
+   gh release upload library-v1.2.10 --repo phynics/cast-iron target/release-archive/prepared-cast-iron-1.8.8-library-v1.2.10.zip*
+   python3 scripts/release-archive.py check 1.8.8 --library v1.2.10
+   ```
+
+5. Record it as in step 8 of [Verify publication](#verify-publication), with new
+   [published ids](#published-ids). Remove the worktree: `git worktree remove ../cast-iron-app`.
+
+If the release fails, do not create the tag.
+
+- **The build or the deployment failed**, so no reader got the library: fix the fault and promote the new
+  commit with the same corpus tag and `--replace-failed-release`. Set the date of the block to the day of
+  that commit, and start a new full CI run on it.
+- **The library is wrong**: correct it, give it a higher corpus tag, and release that.
+
+After a library release, the source on `release` can be newer than the app that readers have. The live app is
+that of the tag `vX.Y.Z`.
+
 ## Ship an urgent fix
 
 A fix is urgent when the app does not open or install, loses saved data, fails offline, or shows
@@ -309,7 +464,10 @@ reason to keep `main` close to releasable.
 **When `main` cannot ship:** fix the published version. Readers then get only the fix. They keep their
 library, unless the fault is in it.
 
-1. Branch from `origin/release` and make the fix. Do not raise a format. Change the corpus pin only when
+1. Branch from `origin/release`. After a library release, `release` can hold app changes that readers do not
+   have. Compare the tag `vX.Y.Z` of the live app with `origin/release`, on the paths that
+   [the check of the single HTML file](#verify-and-record) lists. Revert on your branch what readers must
+   not get yet; step 3 brings it back on `main`. Make the fix. Do not raise a format. Change the corpus pin only when
    the fault is in the library: in `cast-iron-data`, tag the corrected content of the live pin under a
    higher corpus tag, pin that one, and write its `library` line.
 2. Raise the third number above the live version, and add a dated block for it above the live one. Note
@@ -325,6 +483,9 @@ library, unless the fault is in it.
      needs a corpus tag that is at least as high and also holds the correction.
    - The unreleased block must not have an earlier date than the fix. If it has one, remove it; the
      release pull request of `main` sets it again.
+
+   If step 1 reverted changes, the merge would take them out of `main` too. After you merge `main` into the
+   branch, run `git revert` on each of those revert commits. The release commit is the one before that merge.
 
    Use a merge commit, so that the release commit becomes part of the history of `main`.
 4. Start the one full CI run that every promotion needs, on the release commit. It is not the newest
@@ -382,7 +543,9 @@ Run this before the promotion of a release that raises `SCHEMA_VERSION`, `INDEX_
 `DB_VERSION`, or that changes how `web/sw.js` or the installer stores files. Use Chromium and WebKit, one
 profile in each, at phone size ([verification guide](../.agents/skills/verify/SKILL.md)).
 
-1. Build the published release in a worktree of its own, keep a copy of its library, and serve it:
+1. Build the published release in a worktree of its own, keep a copy of its library, and serve it. After a
+   library release, `origin/release` is not the source of the live app. Unpack and serve the site archive of
+   that library release instead.
 
    ```sh
    git worktree add --detach ../cast-iron-release origin/release

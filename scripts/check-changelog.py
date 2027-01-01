@@ -5,7 +5,9 @@ Two rules (docs/releasing.md, "What the changelog says"):
 
 1. A pull request that changes the app or the library adds, changes or removes a note in a block that
    is not released yet, or its description says `Reader change: none` on a line of its own.
-2. A block whose version has a tag does not change, unless it goes back to the text at the tag.
+2. A block with a tag does not change, unless it goes back to the text at the tag. The tag of an app
+   release is vX.Y.Z; that of a library release, a block without a version, is library-vX.Y.Z of its
+   corpus tag.
 
 A pull request can pass here, and merge after the release that tagged its block. promote-release.py
 finds that before the next release.
@@ -51,20 +53,26 @@ def says_no_change(description):
     return bool(NO_CHANGE.search(COMMENT.sub('', description or '')))
 
 
+def tag_of(block):
+    """The tag of the release of a block. A library release has no version."""
+    return f'v{block["version"]}' if 'version' in block else f'library-{block["corpus"]}'
+
+
 def blocks(text):
-    return {block['version']: block for block in tomllib.loads(text).get('release', [])}
+    return {tag_of(block): block for block in tomllib.loads(text).get('release', [])}
 
 
 def open_notes(releases, tags):
     """Every note of the blocks without a tag. Counted, so that a new order alone is no change."""
-    return Counter((kind, note) for version, block in releases.items() if f'v{version}' not in tags
+    return Counter((kind, note) for tag, block in releases.items() if tag not in tags
                    for kind in ('app', 'library') for note in block.get(kind, []))
 
 
 def tagged_commits():
-    """The commit of each version tag. Asks the remote: a checkout in CI has no tags, and a local one
+    """The commit of each release tag. Asks the remote: a checkout in CI has no tags, and a local one
     can hold a tag that was never pushed."""
-    lines = [line.split() for line in run('git', 'ls-remote', '--tags', 'origin', 'refs/tags/v*').splitlines()]
+    listed = run('git', 'ls-remote', '--tags', 'origin', 'refs/tags/v*', 'refs/tags/library-v*')
+    lines = [line.split() for line in listed.splitlines()]
     # An annotated tag has a second line, which names its commit and comes after the first.
     return {ref.removeprefix('refs/tags/').removesuffix('^{}'): commit for commit, ref in lines}
 
@@ -80,15 +88,15 @@ def blocks_at(commit):
 
 def released_problems(old, new, tags):
     problems = []
-    for version in sorted(old.keys() | new.keys()):
-        if f'v{version}' not in tags or old.get(version) == new.get(version):
+    for tag in sorted(old.keys() | new.keys()):
+        if tag not in tags or old.get(tag) == new.get(tag):
             continue
-        released = blocks_at(tags[f'v{version}']).get(version)
+        released = blocks_at(tags[tag]).get(tag)
         # The way back, after a note reached the block of a released version.
-        if released and new.get(version) == released:
+        if released and new.get(tag) == released:
             continue
-        problems.append(f'the block of {version} in {CHANGELOG} changed, but v{version} is released; '
-                        'put the note in the newest block without a tag')
+        problems.append(f'the block of {tag.removeprefix("v")} in {CHANGELOG} changed, but {tag} is '
+                        'released; put the note in the newest block without a tag')
     return problems
 
 
@@ -103,7 +111,8 @@ def note_problem(paths, old, new, tags, description):
     more = f' and {len(changed) - 3} more' if len(changed) > 3 else ''
     return (f'this changes the app or the library ({", ".join(changed[:3])}{more}), but no note in '
             f'{CHANGELOG}. Add a line for readers to the newest block; if that block is released, raise '
-            'the version and add a block. If no reader can notice the change, write "Reader change: none." '
+            'the version and add a block, or add a library release block when only the rules change. '
+            'If no reader can notice the change, write "Reader change: none." '
             'and why, on a line of its own in the description of the pull request')
 
 
