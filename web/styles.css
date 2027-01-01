@@ -775,6 +775,8 @@ progress {
 }
 
 .rules-language-preview-state {
+  flex-shrink: 0;
+  white-space: nowrap;
   margin-inline-start: 0.5rem;
   padding-inline: 0.35rem;
   border: 1px solid currentColor;

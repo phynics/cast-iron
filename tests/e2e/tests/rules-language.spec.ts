@@ -503,13 +503,31 @@ test("Provisional preview is opt-in, stays offline and resets on pack replacemen
   const result = page.locator(`.results a[href="${burning}"]`);
   const reviewedResult = page.locator(`.results a[href="#/entry/${spell.id}"]`);
   const settings = async () => { await page.goto("#/settings"); await expect(language(page)).toHaveValue("pack"); };
+  const viewport = page.viewportSize()!;
+  const expectNarrowPreview = async (label: "On" | "Off") => {
+    const badge = toggle.locator(".rules-language-preview-state");
+    for (const width of [320, 390]) {
+      await page.setViewportSize({ ...viewport, width });
+      await expect(badge).toHaveText(label);
+      const layout = await badge.evaluate((node) => {
+        const text = document.createRange();
+        text.selectNodeContents(node);
+        const button = node.closest("button")!.getBoundingClientRect();
+        const container = node.closest(".rules-language-preview")!.getBoundingClientRect();
+        const fits = button.left >= container.left - 0.5 && button.right <= container.right + 0.5;
+        return { lines: text.getClientRects().length, fits };
+      });
+      expect(layout, `${label} at ${width}px`).toEqual({ lines: 1, fits: true });
+    }
+    await page.setViewportSize(viewport);
+  };
 
   await page.goto("#/settings");
   await choose("provisional-1", localized);
   await expect(preview(page)).toContainText("2 entries available for provisional preview.");
   await page.getByRole("button", { name: "Install language pack", exact: true }).click();
   await expect(toggle).toHaveAttribute("aria-pressed", "false");
-  await expect(toggle).toContainText("Off");
+  await expectNarrowPreview("Off");
   await page.goto(burning);
   await expect(heading).toHaveText("Burning Hands");
   await search(localized);
@@ -520,7 +538,7 @@ test("Provisional preview is opt-in, stays offline and resets on pack replacemen
   await settings();
   await toggle.click();
   await expect(toggle).toHaveAttribute("aria-pressed", "true");
-  await expect(toggle).toContainText("On");
+  await expectNarrowPreview("On");
   await page.reload();
   await expect(toggle).toHaveAttribute("aria-pressed", "true");
   await search(localized);
