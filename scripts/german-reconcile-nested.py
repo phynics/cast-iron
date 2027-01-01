@@ -4,6 +4,7 @@ from collections import Counter, defaultdict
 from pathlib import PurePosixPath
 import re
 import tarfile
+import tomllib
 import unicodedata
 
 # Foundry's Paizo product codes are distinct from corpus publication IDs.
@@ -25,6 +26,34 @@ BOOKS = {
     "PZO1140": "ultimate-wilderness",
 }
 KINDS = {"spell", "feat", "item", "class_option"}
+OPTION_CLASSES = {
+    "advanced-rogue-talent": "rogue",
+    "alchemist-discovery": "alchemist",
+    "arcanist-exploit": "arcanist",
+    "bardic-masterpiece": "bard",
+    "investigator-talent": "investigator",
+    "kineticist-wild-talent": "kineticist",
+    "magus-arcana": "magus",
+    "medium-spirit": "medium",
+    "ninja-trick": "ninja",
+    "oracle-curse": "oracle",
+    "oracle-mystery": "oracle",
+    "oracle-revelation": "oracle",
+    "rage-power": "barbarian",
+    "ranger-trap": "ranger",
+    "rogue-talent": "rogue",
+    "shifter-aspect": "shifter",
+    "slayer-talent": "slayer",
+    "social-talent": "vigilante",
+    "sorcerer-bloodline": "sorcerer",
+    "summoner-evolution": "summoner",
+    "vigilante-talent": "vigilante",
+    "warpriest-blessing": "warpriest",
+    "witch-grand-hex": "witch",
+    "witch-hex": "witch",
+    "witch-major-hex": "witch",
+    "witch-patron": "witch",
+}
 TYPES = {
     "pf1.spells": "spell",
     "pf1.feats": "feat",
@@ -47,8 +76,23 @@ def english_evidence(row, headings):
                           if link["target"].startswith("ref/spell/"))
     feature_anchors = {feature["anchor"] for feature in entry["fields"].get("features", [])}
     return dict(citations=entry.get("sources", []), variants=variants, title=entry["title"],
+                option=entry["fields"] if entry["kind"] == "class_option" else None,
                 feature_paths=sorted(f"body/{index}" for index, anchor in headings.items()
                                      if anchor in feature_anchors))
+
+
+def foundry_evidence(system):
+    citations = []
+    for source in system.get("sources") or []:
+        if not isinstance(source, dict):
+            continue
+        product = source.get("id")
+        product = product if isinstance(product, str) else None
+        citations.append(dict(product=product, publication=BOOKS.get(product),
+                              page=str(source.get("pages") or "")))
+    return dict(citations=citations, ability_type=system.get("abilityType"),
+                classes=(system.get("associations") or {}).get("classes") or [],
+                subtype=system.get("subType"))
 
 
 def read_evidence(archive_path, wanted):
@@ -70,16 +114,18 @@ def read_evidence(archive_path, wanted):
             document = yaml.load(archive.extractfile(member), Loader=loader)
             if document["_key"] != "!items!" + record.rsplit(".", 1)[-1]:
                 raise ValueError(f"Foundry file and record ID differ: {record}")
-            system = document.get("system", {})
-            citations = [
-                dict(product=source["id"], publication=BOOKS.get(source["id"]),
-                     page=str(source.get("pages") or ""))
-                for source in system.get("sources") or []
-            ]
-            result[record] = dict(citations=citations, ability_type=system.get("abilityType"),
-                                  classes=system.get("associations", {}).get("classes", []),
-                                  subtype=system.get("subType"))
+            result[record] = foundry_evidence(document.get("system") or {})
     return result
+
+
+def english_printings(archive_path):
+    with tarfile.open(archive_path, "r|*") as archive:
+        for member in archive:
+            if len(PurePosixPath(member.name).parts) == 2 and member.name.endswith("/publications.toml"):
+                publications = tomllib.loads(archive.extractfile(member).read().decode())
+                return {book["id"]: book["printing"] for book in publications["publication"]
+                        if book.get("printing") is not None}
+    raise ValueError("corpus archive lacks publication metadata")
 
 
 def literal_title(title):
@@ -111,14 +157,20 @@ def shared_citations(english, foundry):
 def class_option_matches(row, entry, source, foundry):
     qualifier = re.search(r" \((ex|su|sp)\)$", literal_title(row["title"]))
     heading = literal_title(row["title"])
+    classes = {literal_title(c) for c in foundry.get("classes", []) if isinstance(c, str)}
     if qualifier:
         if qualifier[1] != foundry.get("ability_type"):
             return False
         heading = heading[:qualifier.start()]
-    return (heading == literal_title(source["title"])
-            and row["path"] in entry["feature_paths"]
-            and foundry.get("subtype") == "classFeat"
-            and literal_title(entry["title"]) in {literal_title(c) for c in foundry.get("classes", [])})
+    if heading != literal_title(source["title"]) or foundry.get("subtype") != "classFeat":
+        return False
+    option = entry.get("option")
+    if option is not None:
+        group = OPTION_CLASSES.get(option.get("group"))
+        ability = option.get("ability_type")
+        return (row["path"] == "entry" and group in classes
+                and (not ability or ability.lower() == foundry.get("ability_type")))
+    return row["path"] in entry["feature_paths"] and literal_title(entry["title"]) in classes
 
 
 def source_address(row):
@@ -169,7 +221,7 @@ def reconciliation(english, sources, evidence, foundry_evidence):
                         records=src["records"], excluded_records=src.get("excluded_records", []),
                         kind=src["kind"], method=method, foundry_citations=citations, shared_citations=[list(cite) for cite in shared])
             worksheet["leads"].append(lead)
-            if src["kind"] != row["kind"] or src["edition"] != row["edition"]:
+            if src["kind"] != row["kind"] or src["edition"] != "PF1" or row["edition"] != "PF1":
                 lead["disposition"] = "kind_or_edition_differs"
             elif len(src["records"]) != 1 or src.get("excluded_records"):
                 lead["disposition"] = "base_identity_not_unique"

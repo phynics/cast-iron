@@ -182,6 +182,16 @@ class ReconciliationTests(unittest.TestCase):
         self.assertEqual([row["disposition"] for row in rows[1:]], ["no_lead", "unresolved_leads"])
         self.assertTrue(all(row["status"] != "provisional" for row in entries))
 
+    def test_unidentified_sources_keep_the_page_without_implying_a_book(self):
+        unit = mapping["RECONCILE"]["foundry_evidence"](
+            {"sources": [{"pages": 77}, {"id": "PZO1110", "pages": "78"}]})
+        self.assertEqual(unit["citations"], [
+            {"product": None, "publication": None, "page": "77"},
+            {"product": "PZO1110", "publication": "core-rulebook", "page": "78"},
+        ])
+        self.assertEqual(mapping["RECONCILE"]["shared_citations"](
+            [{"publication": "core-rulebook", "page": "77"}], unit["citations"]), [])
+
     def test_equal_titles_and_pages_across_books_do_not_map(self):
         rows = self.reconcile([english("bell", "Silver bell")], [source()], [
             {"publication": "other-book", "product": "other", "page": "77"}
@@ -206,6 +216,15 @@ class ReconciliationTests(unittest.TestCase):
         rows = self.reconcile(entries, [source(records=("one",), kind="feat", pack="pf1.feats")])
         self.assertEqual([row["disposition"] for row in rows], ["source_backed_identity", "conflict"])
         self.assertEqual(rows[1]["leads"][0]["disposition"], "variant_requires_review")
+
+    def test_standalone_class_option_uses_its_own_group_and_ability_type(self):
+        match = mapping["RECONCILE"]["class_option_matches"]
+        target = english("silver-bell", "Silver Bell", "class_option")
+        unit = {"option": {"group": "magus-arcana", "ability_type": "Sp"}}
+        record = {"classes": ["Magus"], "subtype": "classFeat", "ability_type": "sp"}
+        self.assertTrue(match(target, unit, source(), record))
+        self.assertFalse(match(target, unit, source(), record | {"classes": ["Bard"]}))
+        self.assertFalse(match(target, unit, source(), record | {"ability_type": "su"}))
 
     def test_class_feature_uses_class_association_and_ability_type(self):
         source_row = source(kind="class_option", pack="pf1.class-abilities")

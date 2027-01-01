@@ -89,7 +89,7 @@ def english_units(rows, corpus, evidence=None):
         entry = row["entry"]
         identity = entry["id"]
         headings = {index: anchor for anchor, index in row["headings"] if index is not None}
-        if evidence is not None and entry["kind"] in {*KINDS, "item", "class"}:
+        if evidence is not None and entry["kind"] in {*RECONCILE["KINDS"], "class"}:
             evidence[identity] = RECONCILE["english_evidence"](row, headings)
         if entry["kind"] in KINDS:
             original = corpus[identity]
@@ -311,10 +311,13 @@ def summarize(english, sources):
     return counts, research
 
 
-def reconcile(english, sources, evidence, archive):
+def reconcile(english, sources, evidence, base_archive, corpus_archive):
     wanted = {record for row in sources if row["kind"] in RECONCILE["KINDS"] for record in row["records"]}
-    foundry = RECONCILE["read_evidence"](archive, wanted)
-    return RECONCILE["reconciliation"](english, sources, evidence, foundry)
+    foundry = RECONCILE["read_evidence"](base_archive, wanted)
+    report = RECONCILE["reconciliation"](english, sources, evidence, foundry)
+    report["english_printings"] = RECONCILE["english_printings"](corpus_archive)
+    report["german_printing"] = None
+    return report
 
 
 def main():
@@ -347,7 +350,7 @@ def main():
                                   german_revision=stage_manifest["revision"], german_sha256=GERMAN_SHA,
                                   overrides_sha256=sha(raw_overrides) if args.overrides else None))
         if evidence is not None:
-            report["reconciliation"] = reconcile(english, sources, evidence, args.base)
+            report["reconciliation"] = reconcile(english, sources, evidence, args.base, args.corpus)
         with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=args.output.parent) as stream:
             stream.write(json.dumps(report, ensure_ascii=False, sort_keys=True, separators=(",", ":")) + "\n")
             stream.flush()
