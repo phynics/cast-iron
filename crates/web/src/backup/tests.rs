@@ -498,6 +498,8 @@ const OUT: &[&str] = &[
     "cast-iron.launch-counted",
     "cast-iron.reading-place",
     "cast-iron.places",
+    // The interface language stays with the receiving device.
+    "cast-iron-ui-language",
 ];
 
 /// The names and values of the constants in the source of the app that name a stored record.
@@ -552,6 +554,7 @@ fn every_stored_key_is_in_a_backup_or_left_out_on_purpose() {
         include_str!("../../../../docs/decisions/2026-12-26-alternate-racial-traits-in-a-cart.md"),
         include_str!("../../../../docs/decisions/2026-12-26-library-cache-cleanup.md"),
         include_str!("../../../../docs/decisions/2026-12-28-local-saved-searches.md"),
+        include_str!("../../../../docs/decisions/2027-01-01-interface-language-is-device-local.md"),
     ]
     .concat();
     for (name, key) in &keys {
