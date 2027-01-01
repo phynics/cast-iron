@@ -4,6 +4,7 @@ mod aon_coverage;
 mod docs_index;
 mod feature_map;
 mod legacy_sections;
+mod library_site;
 mod notices;
 mod single_file;
 mod stylesheet;
@@ -52,6 +53,10 @@ cargo xtask <command>
   build-site                 Build dist/ from generated/content (dist/content gets the manifest
                              and the stored .gz files only). Every address in dist/ is
                              relative, so the site runs in any folder of a host
+  library-site <site.tar>    Write dist/ for a library release: the released site from its archive
+                             (cast-iron-site-v<version>.tar of the workspace version), with the
+                             library of generated/content as its content/. Nothing else changes
+                             (docs/releasing.md)
   single-file                Build Prepared Cast Iron: the app and the library of generated/content
                              as one HTML file that opens from disk,
                              target/single-file/prepared-cast-iron-<version>.html. It does not
@@ -114,6 +119,7 @@ fn main() -> ExitCode {
         Some("aon-coverage") => aon_coverage::run(&args[1..]),
         Some("check-book-slots") => check_book_slots(&args[1..]),
         Some("build-site") => build_site(&args[1..]),
+        Some("library-site") => library_site::run(&args[1..]),
         Some("single-file") => build_single_file(&args[1..]),
         Some("search-golden") => search_golden(&args[1..]),
         Some("size-budget") => size_budget(&args[1..]),
@@ -977,7 +983,7 @@ fn build_single_file(args: &[String]) -> Result {
 /// The version of the app: the workspace version, which this crate shares.
 const APP_VERSION: &str = env!("CARGO_PKG_VERSION");
 
-/// Reads `sources/changelog.toml`. Its first block must describe `version`, so that the app
+/// Reads `sources/changelog.toml`. Its first app release must be `version`, so that the app
 /// never shows a number without its notes.
 fn read_changelog(path: &Path, version: &str) -> Result<Changelog> {
     let text =
@@ -985,7 +991,7 @@ fn read_changelog(path: &Path, version: &str) -> Result<Changelog> {
     let changelog = Changelog::parse(&text)?;
     if changelog.newest() != version {
         return Err(format!(
-            "sources/changelog.toml starts with {}, but the workspace version in Cargo.toml is {version}",
+            "the newest app release of sources/changelog.toml is {}, but the workspace version in Cargo.toml is {version}",
             changelog.newest()
         ));
     }
@@ -1656,7 +1662,7 @@ fn check_aon_coverage() -> Result {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
 
     const BASE: &str = "# header\nalpha\nbeta\ngamma\n";
@@ -1749,7 +1755,7 @@ mod tests {
         manifest
     }
 
-    fn write_manifest(dir: &Path, manifest: &cast_iron_schema::ContentManifest) {
+    pub(crate) fn write_manifest(dir: &Path, manifest: &cast_iron_schema::ContentManifest) {
         fs::write(
             dir.join("manifest.json"),
             serde_json::to_vec(manifest).unwrap(),
@@ -1841,7 +1847,7 @@ mod tests {
 
     /// A schema-8 library on disk: each required file as a decoded file and a stored `.gz` file
     /// (not real gzip: the checks hash both layers and decode neither).
-    fn write_gzip_library(dir: &Path) -> cast_iron_schema::ContentManifest {
+    pub(crate) fn write_gzip_library(dir: &Path) -> cast_iron_schema::ContentManifest {
         let version = "vabc";
         let mut files = Vec::new();
         for name in cast_iron_schema::manifest_check::REQUIRED_FILES {
