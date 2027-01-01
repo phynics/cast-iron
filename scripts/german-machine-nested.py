@@ -49,13 +49,16 @@ def engine(path):
             "tokenizer": sentencepiece.__version__}, translate
 
 
+# Keep literal signs, separators and percent suffixes even when a number
+# starts with a decimal point or follows punctuation.
+NUMERIC = re.compile(r"(?:[+−–-]\s*)?(?:[.,]\d+|\d+(?:[.,/]\d+)*)(?:\s*%)?")
 DICE = re.compile(r"(?<!\w)\d*[dDwW](?:%|\d+)(?:\s*[+−-]\s*\d+)?(?!\w)")
 
 
 def valid(source, result):
     return (result and any(c.isalpha() for c in result)
             and not re.search(r"[<>\x00-\x1f]|https?://|(\b\w+\s+)\1{4}", result)
-            and re.findall(r"\d+", source) == re.findall(r"\d+", result)
+            and NUMERIC.findall(source) == NUMERIC.findall(result)
             and DICE.findall(source) == DICE.findall(result)
             and P["number_tokens"](source) == P["number_tokens"](result)
             and P["NUMBER"].findall(source) == P["NUMBER"].findall(result))

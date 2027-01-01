@@ -33,7 +33,10 @@ class Machine(unittest.TestCase):
             self.assertFalse(M["valid"]("1d6 plus 2", result))
         self.assertTrue(M["valid"]("1d6 plus 2", "1d6 und 2"))
 
-        self.assertFalse(M["valid"]("Weight .5 lb", "Gewicht .9 lb"))
+        for source, changed in [(".5", ".9"), ("−.5", "+.5"), (".5%", ".5"),
+                                ("-,5", ",5"), ("+.5 %", ".5 %"), ("1/2", "1.2")]:
+            self.assertFalse(M["valid"]("Weight " + source, "Gewicht " + changed))
+            self.assertTrue(M["valid"]("Weight " + source, "Gewicht " + source))
 
     def test_keyless_heading_keeps_title_and_emphasis_survives(self):
         row = {"entry": {"title": "Bell", "body": [{"t": "heading", "level": 1}]},
