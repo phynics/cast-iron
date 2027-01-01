@@ -349,7 +349,7 @@ The examples use the app version `1.8.8` and the corpus tag `v1.2.10`.
 5. **Check that the released app takes the new library.** CI tests the app of the commit, not that of the
    tag. Use the files that readers will get:
    - Unpack `cast-iron-site-v1.8.8.tar` and serve its `cast-iron` folder with `tests/e2e/server.mjs`
-     (`E2E_DIST=FOLDER`). Install that library in a browser profile and star an entry.
+     (`E2E_DIST=FOLDER`). Install its library in a browser profile and star an entry.
    - Stop that server and serve `dist/` on the same address. Settings must offer the library update and no
      app update. Update the library, then search, open a changed entry, go offline and reload.
 
@@ -446,7 +446,8 @@ stops the job, and the previous site stays live.
 If the release fails, do not create the tag.
 
 - **The build or the deployment failed**, so no reader got the library: fix the fault and promote the new
-  commit with the same corpus tag and `--replace-failed-release`.
+  commit with the same corpus tag and `--replace-failed-release`. Set the date of the block to the day of
+  that commit, and start a new full CI run on it.
 - **The library is wrong**: correct it, give it a higher corpus tag, and release that.
 
 After a library release, the source on `release` can be newer than the app that readers have. The live app is
@@ -464,8 +465,9 @@ reason to keep `main` close to releasable.
 library, unless the fault is in it.
 
 1. Branch from `origin/release`. After a library release, `release` can hold app changes that readers do not
-   have. Read `git diff vX.Y.Z origin/release -- crates/web crates/schema crates/search crates/sort web`, where
-   `vX.Y.Z` is the live app, and revert on your branch what readers must not get yet. Make the fix. Do not raise a format. Change the corpus pin only when
+   have. Compare the tag `vX.Y.Z` of the live app with `origin/release`, on the paths that
+   [the check of the single HTML file](#verify-and-record) lists. Revert on your branch what readers must
+   not get yet; step 3 brings it back on `main`. Make the fix. Do not raise a format. Change the corpus pin only when
    the fault is in the library: in `cast-iron-data`, tag the corrected content of the live pin under a
    higher corpus tag, pin that one, and write its `library` line.
 2. Raise the third number above the live version, and add a dated block for it above the live one. Note
@@ -481,6 +483,9 @@ library, unless the fault is in it.
      needs a corpus tag that is at least as high and also holds the correction.
    - The unreleased block must not have an earlier date than the fix. If it has one, remove it; the
      release pull request of `main` sets it again.
+
+   If step 1 reverted changes, the merge would take them out of `main` too. After you merge `main` into the
+   branch, run `git revert` on each of those revert commits. The release commit is the one before that merge.
 
    Use a merge commit, so that the release commit becomes part of the history of `main`.
 4. Start the one full CI run that every promotion needs, on the release commit. It is not the newest
