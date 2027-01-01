@@ -3,7 +3,9 @@
 #
 # One [[release]] block per release, newest first:
 #
-#   version  the app version. The first block has the workspace version of Cargo.toml.
+#   version  the app version. The first block that has one has the workspace version of Cargo.toml.
+#            A library release (a new library under the live app) has no `version` and no `app`,
+#            and a higher `corpus` than the block below (docs/releasing.md).
 #   date     the day of the release, YYYY-MM-DD. Only the newest block can be without one,
 #            until the pull request that prepares its release adds it.
 #   corpus   the corpus tag that the release ships (`tag` in sources/corpus.toml).
