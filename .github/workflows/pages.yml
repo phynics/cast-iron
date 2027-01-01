@@ -19,6 +19,11 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
+      # An app release, or a library release: a new library under the released app
+      # (docs/releasing.md, "Publish a new library only"). The promotion asks the same question.
+      - name: Choose the kind of release
+        id: kind
+        run: python3 scripts/promote-release.py --kind "$GITHUB_SHA" >> "$GITHUB_OUTPUT"
       - name: Read the pinned corpus commit
         id: pin
         run: echo "corpus=$(sed -n 's/^commit *= *"\(.*\)"/\1/p' sources/corpus.toml)" >> "$GITHUB_OUTPUT"
@@ -38,8 +43,23 @@ jobs:
         run: |
           cargo xtask fetch-sources
           cargo xtask content
+      # A library release publishes the app files of the GitHub release, byte for byte, so that
+      # installed apps see only a new library. A missing or different archive stops the job.
+      - name: Take the released site and give it the library
+        if: steps.kind.outputs.kind == 'library'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.kind.outputs.version }}
+        run: |
+          name="cast-iron-site-v$VERSION.tar"
+          gh release download "v$VERSION" --repo "$GITHUB_REPOSITORY" --dir target/released-site \
+            --pattern "$name" --pattern "$name.sha256"
+          # The hash is read under the expected name, whatever name the hash file gives.
+          (cd target/released-site && echo "$(cut -d' ' -f1 "$name.sha256")  $name" | sha256sum --check --strict)
+          cargo xtask library-site "target/released-site/$name"
       # build-site verifies the manifest and every file it lists before it builds.
       - name: Build the site
+        if: steps.kind.outputs.kind != 'library'
         run: |
           trunk --version
           # Trunk fetches wasm-bindgen and wasm-opt from GitHub on a cold tools cache.
