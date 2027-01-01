@@ -15,7 +15,7 @@ def paragraph(text):
 
 def context():
     return {"headings": [["sec-bell", 0], ["sec-inner", None]],
-            "entry": {"body": [{"t": "heading", "level": 2, "content": [{"t": "text", "v": "Bell"}]}, paragraph("Ring 2 times.")]},
+            "entry": {"id": "ref/rule/bell", "kind": "rule", "title": "Journal", "source_ids": [], "body": [{"t": "heading", "level": 2, "content": [{"t": "text", "v": "Bell"}]}, paragraph("Ring 2 times.")]},
             "english_sha256": "fixture-digest"}
 
 
@@ -36,11 +36,11 @@ class ConverterTests(unittest.TestCase):
                 self.assertEqual(issues[0]["field"], "text")
 
     def test_link_resolves_only_unique_verified_foundry_page(self):
-        records = {"fixture.rules.journal": {
-            "pack": "fixture.rules", "title": "Journal", "category": "journal",
+        records = {"pf1.rules.journal": {
+            "pack": "pf1.rules", "title": "Journal", "category": "journal",
             "pages": {"page": "Bell"}}}
         target = {"english_id": "ref/rule/bell", "anchor": "sec-bell"}
-        row = {"records": ["fixture.rules.journal.page"]}
+        row = {"records": ["pf1.rules.journal.page"]}
         resolve = BULK["link_resolver"](
             [(row, (), target, {})], records, {"ref/rule/bell": context()})
         address = "Compendium.fixture.rules.JournalEntry.journal.JournalEntryPage.page"
@@ -51,19 +51,20 @@ class ConverterTests(unittest.TestCase):
                 resolve("UUID", bad, None, "fixture")
 
     def page_mapping(self):
-        path = "translations/fixture.rules.json"
+        path = "translations/pf1.rules.json"
         value = {"name": "Glocke", "text": "Läuten."}
         root = {"pages": {"Bell": value, "Other": value}}
         digest = BULK["value_sha"](root)
-        staged = {(path, "Journal"): {"pack": "fixture.rules", "value": root,
+        staged = {(path, "Journal"): {"pack": "pf1.rules", "value": root,
                                        "translation_sha256": digest}}
-        records = {"fixture.rules.journal": {"pack": "fixture.rules", "title": "Journal",
+        records = {"pf1.rules.journal": {"pack": "pf1.rules", "title": "Journal", "category": "journal", "type": "",
+                                              "record": "pf1.rules.journal",
                                               "pages": {"page": "Bell", "other": "Other"}}}
         target = {"english_id": "ref/rule/bell", "english_sha256": "fixture-digest",
                   "path": "body/0", "anchor": "sec-bell", "method": "exact"}
         row = {"source_path": path, "key": "Journal", "path": "/pages/Bell",
                "kind": "rule", "title": "Bell", "status": "provisional",
-               "edition": "PF1", "pack": "fixture.rules", "records": ["fixture.rules.journal.page"],
+               "edition": "PF1", "pack": "pf1.rules", "records": ["pf1.rules.journal.page"],
                "translation_sha256": digest, "unit_sha256": BULK["value_sha"](value),
                "candidates": [target]}
         reverse = BULK["MAPPING"]["source_locator"](row) | {
@@ -88,8 +89,8 @@ class ConverterTests(unittest.TestCase):
     def test_rejects_same_journal_page_swap_and_same_entry_anchor_swap(self):
         args = self.page_mapping()
         row = args[0]["sources"][0]
-        row["records"][0] = "fixture.rules.journal.other"
-        with self.assertRaisesRegex(ValueError, "provenance"):
+        row["records"][0] = "pf1.rules.journal.other"
+        with self.assertRaisesRegex(ValueError, "typed source|provenance"):
             BULK["candidates"](*args)
 
         args = self.page_mapping()
@@ -103,6 +104,32 @@ class ConverterTests(unittest.TestCase):
         args[0]["sources"][0]["candidates"][0]["path"] = "body/2"
         with self.assertRaisesRegex(ValueError, "provenance"):
             BULK["candidates"](*args)
+
+    def test_rejects_spell_reclassified_on_both_sides(self):
+        path = "translations/pf1.spells.json"
+        value = {"name": "Glocke", "description": "Läuten."}
+        digest = BULK["value_sha"](value)
+        identity = "ref/spell/bell"
+        foundry = "pf1.spells.bell"
+        source = {"source_path": path, "key": "Bell", "path": "", "pack": "pf1.spells",
+                  "kind": "spell", "title": "Bell", "edition": "PF1", "status": "provisional",
+                  "records": [foundry], "translation_sha256": digest, "unit_sha256": digest}
+        target = {"english_id": identity, "path": "entry", "anchor": None,
+                  "english_sha256": "fixture-digest", "method": "exact"}
+        reverse = BULK["MAPPING"]["source_locator"](source) | {"method": "exact", "records": [foundry]}
+        english = target | {"title": "Bell", "kind": "spell", "edition": "PF1",
+                            "status": "provisional", "candidates": [reverse]}
+        source["candidates"] = [target]
+        mapping = {"edition": "PF1", "english": [english], "sources": [source]}
+        staging = {(path, "Bell"): {"pack": "pf1.spells", "value": value, "translation_sha256": digest}}
+        contexts = {identity: {"headings": [], "english_sha256": "fixture-digest",
+                               "entry": {"kind": "spell", "title": "Bell"}}}
+        records = {foundry: {"record": foundry, "pack": "pf1.spells", "title": "Bell",
+                             "category": "items", "type": "spell"}}
+        self.assertEqual(len(BULK["candidates"](mapping, staging, contexts, records)), 1)
+        source["kind"] = english["kind"] = "item"
+        with self.assertRaisesRegex(ValueError, "comparison kind"):
+            BULK["candidates"](mapping, staging, contexts, records)
 
     def test_linked_heading_keeps_english_title(self):
         english = context()
@@ -140,9 +167,9 @@ class ConverterTests(unittest.TestCase):
                                   "/actions/0/save": "overlay_source"})
 
     def test_source_locator_uses_exact_pointer(self):
-        identity = ("translations/fixture.rules.json", "A~/B", "/pages/child")
+        identity = ("translations/pf1.rules.json", "A~/B", "/pages/child")
         self.assertEqual(BULK["source_locator"](identity),
-                         "translations/fixture.rules.json#/entries/A~0~1B/pages/child")
+                         "translations/pf1.rules.json#/entries/A~0~1B/pages/child")
         self.assertEqual(BULK["unit_value"]({"a/b": {"~name": 4}}, "/a~1b/~0name"), 4)
 
 

@@ -5,6 +5,7 @@ import argparse
 from collections import Counter, defaultdict
 from functools import cache
 import json
+from itertools import chain
 from pathlib import Path
 import re
 import runpy
@@ -68,10 +69,27 @@ def read_staging(directory, archive):
     return manifest, {(row["source_path"], row["key"]): row for row in rows}
 
 
+def typed_source_units(staging, records):
+    german = defaultdict(dict)
+    for (_, key), row in staging.items():
+        german[row["pack"]][key] = row["value"]
+    units = chain(MAPPING["pilot_units"](records, german),
+                  MAPPING["coverage"]["source_units"](records, german))
+    return {(unit["pack"], unit["key"], STAGE["pointer"]("/pages", unit["page"]) if "page" in unit else ""):
+            unit for unit in units}
+
+
+def typed_english_units(entry):
+    if entry["kind"] in MAPPING["KINDS"]:
+        return {"entry": {"kind": entry["kind"], "title": entry["title"]}}
+    return {unit["path"]: unit for unit in MAPPING["coverage"]["english_units"]([entry])}
+
+
 def candidates(mapping, staging, contexts, records):
     seen = set()
     targets = set()
     eligible = []
+    source_units = typed_source_units(staging, records)
     english = {}
     for row in mapping["english"]:
         address = row["english_id"], row["path"]
@@ -105,12 +123,18 @@ def candidates(mapping, staging, contexts, records):
                     "candidate does not address a top-level English heading")
             expected_path = f"body/{index}"
             expected_title = MAPPING["coverage"]["text"](entry["body"][index]["content"])
+        source_unit = source_units[row["pack"], row["key"], expected_pointer]
+        english_unit = typed_english_units(entry).get(expected_path)
+        require(english_unit and row["kind"] == source_unit["kind"] == english_unit["kind"]
+                and row["records"] == source_unit["records"] and "exclusion" not in source_unit,
+                "provisional mapping differs from typed source or English comparison kind")
         reciprocal = english[english_id, expected_path]
         reverse = MAPPING["source_locator"](row) | {"method": "exact", "records": row["records"]}
         require(staged["pack"] == records[base_record]["pack"] == row["pack"]
                 and records[base_record]["title"] == row["key"]
                 and identity[2] == expected_pointer
                 and title == expected_title == row["title"] == reciprocal["title"]
+                and title == source_unit["title"] == english_unit["title"]
                 and row["kind"] == reciprocal["kind"]
                 and target["method"] == "exact"
                 and target["path"] == expected_path
