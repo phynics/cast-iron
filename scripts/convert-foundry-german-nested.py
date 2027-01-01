@@ -40,6 +40,7 @@ SPELL_NUMERIC_FIELDS = {
 DICE_TOKEN = re.compile(
     r"(?<![\w.,])(?P<prefix>[+-]\s*)?(?:(?P<count>\d+)\s*)?[dDwW]\s*(?P<sides>\d+|%)"
     r"(?:s\b)?(?:\s*(?P<sign>[+-])\s*(?P<modifier>\d+))?(?![\w%]|[.,]\d)")
+DICE_GROUP_END = re.compile(r"(?:\s*[])}])*")
 NUMBER = re.compile(r"(?<![\d.,])(?:[+\-−–]\s*)?\d+(?:(?:[.,]\d+)+|/\d+)?%?")
 METRES = {
     "feet": Fraction(3, 10), "foot": Fraction(3, 10), "ft": Fraction(3, 10),
@@ -64,7 +65,8 @@ def number_tokens(text):
         sides = "100" if match["sides"] == "%" else match["sides"]
         modifier = (match["sign"] or "") + (match["modifier"] or "")
         prefix = SPACE.sub("", match["prefix"] or "")
-        unit = LENGTH.match(text, match.end())
+        group_end = DICE_GROUP_END.match(text, match.end()).end()
+        unit = LENGTH.match(text, group_end)
         # A roll in feet isn't a roll in metres. Preserve the unit scale
         # because converting the whole expression would change its values.
         scale = f":length:{METRES[unit[1]]}" if unit else ""

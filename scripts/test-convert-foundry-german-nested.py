@@ -250,6 +250,11 @@ class Conversion(unittest.TestCase):
         self.assertEqual(tokens("d6 feet"), tokens("1W6 ft."))
         self.assertNotEqual(tokens("d6 feet"), tokens("1W6 m"))
         self.assertNotEqual(tokens("2d6+3 feet"), tokens("2W6 + 3 m"))
+        for left, right in [("(2d6+3) feet", "(2W6+3) m"),
+                            ("[ (2d6+3) ] ft.", "[ (2 W 6 + 3) ] m")]:
+            with self.subTest(left=left, right=right):
+                self.assertNotEqual(tokens(left), tokens(right))
+                self.assertEqual(tokens(left), tokens(right.removesuffix("m") + "foot"))
         self.assertNotEqual(tokens("-2d4"), tokens("+2W4"))
         self.assertEqual(HTML["parse"]("<p>[[/r W100]]</p>", self.resolve)[0]["content"],
                          [{"type": "text", "text": "W100"}])
