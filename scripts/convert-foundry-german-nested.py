@@ -16,7 +16,8 @@ HTML = runpy.run_path(str(Path(__file__).with_name("foundry-translation-html.py"
 Unsupported = HTML["Unsupported"]
 
 FEAT_LABELS = {
-    "prerequisites": ("prerequisite", "prerequisites", "voraussetzung", "voraussetzungen"),
+    "prerequisites": ("prerequisite", "prerequisites", "voraussetzung", "voraussetzungen",
+                      "vorraussetzung", "vorraussetzungen", "vorraussetungen"),
     "benefit": ("benefit", "benefits", "vorteil", "vorteile"),
     "normal": ("normal", "normalerweise"),
     "special": ("special", "speziell", "besonders"),
@@ -30,6 +31,7 @@ SPELL_WORDING = {
     "duration": {"instantaneous": "augenblicklich", "concentration": "konzentration",
                  "permanent": "permanent"},
 }
+FOUNDRY_CLASS_NAMES = {"summonerunchained": "unchained summoner"}
 SPELL_NUMERIC_FIELDS = {
     "range": "range", "duration": "duration", "save": "saving_throw",
     "target": "Target", "spellArea": "Area", "spellEffect": "Effect",
@@ -212,6 +214,25 @@ def label_values(blocks):
     return values, incomplete
 
 
+SIMPLE_REQUIREMENTS = (
+    (("str", "strength"), ("st", "stärke")),
+    (("dex", "dexterity"), ("ge", "geschicklichkeit", "geschick")),
+    (("con", "constitution"), ("ko", "konstitution")),
+    (("int", "intelligence"), ("in", "intelligenz")),
+    (("wis", "wisdom"), ("we", "weisheit")),
+    (("cha", "charisma"), ("ch", "charisma")),
+    (("caster level",), ("zauberstufe",)),
+)
+
+
+def same_simple_requirement(english, localized):
+    """Compare a whole single threshold without interpreting other prerequisite prose."""
+    original = re.fullmatch(r"([a-z ]+) ([1-9][0-9]*)\.?", normalized(english))
+    translated = re.fullmatch(r"([a-zäöü ]+) ([1-9][0-9]*)\.?", normalized(localized))
+    return bool(original and translated and original[2] == translated[2] and any(
+        original[1] in source and translated[1] in german for source, german in SIMPLE_REQUIREMENTS))
+
+
 def save_semantics(text, localized):
     words = SAVES.values() if localized else SAVES
     result = []
@@ -321,8 +342,12 @@ def differences(mapping, value, system, context, resolve):
         classes = learned.get("class") if isinstance(learned, dict) else None
         if not isinstance(classes, dict):
             flag("system.learnedAt.class", "Foundry class/level associations are missing")
-        elif canonical != {normalized(cls): level for cls, level in classes.items()}:
-            flag("system.learnedAt.class", "Foundry class/level associations differ from canonical English")
+        else:
+            foundry = {FOUNDRY_CLASS_NAMES.get(normalized(cls), normalized(cls)): level
+                       for cls, level in classes.items()}
+            if (len(foundry) != len(classes) or len(canonical) != len(fields["levels"])
+                    or any(type(level) is not int for level in foundry.values()) or canonical != foundry):
+                flag("system.learnedAt.class", "Foundry class/level associations differ from canonical English")
         actions = value.get("actions", [])
         if not isinstance(actions, list) or any(not isinstance(action, dict) for action in actions):
             flag("actions", "unsupported action structure")
@@ -344,7 +369,8 @@ def differences(mapping, value, system, context, resolve):
                 required = set(fields.get("prerequisite_feats", []))
                 if required != {target for target, _ in localized_links}:
                     flag(f"description.{key}", "prerequisite links differ from canonical feat IDs")
-                else:
+                elif (required or key in incomplete
+                      or not same_simple_requirement(fields[key], wording)):
                     flag(f"description.{key}", "prerequisite equivalence needs review")
                 continue
             if key in incomplete:
@@ -471,7 +497,7 @@ def resolver(records, approved, contexts):
     return resolve
 
 
-def convert(args):
+def convert(args, *, resolve=None):
     pin = tomllib.loads(args.pin.read_text())
     source, _ = INVENTORY["read_corpus"](args.corpus, pin)
     records = INVENTORY["read_base"](args.base)
@@ -511,7 +537,8 @@ def convert(args):
         selection[identity] = mapping, status
 
     base_systems = systems(args.base, {mapping["record"] for mapping, _ in selection.values()})
-    resolve = resolver(records, approved, contexts)
+    if resolve is None:
+        resolve = resolver(records, approved, contexts)
     all_records = {}
     for identity, (mapping, status) in selection.items():
         locator = f"translations/{mapping['pack']}.json#/entries/" + mapping["key"].replace("~", "~0").replace("/", "~1")
