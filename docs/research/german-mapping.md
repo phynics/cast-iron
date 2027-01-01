@@ -71,3 +71,69 @@ Cast Iron executable compatible with the supplied library. The default invokes
   available. `dprd_research` prioritizes unresolved English targets with Foundry
   evidence for review first and lists the others for German PRD research.
   These priorities express no claim of German PRD coverage or publication rights.
+
+## Reconcile spell, item, feat and class option gaps
+
+[#1469](https://github.com/phynics/cast-iron/issues/1469) and
+[#1470](https://github.com/phynics/cast-iron/issues/1470) use the same corpus, Foundry and staging
+pins as #1455. Add `--reconcile` to the command above and choose a fresh output path on a
+private local filesystem. This option needs PyYAML. In a Nix development shell, the following
+command starts Python with the dependency available. Pass the same options to the mapping
+script inside that shell.
+
+```sh
+nix shell --impure --expr \
+  '(builtins.getFlake "nixpkgs").legacyPackages.${builtins.currentSystem}.python3.withPackages (p: [ p.pyyaml ])'
+```
+
+The regular `english` and `sources` rows retain their #1455 classifications. The additional
+`reconciliation` section records a disposition for each English spell, item, feat and class
+option, including the existing matches. Each lead records its typed source location, citations,
+digests and disposition. The ledger retains the links out of grouped spell entries so each child
+can be followed to its own English row. A parent requires evidence for its own scope.
+
+An addition needs a unique PF1 record and English target, a compatible title and a precise
+shared English PF1 book and page citation. Discrete page lists count. Unresolved page ranges
+and unrecognized product codes stay available for review. The ledger compares any stated
+Foundry printing with the corpus printing and holds conflicting values, edition mismatches and
+competing print claims. A single PF1 citation with an unconfirmed printing can support a local
+provisional title. German printing remains unknown and requires independent evidence before
+claiming equivalence or accepting prose. The title comparison tolerates case,
+whitespace and curly apostrophes. For spells it also recognizes the book index convention
+`Greater Name` and `Name, Greater`. It preserves every qualifier and rank. For class options
+the English heading must be a structured feature of the Foundry record's associated class,
+with a matching Ex, Su or Sp tag when the heading specifies one. A standalone class option
+needs a recognized option group belonging to the same class and a compatible typed ability
+tag. Stamina and mythic feats
+require their own variant evidence. Exact matches already used by the baseline retain their
+source records. All other competing and cross-kind leads remain visible in the local ledger.
+
+Pass the reconciled ledger to the [bulk converter](german-bulk-conversion.md) using its usual
+arguments. It recreates the baseline and the citation findings from the verified English context,
+archives and staging before adding any provisional title. The translated name must differ
+from the canonical English title. It can supply a provisional title when its description is
+empty. Descriptions, mechanics and links for the added units fall back to English. A translated heading with an English link also
+falls back. English citation provenance alone leaves the German printing and both publication
+reviews open. Keep generated ledgers, source payloads and packs local.
+
+Of the 242 spell gaps, 159 have a source-backed identity, 72 retain unresolved leads, eight
+are grouped spell entries, two have no lead, and one retains a conflict. The six IDs without
+a baseline lead include four grouped entries with child links and two with no source lead.
+The ledger records Ultimate Magic's verified second English printing from the corpus metadata.
+It records the German printing as unknown.
+
+| English kind | #1455 provisional mappings | Added source-backed identities | Changed provisional titles | Remaining English units |
+| --- | ---: | ---: | ---: | ---: |
+| Spell | 2,788 | 159 | 158 | 83 |
+| Item | 631 | 100 | 86 | 7,380 |
+| Feat | 210 | 72 | 72 | 3,380 |
+| Class option | 1,357 | 47 | 43 | 2,441 |
+
+The remaining units include unresolved leads, grouped entries, conflicts and units with no
+source lead. Counts use one row per English entry or class option anchor. The generated
+baseline rows and pins match #1455 exactly.
+
+Of the 378 added identities, 359 changed a provisional title and 19 matched the canonical
+English title. The 5,577 entry overlays include every field from the prior 5,242 entry
+overlays, including the 141 descriptions recovered by
+[#1475](https://github.com/phynics/cast-iron/pull/1475).

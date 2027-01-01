@@ -4,7 +4,9 @@
 from pathlib import Path
 import runpy
 import tempfile
+from types import SimpleNamespace
 import unittest
+from unittest.mock import patch
 
 BULK = runpy.run_path(str(Path(__file__).with_name("german-convert-bulk-nested.py")))
 
@@ -34,6 +36,63 @@ class ConverterTests(unittest.TestCase):
                     page | {"text": text}, context(), anchor, True, None)
                 self.assertEqual(result, {"title": "Glocke"})
                 self.assertEqual(issues[0]["field"], "text")
+
+    def test_verified_addition_writes_only_the_title_at_the_english_anchor(self):
+        edition_context = context()
+        english_id = edition_context["entry"]["id"]
+        path = "translations/pf1.class-abilities.json"
+        value = {"name": "Silberglocke", "description": "<p>Other numbers: 33.</p>"}
+        lead = {"source_path": path, "key": "Bell", "path": "", "records": ["fixture.record"],
+                "unit_sha256": "unit", "translation_sha256": "translation",
+                "shared_citations": [["fixture", "77", "product"]],
+                "printing_evidence": {"status": "english_printing_unconfirmed"}}
+        row = {"english_id": english_id, "anchor": "sec-bell", "kind": "class_option", "mapping": lead}
+        staging = {(path, "Bell"): {"value": value}}
+        overlays, details, origins = {}, [], {english_id: {}}
+        add = BULK["add_verified_titles"]
+        add([row], overlays, details, origins, {english_id: edition_context}, staging)
+        self.assertEqual(overlays, {english_id: {"sections": {"sec-bell": {"title": "Silberglocke"}}}})
+        self.assertEqual(details[0]["source_fields"], [
+            {"path": "/description", "status": "english_fallback"},
+            {"path": "/name", "status": "overlay_source"},
+        ])
+        with self.assertRaisesRegex(ValueError, "duplicate section"):
+            add([row], overlays, details, origins, {english_id: edition_context}, staging)
+        edition_context["entry"]["body"][0]["content"].append({"t": "link", "target": english_id})
+        overlays.clear()
+        add([row], overlays, details, origins, {english_id: edition_context}, staging)
+        self.assertEqual(overlays, {})
+        self.assertEqual(details[-1]["issues"][0]["field"], "name")
+
+    def test_foundry_variant_spelling_cannot_emit_an_unchanged_english_title(self):
+        english_id = "ref/spell/bell"
+        english = {"entry": {"title": "Greater Silver Bell"}, "headings": []}
+        path = "translations/pf1.spells.json"
+        lead = {"source_path": path, "key": "Silver Bell, Greater", "path": "",
+                "records": ["fixture.record"], "translation_sha256": "translation",
+                "unit_sha256": "unit", "shared_citations": [["fixture", "77", "product"]],
+                "printing_evidence": {"status": "english_printing_unconfirmed"}}
+        row = {"english_id": english_id, "anchor": None, "kind": "spell", "mapping": lead}
+        staging = {(path, lead["key"]): {"value": {"name": "Greater Silver Bell"}}}
+        overlays, details = {}, []
+        BULK["add_verified_titles"]([row], overlays, details, {}, {english_id: english}, staging)
+        self.assertEqual(overlays, {})
+        self.assertEqual(details[0]["issues"][0]["reason"], "title unchanged from canonical English")
+
+    def test_enriched_ledger_requires_regenerated_citation_evidence(self):
+        proof = {"disposition": "source_backed_identity", "english_id": "ref/fixture"}
+        mapping = {"inputs": {"corpus": {}}, "english": [], "sources": [],
+                   "reconciliation": {"rows": [proof]}}
+        args = SimpleNamespace(corpus=None, base=None)
+        with patch.dict(BULK["INVENTORY"], {"read_corpus": lambda *_: ({}, [])}), patch.dict(
+            BULK["MAPPING"], {"english_units": lambda *_: [], "source_rows": lambda *_: [],
+                              "classify": lambda *_: None, "reconcile": lambda *_: {"rows": [proof]}}
+        ):
+            verify = BULK["verified_additions"]
+            self.assertEqual(verify(args, mapping, {"files": []}, {}, {}, {}), [proof])
+            mapping["reconciliation"]["rows"] = [proof | {"english_id": "ref/other"}]
+            with self.assertRaisesRegex(ValueError, "differs from source evidence"):
+                verify(args, mapping, {"files": []}, {}, {}, {})
 
     def test_link_resolves_only_unique_verified_foundry_page(self):
         records = {"pf1.rules.journal": {

@@ -340,6 +340,70 @@ def verified_context(args, inputs):
                 MAPPING["verified_context"](supplied, canonical, expected_header)}
 
 
+def verified_additions(args, mapping, stage_manifest, staging, contexts, records):
+    if "reconciliation" not in mapping:
+        return []
+    inputs = mapping["inputs"]
+    corpus, _ = INVENTORY["read_corpus"](args.corpus, inputs["corpus"])
+    german = defaultdict(dict)
+    for (_, key), row in staging.items():
+        german[row["pack"]][key] = row["value"]
+    evidence = {}
+    english = MAPPING["english_units"](contexts.values(), corpus, evidence)
+    sources = MAPPING["source_rows"](records, german, staging, stage_manifest["files"])
+    MAPPING["classify"](english, sources, {}, corpus, german, records)
+    require(mapping["english"] == english and mapping["sources"] == sources,
+            "reconciled mapping differs from regenerated baseline")
+    verified = MAPPING["reconcile"](english, sources, evidence, args.base, args.corpus)
+    require(mapping["reconciliation"] == verified, "reconciled mapping differs from source evidence")
+    return [row for row in verified["rows"] if row["disposition"] == "source_backed_identity"]
+
+
+def add_verified_titles(additions, overlays, details, origins, contexts, staging):
+    for row in additions:
+        english_id, anchor = row["english_id"], row["anchor"]
+        context = contexts[english_id]
+        lead = row["mapping"]
+        identity = source_identity(lead)
+        locator = source_locator(identity)
+        value = unit_value(staging[identity[:2]]["value"], identity[2])
+        name = value.get("name")
+        entry = context["entry"]
+        heading = entry["body"][dict(context["headings"])[anchor]] if anchor is not None else None
+        english_title = entry["title"] if heading is None else MAPPING["coverage"]["text"](heading["content"])
+        title_key = MAPPING["RECONCILE"]["spell_title" if row["kind"] == "spell" else "literal_title"]
+        issues = []
+        content = {}
+        if heading is not None and any(PILOT["links"](heading)):
+            issues.append({"field": "name", "reason": "English heading contains links"})
+        elif not isinstance(name, str) or not name.strip() or re.search(r"[<>]|@\w+\[|[\x00-\x1f]", name):
+            issues.append({"field": "name", "reason": "missing or unsupported title"})
+        elif title_key(english_title) == title_key(name):
+            issues.append({"field": "name", "reason": "title unchanged from canonical English"})
+        elif title_key(lead["key"]) == title_key(name):
+            issues.append({"field": "name", "reason": "title unchanged from the Foundry base"})
+        else:
+            content["title"] = name.strip()
+        if content:
+            overlay = overlays.setdefault(english_id, {})
+            if anchor is None:
+                require("title" not in overlay, "duplicate entry title")
+                overlay.update(content)
+                origins[english_id]["title"] = locator
+            else:
+                sections = overlay.setdefault("sections", {})
+                require(anchor not in sections, "duplicate section overlay")
+                sections[anchor] = content
+                origins[english_id]["sections/" + anchor] = locator
+        details.append({"source_locator": locator, "target": english_id, "anchor": anchor,
+                        "kind": row["kind"], "fields": sorted(content), "issues": issues,
+                        "unit_sha256": lead["unit_sha256"], "foundry_record": lead["records"][0],
+                        "translation_sha256": lead["translation_sha256"],
+                        "source_fields": field_statuses(value, content, False, row["kind"]),
+                        "references": [], "shared_citations": lead["shared_citations"],
+                        "printing_evidence": lead["printing_evidence"]})
+
+
 def field_statuses(value, content, page, kind):
     used = set()
     if "title" in content:
@@ -472,6 +536,8 @@ def convert(args):
             origins[english_id]["sections/" + key] = locator
 
     require(used_drafts == drafts.keys(), "draft set has records outside eligible spell and feat mappings")
+    additions = verified_additions(args, mapping, staged_manifest, staging, contexts, records)
+    add_verified_titles(additions, overlays, details, origins, contexts, staging)
     with tempfile.TemporaryDirectory(prefix="cast-iron-german-convert-", dir="/tmp", delete=False) as directory:
         output = Path(directory)
         editable = output / "editable"
