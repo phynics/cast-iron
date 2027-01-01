@@ -2119,11 +2119,15 @@ mod tests {
             RetirementReason::NoSource,
             RetirementReason::Unrepresentable,
         ];
-        let mut labels: Vec<&str> = reasons.into_iter().map(retirement_reason_label).collect();
-        assert!(labels.iter().all(|label| !label.is_empty()));
-        labels.sort_unstable();
-        labels.dedup();
-        assert_eq!(labels.len(), reasons.len());
+        for language in [UiLanguage::English, UiLanguage::German] {
+            let mut labels = reasons
+                .map(|reason| retirement_reason_label(reason, language))
+                .to_vec();
+            assert!(labels.iter().all(|label| !label.is_empty()));
+            labels.sort_unstable();
+            labels.dedup();
+            assert_eq!(labels.len(), reasons.len());
+        }
     }
 
     #[test]
