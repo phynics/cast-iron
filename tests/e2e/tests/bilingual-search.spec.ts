@@ -197,7 +197,7 @@ test("Bilingual title lookup and list name filters use the verified pack offline
   await expect(result(spell)).toContainText("Inactive");
 
   await page.goto("#/settings");
-  await page.getByRole("button", { name: "Sprachpaket entfernen" }).click();
+  await page.getByRole("button", { name: "Remove language pack" }).click();
   await expect(page.getByText("Language pack removed. Using English.", { exact: true })).toBeVisible();
   await search(title);
   await expect(result(spell)).toHaveCount(0);
