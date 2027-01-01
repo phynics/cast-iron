@@ -324,7 +324,9 @@ pub(super) fn field_fallback() -> AnyView {
 fn fallback_label(label: &'static str, field: bool) -> AnyView {
     let german = german();
     let deutsch = match label {
-        "English fallback · No translation available" => "Englischer Text · Keine Übersetzung verfügbar",
+        "English fallback · No translation available" => {
+            "Englischer Text · Keine Übersetzung verfügbar"
+        }
         "English fallback · Name" => "Englischer Name",
         "English fallback · Section name" => "Englischer Abschnittstitel",
         "English fallback · Display fields" => "Englische Regelwerte",

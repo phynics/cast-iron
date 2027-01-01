@@ -26,7 +26,9 @@ fn details(pack: &Pack, german: Memo<bool>) -> impl IntoView + use<> {
     };
     let usable = move || {
         if german.get() {
-            format!("Für {translated} von {total} englischen Einträgen liegt eine nutzbare Übersetzung vor.")
+            format!(
+                "Für {translated} von {total} englischen Einträgen liegt eine nutzbare Übersetzung vor."
+            )
         } else {
             format!("{translated} of {total} English entries have usable translations.")
         }
@@ -57,10 +59,12 @@ fn details(pack: &Pack, german: Memo<bool>) -> impl IntoView + use<> {
                     let edition = origin.edition.clone();
                     let revision = origin.revision.clone();
                     let rights = origin.rights.clone();
-                    let line = move || format!(
-                        "{edition} · {} {revision} · {rights}",
-                        text(german.get(), "source revision", "Quellversion")
-                    );
+                    let line = move || {
+                        format!(
+                            "{edition} · {} {revision} · {rights}",
+                            text(german.get(), "source revision", "Quellversion")
+                        )
+                    };
                     view! { <li>{line}</li> }
                 })
                 .collect();
@@ -114,20 +118,28 @@ impl Panel {
         input.set_value("");
         self.pending.set(None);
         self.error.set(None);
-        self.status.set(("Verifying pack files…", "Paketdateien werden geprüft…"));
+        self.status
+            .set(("Verifying pack files…", "Paketdateien werden geprüft…"));
         self.busy.set(true);
         let library = self.library.get_value();
         spawn_local(async move {
             match Candidate::from_selection(&library, files).await {
                 Ok(candidate) => {
                     self.pending.try_set(Some(SendWrapper::new(candidate)));
-                    self.status
-                        .try_set(("Pack verified. Review it before saving.", "Paket geprüft. Sieh es vor dem Speichern durch."));
+                    self.status.try_set((
+                        "Pack verified. Review it before saving.",
+                        "Paket geprüft. Sieh es vor dem Speichern durch.",
+                    ));
                 }
                 Err(error) => {
                     self.status.try_set(EMPTY);
-                    self.error
-                        .try_set(Some((("Couldn’t verify pack:", "Das Paket konnte nicht geprüft werden."), error.to_string())));
+                    self.error.try_set(Some((
+                        (
+                            "Couldn’t verify pack:",
+                            "Das Paket konnte nicht geprüft werden.",
+                        ),
+                        error.to_string(),
+                    )));
                 }
             }
             self.busy.try_set(false);
@@ -140,7 +152,8 @@ impl Panel {
         }
         self.busy.set(true);
         self.error.set(None);
-        self.status.set(("Saving rules language…", "Regelsprache wird gespeichert…"));
+        self.status
+            .set(("Saving rules language…", "Regelsprache wird gespeichert…"));
         let library = self.library.get_value();
         spawn_local(async move {
             match self
@@ -154,8 +167,13 @@ impl Panel {
                 }
                 Err(SaveError::Other(error)) => {
                     self.status.try_set(EMPTY);
-                    self.error
-                        .try_set(Some((("Couldn’t save rules language:", "Die Regelsprache konnte nicht gespeichert werden."), error.to_string())));
+                    self.error.try_set(Some((
+                        (
+                            "Couldn’t save rules language:",
+                            "Die Regelsprache konnte nicht gespeichert werden.",
+                        ),
+                        error.to_string(),
+                    )));
                 }
                 Err(SaveError::LibraryChanged(current)) => {
                     self.pending.try_set(None);
@@ -185,7 +203,10 @@ impl Panel {
         }
         self.busy.set(true);
         self.error.set(None);
-        self.status.set(("Checking the English library details…", "Daten der englischen Bibliothek werden geprüft…"));
+        self.status.set((
+            "Checking the English library details…",
+            "Daten der englischen Bibliothek werden geprüft…",
+        ));
         let library = self.library.get_value();
         spawn_local(async move {
             match crate::install::refresh_manifest(&library).await {
@@ -195,7 +216,10 @@ impl Panel {
                     request_animation_frame(focus_main);
                 }
                 Ok(None) => {
-                    self.status.try_set(("English library details are current.", "Die Daten der englischen Bibliothek sind aktuell."));
+                    self.status.try_set((
+                        "English library details are current.",
+                        "Die Daten der englischen Bibliothek sind aktuell.",
+                    ));
                 }
                 Err(error) => {
                     self.status.try_set(EMPTY);
@@ -226,8 +250,14 @@ pub(super) fn RulesLanguageSettings() -> impl IntoView {
         status: RwSignal::new(if reopened { CHOOSE_AGAIN } else { EMPTY }),
         error: RwSignal::new(None),
     };
-    let german = Memo::new(move |_| panel.language.active().is_some_and(|pack| pack.locale() == "de"));
-    let label = move |english: &'static str, deutsch: &'static str| text(german.get(), english, deutsch);
+    let german = Memo::new(move |_| {
+        panel
+            .language
+            .active()
+            .is_some_and(|pack| pack.locale() == "de")
+    });
+    let label =
+        move |english: &'static str, deutsch: &'static str| text(german.get(), english, deutsch);
     let ready = move || panel.language.snapshot().ready;
     let disabled = move || panel.busy.get() || !ready();
     let selected = move || panel.language.snapshot().selected;

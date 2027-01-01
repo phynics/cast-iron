@@ -1690,8 +1690,7 @@ impl Renderer {
             return view! { <span lang=overlay.locale.clone()>{value.clone()}</span> }.into_any();
         }
         let original = self.marked_inlines(&pair.value, false);
-        view! { <span lang="en">{original}</span>" "{translated::field_fallback()} }
-            .into_any()
+        view! { <span lang="en">{original}</span>" "{translated::field_fallback()} }.into_any()
     }
 
     fn stat_line(&mut self, line: &Line) -> AnyView {
@@ -1729,7 +1728,8 @@ impl Renderer {
             .iter()
             .filter(|under| !replaced || !under.label.is_empty())
             .map(|under| {
-                let label = (!under.label.is_empty()).then(|| super::rules_labels::mechanic(&under.label, self.german_labels));
+                let label = (!under.label.is_empty())
+                    .then(|| super::rules_labels::mechanic(&under.label, self.german_labels));
                 let changed = self.changed_tag(under);
                 view! {
                     <dd class="stat-under">{label}" "{changed}{self.stat_value(under)}</dd>
@@ -1999,34 +1999,35 @@ pub(super) fn RichBody(
         use_context::<Library>().and_then(|lib| lib.stub(id).map(|stub| stub.kind))
             == Some(EntryKind::Creature)
     });
-    let render = move |german_labels, overlay: Option<(&cast_iron_schema::language_pack::Content, &str)>| {
-        let plan = power_title
-            .as_ref()
-            .map(|title| powers::plan_for(title, &body, &features))
-            .unwrap_or_default();
-        let mut renderer = Renderer::planned(&body, &plan)
-            .with_changed(changed.clone())
-            .with_marks(marks.clone())
-            .with_features_lead(&body, features_lead)
-            .with_named(&body, &named)
-            .with_stat_lines(&body, stat_lines.clone())
-            .with_features(&features)
-            .with_inserts(&body, inserts.clone())
-            .with_slot(archetype_list.clone());
-        renderer.class_page = class_page;
-        renderer.feat = feat;
-        renderer.german_labels = german_labels;
-        if let Some((content, locale)) = overlay {
-            if inline_spell {
-                renderer.spell_display = content.display.clone();
+    let render =
+        move |german_labels, overlay: Option<(&cast_iron_schema::language_pack::Content, &str)>| {
+            let plan = power_title
+                .as_ref()
+                .map(|title| powers::plan_for(title, &body, &features))
+                .unwrap_or_default();
+            let mut renderer = Renderer::planned(&body, &plan)
+                .with_changed(changed.clone())
+                .with_marks(marks.clone())
+                .with_features_lead(&body, features_lead)
+                .with_named(&body, &named)
+                .with_stat_lines(&body, stat_lines.clone())
+                .with_features(&features)
+                .with_inserts(&body, inserts.clone())
+                .with_slot(archetype_list.clone());
+            renderer.class_page = class_page;
+            renderer.feat = feat;
+            renderer.german_labels = german_labels;
+            if let Some((content, locale)) = overlay {
+                if inline_spell {
+                    renderer.spell_display = content.display.clone();
+                }
+                renderer.overlay = Some(BodyOverlay::new(&body, &renderer, content, locale));
             }
-            renderer.overlay = Some(BodyOverlay::new(&body, &renderer, content, locale));
-        }
-        match &entry {
-            Some(entry) => renderer.entry_body(&body, entry.clone(), book.clone(), &plan),
-            None => renderer.blocks(&body),
-        }
-    };
+            match &entry {
+                Some(entry) => renderer.entry_body(&body, entry.clone(), book.clone(), &plan),
+                None => renderer.blocks(&body),
+            }
+        };
     let content = match reading {
         Some(reading) => {
             // Keep the preview container and render the visible blocks directly into it. The
@@ -2036,7 +2037,12 @@ pub(super) fn RichBody(
             (move || {
                 overlay.with(|(german, value)| {
                     render.with_value(|render| {
-                        untrack(|| render(*german, value.as_ref().and_then(translated::Snapshot::content)))
+                        untrack(|| {
+                            render(
+                                *german,
+                                value.as_ref().and_then(translated::Snapshot::content),
+                            )
+                        })
                     })
                 })
             })
