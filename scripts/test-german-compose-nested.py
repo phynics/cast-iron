@@ -28,7 +28,7 @@ class Composition(unittest.TestCase):
         self.addCleanup(temp.cleanup)
         self.root = Path(temp.name)
         self.args = SimpleNamespace(context=self.root / "context.jsonl", output=self.root / "output",
-                                       foundry=[], prd=[], machine=[], editorial=[], accepted=[], decisions=[],
+                                       foundry=[], prd=[], editorial=[], accepted=[], decisions=[],
                                        all_books=False)
         row = dict(english_sha256=ENGLISH, headings=[["glow", 1]],
                    entry=dict(id=TARGET, source_ids=["core-rulebook"], title="Paper Lantern",
@@ -41,7 +41,8 @@ class Composition(unittest.TestCase):
 
     def tree(self, source, content, *, name=None, **overrides):
         notices = dict(foundry="Independent Foundry fixture.", prd="Independent PRD fixture.",
-                       mixed="Independent Foundry and PRD fixture.", machine="Independently generated.",
+                       mixed="Independent Foundry and PRD fixture.", machine="Historical machine fixture.",
+                       composed=COMPOSER["MACHINE_NOTICE"],
                        original="Original fixture.")
         meta = dict(target=TARGET, english_sha256=ENGLISH, rights_basis="fixture", review="provisional")
         if source == "foundry":
@@ -50,9 +51,6 @@ class Composition(unittest.TestCase):
         elif source == "prd":
             meta.update(notice="prd", source_locator="PRD page 7 (title)", source_revision=REVISION,
                         edition="PF1 Grundregelwerk")
-        elif source == "machine":
-            meta.update(notice="machine", source_locator="machine/" + TARGET, source_revision=REVISION,
-                        edition="PF1 v1.2.10")
         else:
             meta.update(notice="original", source_locator="handwritten/lantern", source_revision="1",
                         edition="PF1 v1.2.10", review="reviewed" if source == "accepted" else "draft")
@@ -72,10 +70,11 @@ class Composition(unittest.TestCase):
         row["entry"]["body"].append({"t": "stat_block"})
         self.args.context.write_bytes(lines[0] + b"\n" + COMPOSER["STAGE"]["canonical"](row) + b"\n")
         content = {"paragraphs": {"2": paragraph("Der Docht ist grün.")}}
-        self.tree("machine", content)
+        draft = self.tree("editorial", content)
+        self.decision(("paragraphs", "2"), content["paragraphs"]["2"], draft)
         _, result, fields, _ = self.compose()
         self.assertEqual(result, content)
-        self.assertEqual(fields["paragraphs", "2"]["selection"], "machine")
+        self.assertEqual(fields["paragraphs", "2"]["selection"], "editorial")
 
     def decision(self, field, value, data, action="approve", name="decision", **overrides):
         meta, notices = data
@@ -107,14 +106,13 @@ class Composition(unittest.TestCase):
     def test_merges_fields_and_retains_english_fallback(self):
         self.tree("foundry", {"title": "Papierlaterne"})
         self.tree("prd", {"title": "Laterne aus Papier"})
-        self.tree("machine", {"body": paragraph("Sie beleuchtet 3 Felder."),
-                              "sections": {"glow": {"title": "Schimmer"}}})
+        self.tree("prd", {"body": paragraph("Sie beleuchtet 3 Felder.")},
+                  name="prd-body", source_locator="PRD page 7 (body)")
         meta, content, fields, _ = self.compose()
         self.assertEqual(content["title"], "Papierlaterne")
-        self.assertEqual(content["sections"], {"glow": {"title": "Schimmer"}})
         self.assertEqual(fields["sections", "glow", "body"]["selection"], "english")
-        self.assertEqual(fields["body",]["source"]["notice"], "machine")
-        self.assertIn("Maschinell übersetzt", meta["notice_text"])
+        self.assertEqual(fields["body",]["source"]["notice"], "prd")
+        self.assertTrue(meta["notice"].startswith("composed-"))
         self.assertEqual(meta["review"], "provisional")
 
     def test_mixed_snapshot_preserves_attribution_and_binds_decision(self):
@@ -134,18 +132,20 @@ class Composition(unittest.TestCase):
         self.tree("foundry", {"title": "Papierlaterne"})
         prd = self.tree("prd", {"title": "Laterne aus Papier"})
         self.decision(("title",), "Laterne aus Papier", prd)
-        self.tree("machine", {"body": paragraph("Sie beleuchtet 3 Felder.")})
+        self.tree("prd", {"body": paragraph("Sie beleuchtet 3 Felder.")},
+                  name="prd-body", source_locator="PRD page 7 (body)")
         meta, content, fields, _ = self.compose()
         self.assertEqual(content["title"], "Laterne aus Papier")
         self.assertEqual(fields["title",]["selection"], "editorial")
         self.assertEqual(meta["review"], "provisional")
-        self.args.machine.clear()
+        self.args.prd.pop()
         self.args.output = self.root / "approved-only"
         self.assertEqual(self.compose()[0]["review"], "reviewed")
 
     def test_reviewed_record_does_not_gain_unchecked_fields(self):
         self.tree("accepted", {"title": "Geprüfte Laterne"})
-        self.tree("machine", {"title": "Papierlaterne", "body": paragraph("Sie beleuchtet 3 Felder.")})
+        self.tree("prd", {"body": paragraph("Sie beleuchtet 3 Felder.")},
+                  source_locator="PRD page 7 (body)")
         meta, content, fields, _ = self.compose()
         self.assertEqual(content, {"title": "Geprüfte Laterne"})
         self.assertEqual(meta["review"], "reviewed")
@@ -155,7 +155,8 @@ class Composition(unittest.TestCase):
         stale = self.tree("foundry", {"title": "Papierlaterne"}, english_sha256="0" * 64)
         self.decision(("title",), "Papierlaterne", stale, english_sha256="0" * 64)
         self.tree("prd", {"title": "Laterne aus Papier"}, edition="PF2 Grundregelwerk")
-        self.tree("machine", {"body": paragraph("Sie beleuchtet 4 Felder.")})
+        self.tree("prd", {"body": paragraph("Sie beleuchtet 4 Felder.")},
+                  name="prd-body", source_locator="PRD page 7 (body)")
         _, content, fields, sidecar = self.compose()
         self.assertFalse(content)
         self.assertEqual(len(sidecar["unmatched_decisions"]), 1)
@@ -224,43 +225,34 @@ class Composition(unittest.TestCase):
         self.assertEqual(fields["body",]["selection"], "editorial")
         self.assertFalse(sidecar["unmatched_decisions"])
 
-    def test_machine_stays_provisional_after_workbench_correction(self):
-        self.tree("editorial", {"title": "Papierlaterne"})
-        pack, records = COMPOSER["WORKBENCH"]["read_tree"](self.args.editorial[0])
-        _, meta, _, _ = records[TARGET]
-        self.decision(("title",), "Papierlaterne", (meta, pack["notices"]), name="title")
-        self.tree("machine", {"body": paragraph("Sie beleuchtet 3 Felder.")})
-        native, _, _, _ = self.compose()
-        self.assertTrue(native["notice"].startswith("composed-"))
-        self.args.editorial.clear()
-        self.args.machine.clear()
-        self.args.decisions.clear()
-        self.correct(self.args.output / "editable", ("body",), paragraph("Die Lampe beleuchtet 3 Felder."))
-        self.args.output = self.root / "round-trip"
-        meta, content, fields, _ = self.compose()
-        self.assertEqual(meta["review"], "provisional")
-        self.assertIn("Maschinell übersetzt", meta["notice_text"])
-        self.assertIn("body", content)
-        self.assertTrue(fields["body",]["approved"])
+    def test_historical_machine_provenance_is_excluded_from_every_input(self):
+        title = "Maschinelle Laterne"
+        markers = (
+            {"notice": "machine"},
+            {"source_locator": "handwritten/lantern | machine/" + TARGET},
+            {"notice": "composed"},
+        )
+        for source in ("accepted", "editorial", "foundry", "prd"):
+            for index, marker in enumerate(markers):
+                with self.subTest(source=source, marker=marker):
+                    name = f"{source}-{index}"
+                    tree = self.tree(source, {"title": title}, name=name, **marker)
+                    self.decision(("title",), title, tree, name=name)
+                    self.args.output = self.root / f"output-{name}"
+                    _, content, fields, sidecar = self.compose()
+                    self.assertFalse(content)
+                    field = fields["title",]
+                    self.assertEqual(field["selection"], "english")
+                    self.assertEqual(field["candidates"][0]["status"], "machine-source-excluded")
+                    self.assertEqual(len(sidecar["unmatched_decisions"]), 1)
+                    getattr(self.args, source).clear()
+                    self.args.decisions.clear()
 
-    def test_machine_nested_heading_checks_english_numbers(self):
-        header, raw = self.args.context.read_bytes().splitlines()
-        row = COMPOSER["decode"](raw)
-        row["headings"].append(["nested", None])
-        row["entry"]["body"].append({"t": "list", "ordered": False, "items": [[{
-            "t": "heading", "content": [{"t": "text", "v": "Tier 3"}],
-        }]]})
-        self.args.context.write_bytes(header + b"\n" + COMPOSER["STAGE"]["canonical"](row) + b"\n")
-        self.tree("machine", {"sections": {"nested": {"title": "Stufe 4"}}})
-        _, content, fields, _ = self.compose()
-        self.assertFalse(content)
-        self.assertEqual(fields["sections", "nested", "title"]["candidates"][0]["status"], "incompatible-field")
-
-    def test_all_books_admits_machine_but_keeps_core_prd_in_scope(self):
+    def test_all_books_admits_foundry_but_keeps_core_prd_in_scope(self):
         context = self.args.context.read_bytes().replace(b"core-rulebook", b"independent-book")
         self.args.context.write_bytes(context)
         self.tree("prd", {"title": "Laterne aus Papier"})
-        self.tree("machine", {"title": "Papierlaterne"})
+        self.tree("foundry", {"title": "Papierlaterne"})
         _, content, _, sidecar = self.compose()
         self.assertFalse(content)
         self.assertEqual(sidecar["outside_core_rulebook"], [TARGET])
@@ -278,14 +270,13 @@ class Composition(unittest.TestCase):
         row = COMPOSER["decode"](raw)
         entry = row["entry"]
         title = "Laterne aus Papier"
-        self.tree("machine", {"title": "Papierlaterne"})
         self.args.all_books = True
         for edition, book in COMPOSER["PRD_FEAT_TITLE_BOOKS"].items():
-            for case, sources, kind, digest, review in (
-                ("match", [book, "another-book"], "feat", ENGLISH, "reviewed"),
-                ("wrong-book", [book + "-other"], "feat", ENGLISH, "provisional"),
-                ("wrong-kind", [book], "spell", ENGLISH, "provisional"),
-                ("stale", [book], "feat", "3" * 64, "provisional"),
+            for case, sources, kind, digest in (
+                ("match", [book, "another-book"], "feat", ENGLISH),
+                ("wrong-book", [book + "-other"], "feat", ENGLISH),
+                ("wrong-kind", [book], "spell", ENGLISH),
+                ("stale", [book], "feat", "3" * 64),
             ):
                 with self.subTest(edition=edition, case=case):
                     self.args.prd.clear()
@@ -300,12 +291,14 @@ class Composition(unittest.TestCase):
                     self.args.output = self.root / f"output-{name}"
                     meta, content, fields, _ = self.compose()
                     field = fields["title",]
-                    self.assertEqual(content["title"], title if case == "match" else "Papierlaterne")
-                    self.assertEqual(meta["review"], review)
                     if case == "match":
+                        self.assertEqual(content, {"title": title})
+                        self.assertEqual(meta["review"], "reviewed")
                         self.assertEqual(field["source"]["edition"], edition)
                         self.assertTrue(field["approved"])
                     else:
+                        self.assertFalse(content)
+                        self.assertEqual(field["selection"], "english")
                         status = "stale-english" if case == "stale" else "prd-feat-title-scope-mismatch"
                         self.assertIn(status, [c["status"] for c in field["candidates"]])
 

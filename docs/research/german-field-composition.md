@@ -2,8 +2,7 @@
 
 [#1484](https://github.com/phynics/cast-iron/issues/1484) composes a format 1 German
 [editable tree](../language-pack-format.md#editable-input). The default scope
-is Core Rulebook. Add `--all-books` to compose Foundry, editorial and machine
-fields across the current English library. In all-books mode, PRD can also supply
+is Core Rulebook. Add `--all-books` to compose Foundry and editorial fields across the current English library. In all-books mode, PRD can also supply
 feat titles from PF1 Expertenregeln or PF1 Ausbauregeln: Magie when the English
 entry cites Advanced Player’s Guide or Ultimate Magic, respectively. The PRD
 locator must attribute only the title. Other PRD fields remain limited to Core
@@ -19,7 +18,7 @@ variables to your local paths. The output directory must be new.
 heavy cargo xtask language-pack conversion-context "$english" > "$scratch/context.jsonl"
 python3 scripts/german-compose-nested.py \
     --context "$scratch/context.jsonl" --foundry "$foundry" --prd "$prd" \
-    --machine "$machine" --decisions "$decisions" --output "$scratch/composed"
+    --decisions "$decisions" --output "$scratch/composed"
 heavy cargo xtask language-pack compile-provisional \
     "$english" "$scratch/composed/editable" "$scratch/compiled"
 heavy cargo xtask language-pack check-provisional "$english" "$scratch/compiled"
@@ -32,12 +31,7 @@ composer uses that attribution and confirms any copies of Foundry fields against
 the independent Foundry input before using their decisions. The English entry
 digest must match for every field. Incompatible source editions stay out of both scopes.
 
-A machine input uses `notice = "machine"`, `edition = "PF1 v1.2.10"` for the
-v1.2.10 context, `source_locator = "machine/<English ID>"`, a lowercase 64-digit
-hexadecimal `source_revision`, and `review = "provisional"`. For other context
-versions, use that context's exact corpus tag in the edition. The pack carries
-a German and English machine translation notice in the existing reader notice
-list. Mixed notices retain the notices of every selected source. English keeps
+English keeps
 the permanent entry ID, sections, links and typed mechanics. The composer checks
 body spans for preserved numbers, required links and structure. Native compilation
 checks the complete typed overlay and its link targets before local installation.
@@ -48,25 +42,26 @@ Export decisions using the protocol in
 [#1494](https://github.com/phynics/cast-iron/pull/1494). Supply the original
 input tree against which each decision was made. A corrected workbench draft
 goes in `--editorial` and can contribute its explicitly approved fields.
-Original editorial submissions use the exact context edition as for machine
-input. Source-derived corrections retain the corresponding source's provenance.
+Original editorial submissions use the exact context edition (for example,
+`PF1 v1.2.10` for a v1.2.10 context). Source-derived corrections retain the corresponding source's provenance.
 Corrections from a composed tree can use the recorded combination of matching
 editions. The same PRD field and publication limits apply to those corrections.
-When a composed machine-bearing record returns from the workbench, the entire
-record remains eligible only for provisional preview. To approve a non-machine
-field independently, review its original source tree.
+The composer excludes historical machine records from every input, including
+composed records returned by the workbench. Inspect `machine-source-excluded`
+in lineage. To recover a sourced field from a historical mixed record, supply
+and review its original source tree.
 A decision applies only when the target, path, English digest, German field
 digest and provenance digest still match. Rejection bars that candidate.
 Contradictory actions on a binding or differing values tied at the highest
 priority leave the field in English.
 
 The order is explicit editorial approval, verified Foundry, verified PRD,
-provisional machine, then English. Use `--accepted` for an existing trusted
+then English. Use `--accepted` for an existing trusted
 tree carrying reviewed records. The composer preserves those current fields
 ahead of new selections and withholds unchecked additions to such a record.
 Review is record-wide in the native pack, so a new overlay that contains
-unchecked or machine text is provisional. A new non-machine overlay is reviewed
-only when every selected field has explicit approval. The native reader displays
+unchecked fields is provisional. A new overlay is reviewed only when every
+selected field has explicit approval. The native reader displays
 English for omitted fields and keeps provisional overlays behind the local
 preview setting.
 

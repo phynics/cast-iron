@@ -63,7 +63,10 @@ both the Core subset and a kind row.
 These are addresses in the source. Conversion can still reject a paragraph,
 and the reader preserves English where a special layout rearranges its blocks.
 
-## First all-books title run on v1.2.10
+## Historical all-books title run on v1.2.10
+
+[#1511](https://github.com/phynics/cast-iron/issues/1511) retired machine generation
+and selection. The measurements below describe the earlier private pack.
 
 This checkpoint uses the [Milestone E baseline](german-fallback-verification.md)
 and the reader at `d9503e14`. It predates the three PRD feat title corrections
@@ -73,7 +76,7 @@ editorial approval.
 
 The machine pass examined all 32,349 English titles. It proposed 25,798,
 left 6,489 unchanged, rejected 51 for terminology and had 11 missing or
-invalid outputs. The [field compositor](german-field-composition.md) ran
+invalid outputs. The compositor at that revision ran
 with `--all-books`, the expanded Foundry and PRD trees, the title pass and
 the 64-entry machine pilot. The native provisional compiler and verifier
 agreed with the field report. The compositor selected 7,662 Foundry fields,
