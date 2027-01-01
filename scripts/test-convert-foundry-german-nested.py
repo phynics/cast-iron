@@ -51,7 +51,7 @@ class Conversion(unittest.TestCase):
         expected = json.loads((FIXTURES / "bell-overlay.json").read_bytes())
         outputs = []
         for _ in range(2):
-            typed = HTML["parse"](raw, self.resolve)
+            typed = HTML["parse"](raw.replace("<table>", '<table border="1">'), self.resolve)
             overlay = CONVERT["body_overlays"](typed, self.context)
             self.assertEqual(overlay, expected)
             outputs.append(CONVERT["dump"](overlay))
@@ -118,6 +118,64 @@ class Conversion(unittest.TestCase):
         content, _ = CONVERT["differences"](mapping, value, system, context, self.resolve)
         self.assertIn("body", content)
 
+    def test_foundry_unchained_class_key_requires_the_same_class_and_level(self):
+        value = {"name": "Laternenlicht", "description": "<p>Die Laterne leuchtet 1 Runde.</p>"}
+        system = {"description": {"value": "<p>The lantern shines for 1 round.</p>"},
+                  "learnedAt": {"class": {"summonerUnchained": 2}}}
+        levels = [{"class": "Unchained Summoner", "level": 2}]
+        context = {"headings": [], "entry": {
+            "body": [{"t": "paragraph", "content": [text("The lantern shines for 1 round.")]}],
+            "fields": {"kind": "spell", "levels": levels}}}
+        mapping = {"key": "Lantern Light"}
+        content, _ = CONVERT["differences"](mapping, value, system, context, self.resolve)
+        self.assertIn("body", content)
+        for classes in [{"summoner": 2}, {"summonerUnchained": 1},
+                        {"summonerUnchained": 2, "unchained summoner": 2},
+                        {"summonerUnchained": 2, "wizard": 2}]:
+            with self.subTest(classes=classes):
+                system["learnedAt"]["class"] = classes
+                content, issues = CONVERT["differences"](mapping, value, system, context, self.resolve)
+                self.assertEqual(content, {"title": "Laternenlicht"})
+                self.assertEqual(issues[0]["field"], "system.learnedAt.class")
+
+    def test_description_uses_a_verified_page_and_preserves_the_anchor(self):
+        bulk = runpy.run_path(str(Path(__file__).with_name("german-convert-bulk-nested.py")))
+        pilot = bulk["PILOT"]
+        records = {"fixture.rules.journal": {"pack": "fixture.rules", "title": "Rules",
+                                              "category": "journal", "pages": {"bell": "Bell", "other": "Other"}}}
+        target = {"english_id": "ref/lantern", "anchor": "glow"}
+        unit = ({"records": ["fixture.rules.journal.bell"]}, (), target, {})
+        contexts = {"ref/lantern": {"headings": [("glow", 1)]}}
+        resolve = bulk["link_resolver"]([unit], records, contexts)
+        heading_link = "@UUID[Compendium.fixture.rules.JournalEntry.journal.JournalEntryPage.bell]{Glocke}"
+        value = {"name": "Ton", "description": f"<p>1 Ton, siehe {heading_link}.</p>"}
+        system = {"description": {"value": "<p>1 note, see Bell.</p>"},
+                  "learnedAt": {"class": {"wizard": 1}}}
+        context = {"headings": [], "entry": {
+            "body": [{"t": "paragraph", "content": [text("1 note, see "), link("Bell", "glow"), text(".")]}],
+            "fields": {"kind": "spell", "levels": [{"class": "Wizard", "level": 1}]}}}
+        content, _ = pilot["differences"]({"key": "Note"}, value, system, context, resolve)
+        self.assertEqual(list(pilot["links"](content["body"])), [("ref/lantern", "glow")])
+        description = value["description"]
+        for changed, reason in [
+            (description.replace(".bell]", ".other]"), "no verified mapping"),
+            (description.replace(".bell]", ".absent]"), "unknown Foundry address"),
+            (description.replace(".bell]", ".bell#other]"), "unverified link anchor"),
+            (description.replace(heading_link, "Glocke"), "English links omitted"),
+            (description.replace("1 Ton", "2 Töne"), "numeric discrepancy"),
+        ]:
+            with self.subTest(reason=reason):
+                content, issues = pilot["differences"](
+                    {"key": "Note"}, value | {"description": changed}, system, context, resolve)
+                self.assertEqual(content, {"title": "Ton"})
+                self.assertTrue(any(reason in issue["reason"] for issue in issues))
+
+        conflicting = unit[:2] + (target | {"anchor": "other"}, {})
+        ambiguous = bulk["link_resolver"]([unit, conflicting], records, contexts)
+        content, issues = pilot["differences"]({"key": "Note"}, value, system, context, ambiguous)
+        self.assertEqual(content, {"title": "Ton"})
+        self.assertIn("ambiguous mappings", issues[0]["reason"])
+
     def test_prerequisite_discrepancy_preserves_canonical_requirement(self):
         mapping = {"key": "Bell Ringing"}
         value = {"name": "Glockenspiel",
@@ -131,6 +189,24 @@ class Conversion(unittest.TestCase):
         self.assertEqual(content, {"title": "Glockenspiel"})
         self.assertIn("description.prerequisites", {issue["field"] for issue in issues})
 
+
+    def test_feat_allows_only_a_complete_equivalent_threshold(self):
+        mapping = {"key": "Bell Ringing"}
+        english = "Prerequisite: Dexterity 13. Benefit: The bell rings."
+        system = {"description": {"value": f"<p>{english}</p>"}}
+        fields = {"kind": "feat", "prerequisites": "Dexterity 13.", "benefit": "The bell rings."}
+        context = {"headings": [], "entry": {
+            "body": [{"t": "paragraph", "content": [text(english)]}], "fields": fields}}
+        for requirement, accepted in [("Geschick 13.", True), ("Stärke 13.", False),
+                                      ("Geschick 14.", False), ("Geschick 13 oder ausgebildet.", False),
+                                      ("Geschick 13.</p><p>Nur bei Dunkelheit.", False)]:
+            with self.subTest(requirement=requirement):
+                value = {"name": "Glockenspiel",
+                         "description": f"<p><b>Voraussetzung:</b> {requirement}</p>"
+                                        "<p><b>Vorteil:</b> Die Glocke klingt.</p>"}
+                content, _ = CONVERT["differences"](mapping, value, system, context, self.resolve)
+                self.assertEqual("body" in content, accepted)
+                self.assertNotIn("prerequisites", content.get("display", {}))
 
     def test_multiblock_feat_and_matching_prerequisites(self):
         mapping = {"key": "Bell Ringing"}
