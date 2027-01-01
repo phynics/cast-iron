@@ -26,7 +26,7 @@ Cast Iron is a rules reference for Pathfinder First Edition (PF1e) that works wi
 
 ### Use Prepared Cast Iron
 
-1. Download `prepared-cast-iron-<version>.zip` from the [releases page](https://github.com/phynics/cast-iron/releases/latest).
+1. Download the file `prepared-cast-iron-….zip` from the [releases page](https://github.com/phynics/cast-iron/releases/latest).
 2. Unpack the zip.
 3. Open the HTML file in a current browser. It needs no server and no installation.
 
@@ -59,7 +59,7 @@ In Settings, choose **Save a backup** in one of the two, then **Restore a backup
 
 The library does not hold every published PF1e book. Its order of chapters and sections is checked against the printed books one book at a time. The page of a book says when that check is not complete ([evidence](docs/research/book-order-evidence.md)). Feat chains show printed prerequisites. They do not decide whether a character qualifies.
 
-[Status](docs/status.md) says which release is live and what it holds.
+[Status](docs/status.md) says which release is live and what it holds. [Known gaps](docs/known-gaps.md) says how accurate the library is.
 
 ## How it is built
 

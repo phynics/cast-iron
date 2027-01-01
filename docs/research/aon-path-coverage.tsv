@@ -340,23 +340,33 @@ ref/carried/game-mastery-guide/rules/hazards/sample-hazards/poison-oak/poison-oa
 ref/carried/game-mastery-guide/rules/hazards/sample-hazards/rot-grubs/rot-grubs	affliction	Rot Grubs
 ref/curse/bestow-curse-trap	affliction	Bestow Curse Trap
 ref/curse/blasted-vitality	affliction	Blasted Vitality
+ref/curse/creeping-senility	affliction	Creeping Senility
 ref/curse/curse-of-bestial-dreams	affliction	Curse of Bestial Dreams
 ref/curse/curse-of-the-ages	affliction	Curse of the Ages
 ref/curse/cursed-earth	affliction	Cursed Earth
+ref/curse/daybane	affliction	Daybane
+ref/curse/dayblind	affliction	Dayblind
+ref/curse/dissolution	affliction	Dissolution
 ref/curse/endless-night	affliction	Endless Night
+ref/curse/famine	affliction	Famine
+ref/curse/fevered-dreams	affliction	Fevered Dreams
+ref/curse/font-of-truth	affliction	Font of Truth
 ref/curse/haunting-major	affliction	Major Haunting
 ref/curse/haunting-minor	affliction	Minor Haunting
 ref/curse/hunt-of-the-ankou	affliction	Hunt of the Ankou
 ref/curse/hunt-of-the-bogeyman	affliction	Hunt of the Bogeyman
 ref/curse/jealous-structure	affliction	Jealous Structure
+ref/curse/parched	affliction	Parched
 ref/curse/perilous-demesne-grand	affliction	Grand Perilous Demesne
 ref/curse/perilous-demesne-greater	affliction	Greater Perilous Demesne
 ref/curse/perilous-demesne-major	affliction	Major Perilous Demesne
 ref/curse/perilous-demesne-minor	affliction	Minor Perilous Demesne
+ref/curse/ravenous	affliction	Ravenous
 ref/curse/sealed-fate	affliction	Sealed Fate
 ref/curse/shattered-self	affliction	Shattered Self
 ref/curse/tormenting-visions	affliction	Tormenting Visions
 ref/curse/unseasonable-weather	affliction	Unseasonable Weather
+ref/curse/vulnerability	affliction	Vulnerability
 ref/curse/weeping-wound	affliction	Weeping Wound
 ref/disease/blightburn-sickness	affliction	Blightburn Sickness
 ref/disease/blinding-sickness	affliction	Blinding Sickness
@@ -410,6 +420,8 @@ ref/drug/adyton	affliction	Adyton
 ref/drug/aether	affliction	Aether
 ref/drug/blood-sap	affliction	Blood Sap
 ref/drug/bloodbrush-extract	affliction	Bloodbrush Extract
+ref/drug/catnip	affliction	Catnip
+ref/drug/daemon-seed	affliction	Daemon Seed
 ref/drug/dreamtime-tea	affliction	Dreamtime Tea
 ref/drug/dwarven-fire-ale	affliction	Dwarven Fire Ale
 ref/drug/elven-absinthe	affliction	Elven Absinthe
@@ -435,6 +447,7 @@ ref/drug/pesh	affliction	Pesh
 ref/drug/ruk-tar	affliction	Ruk Tar
 ref/drug/scour	affliction	Scour
 ref/drug/serpents-kiss	affliction	Serpent's Kiss
+ref/drug/shackles-rum-ration	affliction	Shackles Rum Ration
 ref/drug/shiver	affliction	Shiver
 ref/drug/silvertongue	affliction	Silvertongue
 ref/drug/slavers-drops	affliction	Slaver's Drops
@@ -1114,6 +1127,7 @@ ref/discovery/purging-mutagen	class_option	Purging Mutagen
 ref/discovery/rag-doll-mutagen	class_option	Rag Doll Mutagen
 ref/discovery/ranged-baptism	class_option	Ranged Baptism
 ref/discovery/remedy-extract	class_option	Remedy Extract
+ref/discovery/remote-bomb	class_option	Remote Bomb
 ref/discovery/rocket-bomb	class_option	Rocket Bomb
 ref/discovery/sand-bomb	class_option	Sand Bomb
 ref/discovery/sandstone-solution	class_option	Sandstone Solution
@@ -2002,7 +2016,7 @@ ref/masterpiece/the-dance-of-23-steps	class_option	The Dance of 23 Steps
 ref/masterpiece/the-dance-of-kindled-desires	class_option	The Dance of Kindled Desires
 ref/masterpiece/the-depths-of-the-mountain	class_option	The Depths of the Mountain
 ref/masterpiece/the-dumbshow-of-gorroc	class_option	The Dumbshow of Gorroc
-ref/masterpiece/the-house-of-imaginary-walls	class_option	The House of Imaginary Walls
+ref/masterpiece/the-house-of-imaginary-walls	class_option	The House of the Imaginary Walls
 ref/masterpiece/the-lullaby-of-ember-the-ancient	class_option	The Lullaby of Ember the Ancient
 ref/masterpiece/the-quickening-pulse	class_option	The Quickening Pulse
 ref/masterpiece/the-requiem-of-the-fallen-priest-king	class_option	The Requiem of the Fallen Priest-King
@@ -2035,6 +2049,7 @@ ref/mercy/nauseated	class_option	Nauseated
 ref/mercy/paralyzed	class_option	Paralyzed
 ref/mercy/petrified	class_option	Petrified
 ref/mercy/poisoned	class_option	Poisoned
+ref/mercy/restorative	class_option	Restorative
 ref/mercy/riled	class_option	Riled
 ref/mercy/shaken	class_option	Shaken
 ref/mercy/sickened	class_option	Sickened
@@ -2346,6 +2361,7 @@ ref/ragepower/ancestor-totem	class_option	Ancestor Totem
 ref/ragepower/animal-fury	class_option	Animal Fury
 ref/ragepower/animal-fury-unchained-barbarian	class_option	Animal Fury (Unchained Barbarian)
 ref/ragepower/armor-ripper	class_option	Armor Ripper
+ref/ragepower/aryzuls-curse	class_option	Aryzul's Curse
 ref/ragepower/atavism-totem	class_option	Atavism Totem
 ref/ragepower/auspicious-mark	class_option	Auspicious Mark
 ref/ragepower/auspicious-mark-unchained-barbarian	class_option	Auspicious Mark (Unchained Barbarian)
@@ -2472,6 +2488,7 @@ ref/ragepower/hissing-rage	class_option	Hissing Rage
 ref/ragepower/hive-totem	class_option	Hive Totem
 ref/ragepower/hive-totem-resilience	class_option	Hive Totem Resilience
 ref/ragepower/hive-totem-toxicity	class_option	Hive Totem Toxicity
+ref/ragepower/hshurhas-veil	class_option	Hshurha's Veil
 ref/ragepower/hurling	class_option	Hurling
 ref/ragepower/hurling-charge	class_option	Hurling Charge
 ref/ragepower/ice-linnorm-death-curse	class_option	Ice Linnorm Death Curse
@@ -2485,6 +2502,7 @@ ref/ragepower/internal-fortitude	class_option	Internal Fortitude
 ref/ragepower/intimidating-glare	class_option	Intimidating Glare
 ref/ragepower/intimidating-glare-unchained-barbarian	class_option	Intimidating Glare (Unchained Barbarian)
 ref/ragepower/inured-to-the-dead	class_option	Inured to the Dead
+ref/ragepower/kelizandris-tide	class_option	Kelizandri's Tide
 ref/ragepower/knockback	class_option	Knockback
 ref/ragepower/knockback-unchained-barbarian	class_option	Knockback (Unchained Barbarian)
 ref/ragepower/knockdown	class_option	Knockdown
@@ -2617,6 +2635,7 @@ ref/ragepower/witch-hunter-unchained-barbarian	class_option	Witch Hunter (Unchai
 ref/ragepower/world-serpent-spirit	class_option	World Serpent Spirit
 ref/ragepower/world-serpent-totem	class_option	World Serpent Totem
 ref/ragepower/world-serpent-totem-unity	class_option	World Serpent Totem Unity
+ref/ragepower/ymeris-pyre	class_option	Ymeri's Pyre
 ref/rangertrap/acid-trap	class_option	Acid Trap
 ref/rangertrap/alarm-trap	class_option	Alarm Trap
 ref/rangertrap/anchoring-trap	class_option	Anchoring Trap
@@ -3702,6 +3721,7 @@ ref/monster/behemoth-ravener	creature	Ravener (Behemoth)
 ref/monster/benaioh	creature	Benaioh
 ref/monster/blighted-fey-satyr	creature	Blighted Fey Satyr
 ref/monster/boreal-yrthak	creature	Boreal Yrthak
+ref/monster/boroboroton	creature	Boroboroton
 ref/monster/bugbear-echohusk	creature	Bugbear Echohusk
 ref/monster/calligraphy-wyrm	creature	Calligraphy Wyrm
 ref/monster/cat-cheetah	creature	Cheetah (Cat)
@@ -3732,6 +3752,7 @@ ref/monster/crocodilians-deinosuchus	creature	Deinosuchus (Crocodilians)
 ref/monster/crocodilians-marine-crocodile	creature	Marine Crocodile (Crocodilians)
 ref/monster/crocodilians-saltwater-crocodile	creature	Saltwater Crocodile (Crocodilians)
 ref/monster/cyclops-kabandha	creature	Kabandha (Cyclops)
+ref/monster/cytillesh-zombie	creature	Cytillesh Zombie
 ref/monster/daemon-acrididaemon	creature	Acrididaemon (Daemon)
 ref/monster/daemon-astradaemon	creature	Astradaemon (Daemon)
 ref/monster/daemon-bibliodaemon	creature	Bibliodaemon (Daemon)
@@ -3820,6 +3841,8 @@ ref/monster/demon-vilsteth	creature	Vilsteth (Demon)
 ref/monster/demon-vrock	creature	Vrock (Demon)
 ref/monster/demon-vrolikai	creature	Vrolikai (Demon)
 ref/monster/demon-yaenit	creature	Yaenit (Demon)
+ref/monster/demonic-deadfall-scorpion	creature	Demonic Deadfall Scorpion
+ref/monster/demonic-giant-spider	creature	Demonic Giant Spider
 ref/monster/derro-urban-stalker	creature	Urban Stalker (Derro)
 ref/monster/derro-white-eyed-torturer	creature	White-Eyed Torturer (Derro)
 ref/monster/desert-vermin-giant-ground-wasp	creature	Giant Ground Wasp (Desert Vermin)
@@ -3876,6 +3899,7 @@ ref/monster/drakainia	creature	Drakainia
 ref/monster/dread-lord	creature	Dread Lord
 ref/monster/dreamspawn-hungry-fog	creature	Dreamspawn Hungry Fog
 ref/monster/earth-elemental	creature	Earth Elemental
+ref/monster/earth-infused-giant-porcupine	creature	Earth-Infused Giant Porcupine
 ref/monster/elemental-lord-ymeri	creature	Ymeri (Elemental Lord)
 ref/monster/elephant-mastodon	creature	Mastodon (Elephant)
 ref/monster/elohim-mythic	creature	Elohim
@@ -3886,6 +3910,7 @@ ref/monster/empyreal-lord-cernunnos	creature	Cernunnos (Empyreal Lord)
 ref/monster/empyreal-lord-korada	creature	Korada (Empyreal Lord)
 ref/monster/empyreal-lord-ragathiel	creature	Ragathiel (Empyreal Lord)
 ref/monster/empyreal-lord-vildeis	creature	Vildeis (Empyreal Lord)
+ref/monster/energized-ice-golem	creature	Energized Ice Golem
 ref/monster/enlightened-construct-clockwork-soldier	creature	Enlightened Construct Clockwork Soldier
 ref/monster/faceless-stalker	creature	Faceless Stalker (Ugothol)
 ref/monster/failed-prophet	creature	Failed Prophet
@@ -3978,6 +4003,8 @@ ref/monster/fleshwarp-grothlut	creature	Grothlut (Fleshwarp)
 ref/monster/fleshwarp-halsora	creature	Halsora (Fleshwarp)
 ref/monster/fleshwarp-irnakurse	creature	Irnakurse (Fleshwarp)
 ref/monster/fleshwarp-oronci	creature	Oronci (Fleshwarp)
+ref/monster/floodslain-arsinoitherium	creature	Floodslain Arsinoitherium
+ref/monster/floodslain-orc	creature	Floodslain Orc
 ref/monster/forsaken-legion-forsaken-arbalester	creature	Forsaken Arbalester (Forsaken Legion)
 ref/monster/forsaken-legion-forsaken-defender	creature	Forsaken Defender (Forsaken Legion)
 ref/monster/forsaken-legion-forsaken-foot-soldier	creature	Forsaken Foot Soldier (Forsaken Legion)
@@ -4006,6 +4033,7 @@ ref/monster/gnoll-chosen-of-lamashtu	creature	Chosen of Lamashtu (Gnoll)
 ref/monster/gnoll-eye-of-lamashtu	creature	Eye of Lamashtu (Gnoll)
 ref/monster/gnoll-flind	creature	Flind (Gnoll)
 ref/monster/gnoll-mutant	creature	Gnoll Mutant
+ref/monster/golden-defender	creature	Golden Defender
 ref/monster/golem-flesh-golem-mythic	creature	Flesh Golem
 ref/monster/graeae-mythic	creature	Graeae
 ref/monster/great-old-one-atlach-nacha	creature	Atlach-Nacha (Great Old One)
@@ -4039,7 +4067,9 @@ ref/monster/grogrisant-mythic	creature	Grogrisant
 ref/monster/guardian-dragon-mythic	creature	Guardian Dragon
 ref/monster/guardian-spirit-imp	creature	Guardian Spirit Imp
 ref/monster/hag-eye-ooze-coven-ooze	creature	Coven Ooze (Hag Eye Ooze)
+ref/monster/half-ogre-thanegraves-looter	creature	Thanegraves Looter (Half-Ogre)
 ref/monster/haunted-construct-scarecrow	creature	Haunted Construct Scarecrow
+ref/monster/hell-engine-adamantine-golem	creature	Hell Engine Adamantine Golem
 ref/monster/herald-arcanotheign	creature	Arcanotheign (Herald)
 ref/monster/herald-basileus	creature	Basileus (Herald)
 ref/monster/herald-ends-voice	creature	End's Voice (Herald)
@@ -4121,8 +4151,10 @@ ref/monster/kami-shikigami	creature	Shikigami (Kami)
 ref/monster/kami-suijin	creature	Suijin (Kami)
 ref/monster/kami-toshigami	creature	Toshigami (Kami)
 ref/monster/kami-zuishin	creature	Zuishin (Kami)
+ref/monster/kasa-obake	creature	Kasa-obake
 ref/monster/kongmato	creature	Kongamato
 ref/monster/kortash-khain	creature	Kortash Khain
+ref/monster/koto-furunishi	creature	Koto-furunishi
 ref/monster/kraken-qwoshokk	creature	Qwoshokk (Kraken)
 ref/monster/kreegwood-stalker	creature	Kreegwood Stalker
 ref/monster/kyton	creature	Kyton (Evangelist)
@@ -4156,6 +4188,7 @@ ref/monster/lurking-ray-executioners-hood	creature	Executioner's Hood (Lurking R
 ref/monster/lurking-ray-lurker-above	creature	Lurker Above (Lurking Ray)
 ref/monster/lurking-ray-trapper	creature	Trapper (Lurking Ray)
 ref/monster/magma-elemental	creature	Magma Elemental
+ref/monster/man-eating-aurochs	creature	Man-Eating Aurochs
 ref/monster/manasaputra-maharishi-manu	creature	Maharishi Manu (Manasaputra)
 ref/monster/manasaputra-manu	creature	Manu (Manasaputra)
 ref/monster/manasaputra-rishi-manu	creature	Rishi Manu (Manasaputra)
@@ -4204,6 +4237,8 @@ ref/monster/nightshade-nightprowler	creature	Nightprowler (Nightshade)
 ref/monster/nightshade-nightwalker	creature	Nightwalker (Nightshade)
 ref/monster/nightshade-nightwave	creature	Nightwave (Nightshade)
 ref/monster/nightshade-nightwing	creature	Nightwing (Nightshade)
+ref/monster/ogrekin-kin-seeker	creature	Kin Seeker (Ogrekin)
+ref/monster/ogrekin-stroud-apprentice	creature	Stroud Apprentice (Ogrekin)
 ref/monster/old-mage-jatembe	creature	Old-Mage Jatembe
 ref/monster/oni-atamahuta	creature	Atamahuta (Oni)
 ref/monster/oni-earth-yai	creature	Earth Yai (Oni)
@@ -4248,6 +4283,7 @@ ref/monster/protean-oshageros	creature	Oshageros (Protean)
 ref/monster/protean-ourdivar	creature	Ourdivar (Protean)
 ref/monster/protean-pelagastr	creature	Pelagastr (Protean)
 ref/monster/protean-voidworm	creature	Voidworm (Protean)
+ref/monster/psychoplasmic-behir	creature	Psychoplasmic Behir
 ref/monster/psychopomp-ahmuuth	creature	Ahmuuth (Psychopomp)
 ref/monster/psychopomp-algea	creature	Algea (Psychopomp)
 ref/monster/psychopomp-calaca	creature	Calaca (Psychopomp)
@@ -4300,6 +4336,7 @@ ref/monster/raskineya	creature	Raskineya, the Dark Comet
 ref/monster/reaper-grim-reaper	creature	Grim Reaper
 ref/monster/recycled-gearsman	creature	Recycled Gearsman
 ref/monster/runeslave-hill-giant	creature	Runeslave Hill Giant
+ref/monster/runewarped-goblin	creature	Runewarped Goblin
 ref/monster/sahkil-esipil	creature	Esipil (Sahkil)
 ref/monster/sahkil-ichkoh	creature	Ichkoh (Sahkil)
 ref/monster/sahkil-kimenhul	creature	Kimenhul (Sahkil)
@@ -4311,6 +4348,8 @@ ref/monster/sahkil-ximtal	creature	Ximtal (Sahkil)
 ref/monster/sahkil-zohanil	creature	Zohanil (Sahkil)
 ref/monster/sahuagin-mutant-four-armed-mutant	creature	Four-Armed Mutant (Sahuagin Mutant)
 ref/monster/sahuagin-mutant-malenti	creature	Malenti (Sahuagin Mutant)
+ref/monster/sample-gallowdead	creature	Sample Gallowdead
+ref/monster/sea-sworn-chelish-marine	creature	Sea-Sworn Chelish Marine
 ref/monster/sea-urchin-giant-black-spot	creature	Black Spot (Giant Sea Urchin)
 ref/monster/sea-urchin-giant-glass-urchin	creature	Glass Urchin (Giant Sea Urchin)
 ref/monster/sea-urchin-giant-great-diadem-urchin	creature	Great Diadem Urchin (Giant Sea Urchin)
@@ -4327,6 +4366,7 @@ ref/monster/shark-angustiden	creature	Angustiden (Shark)
 ref/monster/shark-helicoprion	creature	Helicoprion (Shark)
 ref/monster/shen-mythic	creature	Shen
 ref/monster/ship-in-a-bottle-bottled-armada	creature	Bottled Armada (Ship in a Bottle)
+ref/monster/silverblood-werewolf	creature	Silverblood Werewolf
 ref/monster/skeleton-skeletal-mage	creature	Skeletal Mage (Skeleton)
 ref/monster/skeleton-skeletal-mount	creature	Skeletal Mount (Skeleton)
 ref/monster/snake-asp	creature	Asp (Snake)
@@ -4347,10 +4387,12 @@ ref/monster/spider-giant-black-widow	creature	Giant Black Widow (Spider)
 ref/monster/spider-giant-tarantula	creature	Giant Tarantula (Spider)
 ref/monster/steam-powered-clockwork-dragon	creature	Steam-Powered Clockwork Dragon
 ref/monster/strix-itaraak-champion	creature	Itaraak Champion (Strix)
+ref/monster/sunbaked-zombie	creature	Sunbaked Zombie
 ref/monster/thassilonian-sentinel-bronze-sentinel	creature	Bronze Sentinel (Thassilonian Sentinel)
 ref/monster/thassilonian-sentinel-iron-sentinel	creature	Iron Sentinel (Thassilonian Sentinel)
 ref/monster/thassilonian-sentinel-ivory-sentinel	creature	Ivory Sentinel (Thassilonian Sentinel)
 ref/monster/thassilonian-sentinel-marble-sentinel	creature	Marble Sentinel (Thassilonian Sentinel)
+ref/monster/the-plagued-one	creature	The Plagued One
 ref/monster/the-whispering-tyrant	creature	The Whispering Tyrant
 ref/monster/titan-centipede-exoskeleton	creature	Titan Centipede Exoskeleton
 ref/monster/titan-danava-mythic	creature	Danava (Titan)
@@ -4382,6 +4424,9 @@ ref/monster/war-beast-of-belkzen-warcat-of-rull	creature	Warcat of Rull (War Bea
 ref/monster/water-elemental	creature	Water Elemental
 ref/monster/waxwork-human	creature	Waxwork Human
 ref/monster/weremantis	creature	Weremantis
+ref/monster/werespider	creature	Werespider
+ref/monster/werewasp	creature	Werewasp
+ref/monster/winter-redcap	creature	Winter Redcap
 ref/monster/witchcrow-greater-witchcrow	creature	Greater Witchcrow
 ref/monster/worg-winter-wolf	creature	Winter Wolf (Worg)
 ref/monster/wrathplated-clockwork-mage	creature	Wrathplated Clockwork Mage
@@ -5536,6 +5581,7 @@ ref/feat/inscribe-rune	feat	Inscribe Rune
 ref/feat/introspecitve-performance	feat	Introspective Performance
 ref/feat/legendary-teamwork	feat	Legendary Teamwork
 ref/feat/lucky-surge	feat	Lucky Surge
+ref/feat/master-of-the-ledger	feat	Master of the Ledger
 ref/feat/maximize-surge	feat	Maximize Surge
 ref/feat/mythic-crafter	feat	Mythic Crafter
 ref/feat/mythic-paragon	feat	Mythic Paragon
@@ -5544,6 +5590,7 @@ ref/feat/osiriontologist	feat	Osiriontologist
 ref/feat/overseer-of-the-two-treasuries	feat	Overseer of the Two Treasuries
 ref/feat/potent-surge	feat	Potent Surge
 ref/feat/spell-trick	feat	Spell Trick
+ref/feat/taldan-knight	feat	Taldan Knight
 ref/feat/titan-strike	feat	Titan Strike
 ref/feat/trick-spell	feat	Trick Spell
 ref/feat/two-fisted-drinker	feat	Two-Fisted Drinker
@@ -7131,7 +7178,7 @@ ref/eq-misc/monks-outfit	item	Monk's outfit
 ref/eq-misc/monochrome-camouflage	item	Monochrome Camouflage
 ref/eq-misc/monster-bait	item	Monster bait
 ref/eq-misc/monster-dummy	item	Monster dummy
-ref/eq-misc/monster-hunters-kit-abberation	item	Monster hunter's kit (abberation)
+ref/eq-misc/monster-hunters-kit-abberation	item	Monster hunter's kit (aberration)
 ref/eq-misc/monster-hunters-kit-fey	item	Monster hunter's kit (fey)
 ref/eq-misc/monster-hunters-kit-ooze	item	Monster hunter's kit (ooze)
 ref/eq-misc/monster-hunters-kit-regular	item	Monster hunter's kit (regular)
@@ -7157,6 +7204,7 @@ ref/eq-misc/night-stalkers-tonic	item	Night stalker's tonic
 ref/eq-misc/night-tea	item	Night tea
 ref/eq-misc/nightsage	item	Nightsage
 ref/eq-misc/nimble-nectar	item	Nimble nectar
+ref/eq-misc/nobles-excursion-kit	item	Noble's excursion kit
 ref/eq-misc/nostalgia-oil	item	Nostalgia oil
 ref/eq-misc/nurse	item	Nurse
 ref/eq-misc/nushadir	item	Nushadir
@@ -7368,6 +7416,7 @@ ref/eq-misc/riding-kit-common	item	Riding kit (common)
 ref/eq-misc/riding-kit-exotic-mount	item	Riding kit (exotic mount)
 ref/eq-misc/riding-rat-combat-trained	item	Riding rat (combat trained)
 ref/eq-misc/riding-rat-common	item	Riding rat (common)
+ref/eq-misc/rifle-scope	item	Scope, rifle
 ref/eq-misc/ritual-bell	item	Ritual bell
 ref/eq-misc/ritual-disk	item	Ritual disk
 ref/eq-misc/road-or-gate-toll	item	Road or gate toll
@@ -7444,6 +7493,7 @@ ref/eq-misc/shears-lopping	item	Shears (lopping)
 ref/eq-misc/shears-small	item	Shears (small)
 ref/eq-misc/sheep	item	Sheep
 ref/eq-misc/shield-sconce	item	Shield sconce
+ref/eq-misc/shifters-kit	item	Shifter's kit
 ref/eq-misc/shinobi-shozoku	item	Shinobi shozoku
 ref/eq-misc/ships-boat	item	Ship's boat
 ref/eq-misc/ships-boat-travel-per-mile	item	Ship's boat (travel, per mile)
@@ -7500,6 +7550,7 @@ ref/eq-misc/snake-constrictor	item	Snake (constrictor)
 ref/eq-misc/snake-oil	item	Snake oil
 ref/eq-misc/snake-tongue-concoction	item	Snake-tongue concoction
 ref/eq-misc/snake-viper	item	Snake (viper)
+ref/eq-misc/snakebite-kit	item	Snakebite kit
 ref/eq-misc/snapping-turtle	item	Snapping Turtle
 ref/eq-misc/snorkel-common	item	Snorkel (common)
 ref/eq-misc/snorkel-masterwork	item	Snorkel (masterwork)
@@ -7612,7 +7663,9 @@ ref/eq-misc/sylirican-lemons	item	Sylirican lemons
 ref/eq-misc/symptom-kit	item	Symptom kit
 ref/eq-misc/synthetic-mumia	item	Synthetic mumia
 ref/eq-misc/tabard	item	Tabard
+ref/eq-misc/tachanka	item	Tachanka
 ref/eq-misc/talking-board	item	Talking board
+ref/eq-misc/tanners-kit	item	Tanner's kit
 ref/eq-misc/tattoo	item	Tattoo
 ref/eq-misc/taxidermy-tools	item	Taxidermy tools
 ref/eq-misc/tea-ceremonial-cup	item	Tea (ceremonial, cup)
@@ -7761,6 +7814,7 @@ ref/eq-misc/wagon-heavy-travel-per-mile	item	Wagon (heavy) (travel, per mile)
 ref/eq-misc/wagon-light	item	Wagon (light)
 ref/eq-misc/wagon-light-or-medium-travel-per-mile	item	Wagon (light or medium) (travel, per mile)
 ref/eq-misc/wagon-medium	item	Wagon (medium)
+ref/eq-misc/waist-pouch	item	Waist pouch
 ref/eq-misc/wall-hook	item	Wall hook
 ref/eq-misc/wandermeal-per-day	item	Wandermeal (per day)
 ref/eq-misc/war-spirit-pouch	item	War spirit pouch
@@ -7910,6 +7964,7 @@ ref/eq-poison/hazemind-concentrate	item	Hazemind concentrate
 ref/eq-poison/hazemind-mist	item	Hazemind mist
 ref/eq-poison/hemlock	item	Hemlock
 ref/eq-poison/hydrofluoric-acid	item	Hydrofluoric acid
+ref/eq-poison/ice-troll-phlegm	item	Ice troll phlegm
 ref/eq-poison/id-moss	item	Id Moss
 ref/eq-poison/indigo-dreams	item	Indigo Dreams
 ref/eq-poison/insanity-mist	item	Insanity Mist
@@ -8023,6 +8078,7 @@ ref/eq-reagent/thunderstone	item	Thunderstone
 ref/eq-reagent/urea	item	Urea
 ref/eq-reagent/void-shard	item	Void Shard
 ref/eq-reagent/whimsy-star	item	Whimsy Star
+ref/eq-siegeengine/aasen-mortar	item	Aasen mortar
 ref/eq-siegeengine/alchemists-fire	item	Alchemist's fire
 ref/eq-siegeengine/ballista-gate-breaker	item	Ballista, gate Breaker
 ref/eq-siegeengine/ballista-heavy	item	Ballista, heavy
@@ -8325,6 +8381,7 @@ ref/eq-weapon/flying-talon	item	Flying talon
 ref/eq-weapon/fuse-grenade	item	Fuse grenade
 ref/eq-weapon/gandasa	item	Gandasa
 ref/eq-weapon/garrote	item	Garrote
+ref/eq-weapon/gas-cylinder	item	Gas cylinder (mustard gas)
 ref/eq-weapon/gastraphetes	item	Gastraphetes
 ref/eq-weapon/gauntlet	item	Gauntlet
 ref/eq-weapon/ghast-retch-flask	item	Ghast retch flask
@@ -8406,6 +8463,7 @@ ref/eq-weapon/lance	item	Lance
 ref/eq-weapon/lantern-staff	item	Lantern staff
 ref/eq-weapon/lasso	item	Lasso
 ref/eq-weapon/launching-crossbow	item	Launching crossbow
+ref/eq-weapon/lawrence-1917-flamethrower	item	Lawrence 1917 flamethrower
 ref/eq-weapon/light-crank-crossbow	item	Light crank crossbow
 ref/eq-weapon/light-crossbow	item	Light crossbow
 ref/eq-weapon/light-flail	item	Light flail
@@ -8424,7 +8482,10 @@ ref/eq-weapon/lucerne-hammer	item	Lucerne hammer
 ref/eq-weapon/lungchuan-tamo	item	Lungchuan tamo
 ref/eq-weapon/lyddric-essence	item	Lyddric essence
 ref/eq-weapon/m1914-concussion-grenade	item	M1914 grenade (concussion)
+ref/eq-weapon/m1914-fragmentation-grenade	item	M1914 grenade (fragmentation)
+ref/eq-weapon/m1917-chemical-grenade	item	M1917 chemical grenade
 ref/eq-weapon/machete	item	Machete
+ref/eq-weapon/madsen-light-machine-gun	item	Madsen light machine gun
 ref/eq-weapon/mancatcher	item	Mancatcher
 ref/eq-weapon/manople	item	Manople
 ref/eq-weapon/masterwork-silver-dagger	item	Masterwork Silver Dagger
@@ -8439,6 +8500,7 @@ ref/eq-weapon/morningstar	item	Morningstar
 ref/eq-weapon/mosin-nagant-m1891-rifle	item	Mosin-Nagant M1891 rifle
 ref/eq-weapon/mu-spore-secretions	item	Mu spore secretions
 ref/eq-weapon/musket	item	Musket
+ref/eq-weapon/nagant-m1895-revolver	item	Nagant M1895 revolver
 ref/eq-weapon/naginata	item	Naginata
 ref/eq-weapon/net	item	Net
 ref/eq-weapon/nine-ring-broadsword	item	Nine-ring broadsword
@@ -14015,6 +14077,7 @@ ref/ability/trap-sense	rule	Trap Sense
 ref/ability/trapfinding	rule	Trapfinding
 ref/ability/uncanny-dodge	rule	Uncanny Dodge
 ref/ability/variant-channeling	rule	Variant Channeling
+ref/ability/variant-divine-bonds	rule	Variant Divine Bonds
 ref/ability/vows	rule	Monk Vows
 ref/ability/ward-aspects	rule	Ward Aspects
 ref/ability/weapon-groups	rule	Weapon Groups
@@ -15232,6 +15295,7 @@ ref/misc/bedroom	rule	Bedroom
 ref/misc/bell-tower	rule	Bell Tower
 ref/misc/blinded	rule	Blinded
 ref/misc/blocking	rule	Blocking
+ref/misc/blood-spa	rule	Blood Spa
 ref/misc/bonus	rule	Bonus
 ref/misc/book-repository	rule	Book Repository
 ref/misc/brace	rule	Brace
@@ -15286,6 +15350,7 @@ ref/misc/elite-guards	rule	Elite Guards
 ref/misc/elite-soldiers	rule	Elite Soldiers
 ref/misc/emanation	rule	Emanation
 ref/misc/escape-route	rule	Escape Route
+ref/misc/execution-yard	rule	Execution Yard
 ref/misc/exhausted	rule	Exhausted
 ref/misc/experience-points	rule	Experience Points (XP)
 ref/misc/extraordinary-abilities	rule	Extraordinary Abilities (Ex)
@@ -15390,7 +15455,7 @@ ref/misc/statue	rule	Statue
 ref/misc/storage	rule	Storage
 ref/misc/storefront	rule	Storefront
 ref/misc/stunned	rule	Stunned
-ref/misc/summmoning-chamber	rule	Summmoning Chamber
+ref/misc/summmoning-chamber	rule	Summoning Chamber
 ref/misc/sunder	rule	Sunder
 ref/misc/supernatural-abilities	rule	Supernatural Abilities (Su)
 ref/misc/throne-room	rule	Throne Room
@@ -15538,6 +15603,7 @@ ref/rule/altering-existing-items	rule	Altering Existing Items
 ref/rule/altering-feats	rule	Altering Feats
 ref/rule/altering-skill-bonuses	rule	Altering Skill Bonuses
 ref/rule/altering-traits	rule	Altering Traits
+ref/rule/alternate-bestow-curse-effects	rule	Alternate Bestow Curse Effects
 ref/rule/alternate-classes	rule	Alternate Classes
 ref/rule/alternate-cosmologies	rule	Alternate Cosmologies
 ref/rule/alternate-crafting-rules	rule	Alternate Crafting Rules
@@ -15586,6 +15652,7 @@ ref/rule/armor-attunement	rule	Armor Attunement
 ref/rule/armor-class	rule	Armor Class
 ref/rule/armor-for-unusual-creatures	rule	Armor for Unusual Creatures
 ref/rule/armor-glitches	rule	Armor Glitches
+ref/rule/armor-modifications	rule	Armor Modifications
 ref/rule/armor-piece-descriptions	rule	Armor Piece Descriptions
 ref/rule/armor-pieces-and-armor-suits	rule	Armor Pieces and Armor Suits
 ref/rule/armor-pieces-and-proficiency	rule	Armor Pieces and Proficiency
@@ -15690,6 +15757,7 @@ ref/rule/big-and-little-creatures-in-combat	rule	Big and Little Creatures in Com
 ref/rule/binary-mindscapes	rule	Binary Mindscapes
 ref/rule/binding-outsiders	rule	Binding Outsiders
 ref/rule/binding-words	rule	Binding Words
+ref/rule/bindings	rule	Bindings
 ref/rule/birth-circumstances-and-more	rule	Birth Circumstances and More
 ref/rule/black-market-perceptions	rule	Perceptions of Black Markets
 ref/rule/black-market-qualities-disadvantages-feats	rule	Black Market Qualities, Disadvantages, and Feats
@@ -15942,6 +16010,7 @@ ref/rule/concealing-words	rule	Concealing Words
 ref/rule/concealment	rule	Concealment
 ref/rule/concentration	rule	Concentration
 ref/rule/concluding-a-psychic-duel	rule	Concluding a Psychic Duel
+ref/rule/concoctions	rule	Concoctions
 ref/rule/conditions	rule	Conditions
 ref/rule/conflict-and-behavior	rule	Conflict and Behavior
 ref/rule/confrontation	rule	Confrontation
@@ -16058,6 +16127,7 @@ ref/rule/critical-hits	rule	Critical Hits
 ref/rule/critical-hits-and-defense	rule	Critical Hits and Defense
 ref/rule/critical-hits-pu	rule	Critical Hits
 ref/rule/crowd-attitudes	rule	Crowd Attitudes
+ref/rule/cruel-curses	rule	Cruel Curses
 ref/rule/cult-events	rule	Cult Events
 ref/rule/cultural-considerations	rule	Cultural Considerations
 ref/rule/cunning	rule	Cunning
@@ -16337,6 +16407,7 @@ ref/rule/events-ui	rule	Events
 ref/rule/evil-characters	rule	Evil Characters
 ref/rule/evil-overlord	rule	Evil Overlord
 ref/rule/evil-priest	rule	Evil Priest
+ref/rule/evil-spells	rule	Evil Spells
 ref/rule/example-black-markets	rule	Example Black Markets
 ref/rule/example-components	rule	Example Components
 ref/rule/example-heist	rule	Example Heist
@@ -16373,18 +16444,29 @@ ref/rule/extraterrestrial-planes	rule	Extraterrestrial Planes
 ref/rule/extraterrestrials	rule	Extraterrestrials
 ref/rule/eye	rule	Eye
 ref/rule/f-antislavery	rule	Bellflower Network
+ref/rule/f-arcanamirium	rule	Arcanamirium
 ref/rule/f-bards	rule	Kitharodian Academy
 ref/rule/f-clans	rule	Kusari-Gama
 ref/rule/f-gravepath	rule	Whispering Way
+ref/rule/f-green-faith	rule	Green Faith
 ref/rule/f-imperial	rule	Ulfen Guard
+ref/rule/f-lantern-bearers	rule	Lantern Bearers
 ref/rule/f-lawknights	rule	Hellknights
 ref/rule/f-legion	rule	Ninth Battalion
+ref/rule/f-lion-blades	rule	Lion Blades
+ref/rule/f-mendev-crusaders	rule	Mendev Crusaders
 ref/rule/f-merceneries	rule	Bloodstone Swords
 ref/rule/f-old-cults	rule	Old Cults
+ref/rule/f-pathfinder-society	rule	Pathfinder Society
 ref/rule/f-profiteers	rule	Aspis Consortium
 ref/rule/f-profits	rule	Prophets of Kalistrade
+ref/rule/f-razmir	rule	Church of Razmir
+ref/rule/f-red-mantis	rule	Red Mantis Assassins
+ref/rule/f-religious	rule	Religious Factions
 ref/rule/f-second-life	rule	Risen Guard
+ref/rule/f-shackles-pirates	rule	Shackles Pirates
 ref/rule/f-vangard	rule	Eagle Knights
+ref/rule/f-varisian-wanderers	rule	Varisian Wanderers
 ref/rule/face-cards	rule	Face Cards
 ref/rule/facing-and-movement	rule	Facing and Movement
 ref/rule/faction-basics	rule	Faction Basics
@@ -16698,6 +16780,7 @@ ref/rule/hpt-shields	rule	Suit of Shields
 ref/rule/hpt-stars	rule	Suit of Stars
 ref/rule/hpt-swords	rule	Suit of Swords
 ref/rule/human-background	rule	Human
+ref/rule/human-languages-in-place-of-common	rule	Human Languages in Place of Common
 ref/rule/hunger-rules	rule	Hunger Rules
 ref/rule/hybrid-classes	rule	Hybrid Classes
 ref/rule/hybrid-items	rule	Hybrid Magic/Tech Items
@@ -16737,6 +16820,7 @@ ref/rule/infamy-and-disrepute-per-port	rule	Infamy and Disrepute Per Port
 ref/rule/infamy-and-disrepute-scores	rule	Infamy and Disrepute Scores
 ref/rule/infamy-threshold	rule	Infamy Threshold
 ref/rule/infernal-contracts	rule	Infernal Contracts
+ref/rule/infernal-duke-traits	rule	Infernal Duke Traits
 ref/rule/infestations	rule	Infestations
 ref/rule/infiltrate	rule	Infiltrate
 ref/rule/infiltration	rule	Infiltration
@@ -16768,6 +16852,7 @@ ref/rule/intelligence-teams	rule	Intelligence Teams
 ref/rule/intelligent-animals	rule	Intelligent Animals
 ref/rule/intelligent-item-ability-scores	rule	Intelligent Item Ability Scores
 ref/rule/intelligent-item-alignment	rule	Intelligent Item Alignment
+ref/rule/intelligent-item-cohorts	rule	Intelligent Item Cohorts
 ref/rule/intelligent-item-powers	rule	Intelligent Item Powers
 ref/rule/intelligent-items	rule	Intelligent Items
 ref/rule/intense-stratagems	rule	Intense Stratagems
@@ -17026,6 +17111,7 @@ ref/rule/misleading-echoes	rule	Misleading Echoes
 ref/rule/misleading-path	rule	Misleading Path
 ref/rule/mismatched-levels	rule	Mismatched Levels
 ref/rule/mithral	rule	Mithral
+ref/rule/modern-firearms	rule	Modern Firearms
 ref/rule/modify-an-existing-monster	rule	Modify an Existing Monster
 ref/rule/mole	rule	Mole
 ref/rule/monastery-events	rule	Monastery Events
@@ -17080,6 +17166,7 @@ ref/rule/mundane-and-magical-fortune-telling	rule	Mundane and Magical Fortune-Te
 ref/rule/mundane-cosmology	rule	Mundane Cosmology
 ref/rule/music	rule	Music
 ref/rule/music-ha	rule	Music
+ref/rule/mustard-gas	rule	Mustard Gas
 ref/rule/mysteries-and-investigations	rule	Mysteries and Investigations
 ref/rule/mysteries-within-mysteries	rule	Mysteries within Mysteries
 ref/rule/mythic-ascension	rule	Mythic Ascension
@@ -17329,7 +17416,7 @@ ref/rule/positive-energy-plane	rule	Positive Energy Plane
 ref/rule/positive-energy-plane-oa	rule	Positive Energy Plane
 ref/rule/positive-energy-plane-pa	rule	Positive Energy Plane
 ref/rule/positive-ranks	rule	Positive Ranks
-ref/rule/possesed-locations	rule	Possesed Locations
+ref/rule/possesed-locations	rule	Possessed Locations
 ref/rule/possessed	rule	Possessed
 ref/rule/possession	rule	Possession: Overview
 ref/rule/possession-actions	rule	Possession Actions
@@ -17381,7 +17468,7 @@ ref/rule/psychic-manifestations	rule	Psychic Manifestations
 ref/rule/psychological-horror	rule	Psychological Horror
 ref/rule/psychometabolic	rule	Psychometabolic
 ref/rule/pt-1	rule	Random Planes, Demiplanes, and Portal Descriptions
-ref/rule/pt-2	rule	Encounters: Astral, Etheral, and Shadow Planes
+ref/rule/pt-2	rule	Encounters: Astral, Ethereal, and Shadow Planes
 ref/rule/pt-3	rule	Encounters: Aligned Planes
 ref/rule/pt-4	rule	Encounters: Elemental Planes
 ref/rule/publication	rule	Publication
@@ -17791,7 +17878,7 @@ ref/rule/ship-to-ship-combat	rule	Ship-to-Ship Combat
 ref/rule/ships-and-ship-statistics	rule	Ships and Ship Statistics
 ref/rule/ships-in-combat	rule	Ships in Combat
 ref/rule/shop-events	rule	Shop Events
-ref/rule/sibiling	rule	Sibiling
+ref/rule/sibiling	rule	Sibling
 ref/rule/siblings	rule	Siblings
 ref/rule/sickened-conditions	rule	Sickened Conditions
 ref/rule/sickness-double-agent-week-of-pain	rule	Sickness, Double Agent, Week of Pain
@@ -18250,6 +18337,7 @@ ref/rule/the-villains-escape-kit	rule	The Villain's Escape Kit
 ref/rule/the-worlds-reaction	rule	The World's Reaction
 ref/rule/theater-events	rule	Theater Events
 ref/rule/thematic-creepiness	rule	Thematic Creepiness
+ref/rule/themed-monster-cohorts	rule	Themed Monster Cohorts
 ref/rule/thespian	rule	Thespian
 ref/rule/thieves-guild-events	rule	Thieves' Guild Events
 ref/rule/thin-ice	rule	Thin Ice
@@ -18280,7 +18368,8 @@ ref/rule/training-mt	rule	Training
 ref/rule/traits	rule	Traits
 ref/rule/traits-and-other-details	rule	Filling Out the Details
 ref/rule/traits-of-a-plane	rule	Traits of a Plane
-ref/rule/transfering-resources	rule	Transfering Resources
+ref/rule/transcendent-artifacts	rule	Transcendent Artifacts
+ref/rule/transfering-resources	rule	Transferring Resources
 ref/rule/transmutation-uw-1	rule	Transmutation
 ref/rule/transmutation-uw-2	rule	Transmutation
 ref/rule/transparency	rule	Transparency
@@ -18528,6 +18617,7 @@ ref/rule/weapon-descriptions	rule	Weapon Descriptions
 ref/rule/weapon-encumbrance	rule	Weapon Encumbrance and Size
 ref/rule/weapon-encumbrance/teitr	rule	Weapon Encumbrance and Size (The Elephant in the Room)
 ref/rule/weapon-glitches	rule	Weapon Glitches
+ref/rule/weapon-modifications	rule	Weapon Modifications
 ref/rule/weapon-proficiency	rule	Weapon Proficiency (Combat)
 ref/rule/weapon-special-features	rule	Weapon Special Features
 ref/rule/weapon-types	rule	Weapon Types
@@ -18586,7 +18676,7 @@ ref/rule/witch-words	rule	Witch Words
 ref/rule/witchmarket	rule	Witchmarket
 ref/rule/with-limited-magic	rule	With Limited Magic
 ref/rule/withdraw	rule	Withdraw
-ref/rule/withdrawal-effects	rule	Withdrawl Effects
+ref/rule/withdrawal-effects	rule	Withdrawal Effects
 ref/rule/without-accessories	rule	Without Accessories
 ref/rule/wizard	rule	Wizard
 ref/rule/wizard-spells-and-borrowed-spellbooks	rule	Wizard Spells and Borrowed Spellbooks
@@ -19063,7 +19153,7 @@ ref/spelldef/polymorph	rule	Polymorph
 ref/spelldef/ruse	rule	Ruse
 ref/spelldef/scrying	rule	Scrying
 ref/spelldef/shadow-descriptor	rule	Shadow (descriptor)
-ref/spelldef/shadow-subschool	rule	Shadow (subschoool)
+ref/spelldef/shadow-subschool	rule	Shadow (subschool)
 ref/spelldef/sonic	rule	Sonic
 ref/spelldef/summoning	rule	Summoning
 ref/spelldef/teleportation	rule	Teleportation
@@ -19398,6 +19488,7 @@ ref/template/cleric	template	Cleric
 ref/template/colour-blighted	template	Colour-Blighted
 ref/template/commando-construct	template	Commando Construct
 ref/template/counterpoised	template	Counterpoised
+ref/template/crystal-creature	template	Crystal Creature
 ref/template/cursed-lord	template	Cursed Lord
 ref/template/cytillesh-zombie	template	Cytillesh Zombie
 ref/template/dark	template	Dark
@@ -19431,6 +19522,7 @@ ref/template/first-world-creature	template	First World Creature
 ref/template/fleshwarped-creature	template	Fleshwarped Creature
 ref/template/floodslain	template	Floodslain
 ref/template/foo-creature	template	Foo Creature
+ref/template/forsaken-lich	template	Forsaken Lich
 ref/template/frostfallen-creature	template	Frostfallen Creature
 ref/template/fungal-creature	template	Fungal Creature
 ref/template/fungoid	template	Fungoid
@@ -19551,6 +19643,7 @@ ref/trait/artifact-hunter-isp	trait	Artifact Hunter (ISP)
 ref/trait/artist-of-battle-in-all-forms	trait	Artist of Battle in All Forms
 ref/trait/attuned-to-the-ancestors-guild-guide-8-0	trait	Attuned to the Ancestors (Guild Guide 8.0)
 ref/trait/attuned-to-the-ancestors-organized-play-4-3	trait	Attuned to the Ancestors (Organized Play 4.3)
+ref/trait/azlanti-inheritor-humans-of-golarion	trait	Azlanti Inheritor (Humans of Golarion)
 ref/trait/azlanti-scholar-hftf	trait	Azlanti Scholar (HFtF)
 ref/trait/azlanti-scholar-roapg	trait	Azlanti Scholar (RoAPG)
 ref/trait/bad-reputation	trait	Bad Reputation
@@ -19696,7 +19789,7 @@ ref/trap/camouflaged-spiked-pit-trap	trap	Camouflaged Spiked Pit Trap
 ref/trap/chamber-of-blades-trap	trap	Chamber of Blades Trap
 ref/trap/clam-clamp	trap	Clam Clamp
 ref/trap/cone-of-cold-trap	trap	Cone of Cold Trap
-ref/trap/crushing-cage-tarp	trap	Crushing Cage Tarp
+ref/trap/crushing-cage-tarp	trap	Crushing Cage Trap
 ref/trap/crushing-stone-trap	trap	Crushing Stone Trap
 ref/trap/deadfall	trap	Deadfall
 ref/trap/deadly-spear-trap	trap	Deadly Spear Trap

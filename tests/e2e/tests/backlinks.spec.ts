@@ -79,6 +79,23 @@ async function results(page: Page) {
 const limit = (page: Page) => page.locator(".search-limit");
 const current = (page: Page) => searchStrip(page).locator('[aria-current="true"] > span:first-child');
 
+async function openPanel(page: Page, id: string) {
+  const panel = page.locator(`#${id}`);
+  await expect(panel).toBeVisible();
+  if (!(await panel.evaluate((el) => (el as HTMLDetailsElement).open))) {
+    await panel.locator("> summary").click();
+  }
+  await expect(panel).toHaveJSProperty("open", true);
+  return panel;
+}
+
+async function resultIds(page: Page) {
+  await expect(page.locator(".results .hit-link").first()).toBeVisible();
+  return page.locator(".results .hit-link").evaluateAll((links) =>
+    links.map((link) => decodeURIComponent(link.getAttribute("href")!.replace("#/entry/", "").split("?")[0])),
+  );
+}
+
 installedTest("Mentioned in opens only the counted printings offline and keeps the open choices on Back", async ({ page, context }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await installLibrary(page);
@@ -296,6 +313,133 @@ installedTest("The count on the entry is the count of the results while some boo
     await more.click();
     await expect.poll(() => results(page)).toBe(before + hidden);
   }
+});
+
+installedTest("Mentioned in keeps only sections from active books", async ({ page }) => {
+  await installLibrary(page);
+  await writeMeta(page, "disabled_books", []);
+  await page.reload();
+  await waitReady(page);
+
+  // All books: Life contributes Combat Healer to Battle, Core Rulebook contributes Fast Movement
+  // to Barbarian, and Weapon Groups keeps several active headings at once.
+  await page.goto("#/entry/ref/mystery/battle");
+  let panel = await openPanel(page, "entry-backlinks");
+  await expect(panel.locator('a[href="#/entry/ref/mystery/battle?a=combat-healer"]')).toHaveCount(1);
+  await page.goto("#/entry/ref/class/barbarian");
+  panel = await openPanel(page, "entry-backlinks");
+  const sections = panel.locator(".ref-line:has(#entry-backlinks-sections)");
+  await expect(sections).toContainText("Fast Movement");
+  await page.goto("#/entry/ref/ability/weapon-groups");
+  panel = await openPanel(page, "entry-backlinks");
+  await expect(panel.locator('a[href="#/entry/ref/ability/weapon-groups?a=sec-axes"]')).toHaveCount(1);
+  await expect(panel.locator('a[href="#/entry/ref/ability/weapon-groups?a=sec-bows"]')).toHaveCount(1);
+
+  // Advanced Player's Guide off: Battle keeps active sources but loses Life's heading; Life
+  // keeps active sources and has no headings of its own.
+  await writeMeta(page, "disabled_books", ["advanced-players-guide"]);
+  await page.reload();
+  await waitReady(page);
+  await page.goto("#/entry/ref/mystery/battle");
+  panel = await openPanel(page, "entry-backlinks");
+  await expect(panel.locator(".ref-line, a.ref-more").first()).toBeVisible();
+  await expect(panel.locator('a[href="#/entry/ref/mystery/battle?a=combat-healer"]')).toHaveCount(0);
+  await expect(panel.locator("#entry-backlinks-sections")).toHaveCount(0);
+  await page.goto("#/entry/ref/mystery/life");
+  panel = await openPanel(page, "entry-backlinks");
+  await expect(panel.locator(".ref-line, a.ref-more").first()).toBeVisible();
+  await expect(panel.locator("#entry-backlinks-sections")).toHaveCount(0);
+
+  // Other books can still link to these classes. Only the sections they cite should remain.
+  await writeMeta(page, "disabled_books", ["core-rulebook"]);
+  await page.reload();
+  await waitReady(page);
+  for (const id of ["ref/class/barbarian", "ref/class/ranger"]) {
+    await page.goto(`#/entry/${id}`);
+    const mentions = await openPanel(page, "entry-backlinks");
+    await expect(mentions.locator(".ref-line, a.ref-more").first()).toBeVisible();
+    const anchors = new Set<string>();
+    for (const { source, anchor } of backlinks.get(id)!) {
+      const books = corpus.entries.get(source)!.source_ids;
+      if (anchor && books.some(book => book !== "core-rulebook")) anchors.add(anchor);
+    }
+    const headings = mentions.locator('ul[aria-labelledby="entry-backlinks-sections"] a');
+    await expect(headings).toHaveCount(anchors.size);
+    for (const anchor of anchors) {
+      await expect(mentions.locator(`a[href="#/entry/${id}?a=${anchor}"]`)).toHaveCount(1);
+    }
+    await expect(mentions.locator("#entry-backlinks-sections")).toHaveCount(anchors.size ? 1 : 0);
+  }
+});
+
+installedTest("Mentioned in follows revised feat text and restores the original when the book is off", async ({ page }) => {
+  await installLibrary(page);
+  await writeMeta(page, "disabled_books", []);
+  await page.reload();
+  await waitReady(page);
+
+  // The revised feat's forward panel lists its effective links; the original disclosure still
+  // holds the old Weapon Focus link.
+  await page.goto("#/entry/ref/feat/point-blank-master");
+  let refs = await openPanel(page, "entry-references");
+  await expect(refs.locator('a[href="#/entry/ref/ability/weapon-groups"]')).toHaveCount(1);
+  await expect(refs.locator('a[href="#/entry/ref/feat/weapon-specialization"]')).toHaveCount(1);
+  await expect(refs.locator('a[href="#/entry/ref/feat/weapon-focus"]')).toHaveCount(0);
+  const original = page.locator("details.rel-original");
+  await original.locator("summary").click();
+  await expect(original.locator('a[href="#/entry/ref/feat/weapon-focus"]')).toBeVisible();
+
+  // Weapon Focus no longer counts or lists Point-Blank Master, while Weapon Groups does, once
+  // per base feat even with an active revision.
+  await page.goto("#/entry/ref/feat/weapon-focus");
+  const panel = await openPanel(page, "entry-backlinks");
+  const feats = panel.locator("a.ref-more").filter({ hasText: /^Feats/ });
+  await expect(feats).toHaveAccessibleName("Feats 13, search the entries that mention this one");
+  await page.goto("#/search?kind=feat&mentions=ref/feat/weapon-focus");
+  await expect.poll(() => results(page)).toBe(13);
+  expect(await resultIds(page)).not.toContain("ref/feat/point-blank-master");
+  await page.goto("#/search?kind=feat&mentions=ref/ability/weapon-groups");
+  await expect.poll(() => results(page)).toBe(24);
+  const groupHits = await resultIds(page);
+  expect(groupHits).toContain("ref/feat/point-blank-master");
+  expect(groupHits).toContain("ref/feat/weapon-focus");
+  expect(groupHits.filter((id) => id === "ref/feat/weapon-focus")).toHaveLength(1);
+  expect(groupHits.some((id) => id.endsWith("/teitr"))).toBe(false);
+
+  // Direct forward search limit follows the effective links too.
+  await page.goto("#/search?mentioned-in=ref/feat/point-blank-master");
+  await expect.poll(() => results(page)).toBe(2);
+  const forwardHits = await resultIds(page);
+  expect(forwardHits.sort()).toEqual(["ref/ability/weapon-groups", "ref/feat/weapon-specialization"]);
+
+  // Removal and merger notices keep their links in reverse searches.
+  await page.goto("#/search?q=power%20attack&kind=feat&mentions=ref/rule/combat-errata");
+  await expect(page.locator('a.hit-link[href="#/entry/ref/feat/power-attack"]')).toBeVisible();
+  await page.goto("#/search?q=mobility&kind=feat&mentions=ref/feat/dodge");
+  await expect(page.locator('a.hit-link[href="#/entry/ref/feat/mobility"]')).toBeVisible();
+
+  // Turning the feat revisions book off restores the original links everywhere.
+  await writeMeta(page, "disabled_books", ["the-elephant-in-the-room-feat-taxes-in-pathfinder"]);
+  await page.reload();
+  await waitReady(page);
+  await page.goto("#/entry/ref/feat/point-blank-master");
+  refs = await openPanel(page, "entry-references");
+  await expect(refs.locator('a[href="#/entry/ref/feat/weapon-focus"]')).toHaveCount(1);
+  await expect(refs.locator('a[href="#/entry/ref/ability/weapon-groups"]')).toHaveCount(0);
+  await page.goto("#/entry/ref/feat/weapon-focus");
+  const restored = await openPanel(page, "entry-backlinks");
+  await expect(restored.locator("a.ref-more").filter({ hasText: /^Feats/ }))
+    .toHaveAccessibleName("Feats 14, search the entries that mention this one");
+  await page.goto("#/search?kind=feat&mentions=ref/feat/weapon-focus");
+  await expect.poll(() => results(page)).toBe(14);
+  expect(await resultIds(page)).toContain("ref/feat/point-blank-master");
+  await page.goto("#/search?mentioned-in=ref/feat/point-blank-master");
+  await expect.poll(() => results(page)).toBe(3);
+  expect((await resultIds(page)).sort()).toEqual([
+    "ref/ability/combat-styles",
+    "ref/feat/weapon-focus",
+    "ref/feat/weapon-specialization",
+  ]);
 });
 
 installedTest("An address that limits the search to nothing says why and never lists every entry", async ({ page }) => {

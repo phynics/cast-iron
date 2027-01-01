@@ -864,7 +864,7 @@ installedTest("An open kind with filters links to its full list, limited to the 
 });
 
 installedTest("A book of up to 30 entries is one list in page order, under its kinds, with no strip and no find field", async ({ page }) => {
-  const id = "pathfinder-82-secrets-of-the-sphinx";
+  const id = "pathfinder-131-the-reapers-right-hand";
   const held = corpus.catalog.entries.filter((stub: any) => isMember(stub, id));
   expect(held.length).toBeLessThanOrEqual(30);
   expect(kindsOf(id).length).toBeGreaterThan(1);

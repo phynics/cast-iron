@@ -141,6 +141,13 @@ impl RevisionView {
         self.by_base.get(base).is_some_and(|rows| rows.len() > 1)
     }
 
+    /// True when a single revised text is in force for `base`, so its printed body no longer
+    /// supplies the references of the page. A removed or merged revision, competing revisions,
+    /// and an inactive revision keep the base's own links.
+    pub fn replaces_body(&self, base: &EntryId) -> bool {
+        self.in_force(base).is_some_and(ActiveRevision::is_revised)
+    }
+
     /// True for a revision that [`effective_hits`] folds into its base, when the base is `listed`
     /// too. A count over the same entries leaves such a revision out, so the pair counts once and a
     /// revision without its base still counts.
@@ -172,9 +179,7 @@ impl RevisionView {
                 if let Some(source) = &active.source {
                     *rows.removed_by_source.entry(source.clone()).or_default() += 1;
                 }
-            } else if self
-                .in_force(&active.base)
-                .is_some_and(ActiveRevision::is_revised)
+            } else if self.replaces_body(&active.base)
                 && let Some(source) = &active.source
             {
                 rows.effective_source

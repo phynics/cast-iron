@@ -84,6 +84,10 @@ pub fn LinkPanel(
                 }
             },
         };
+        let links = match way {
+            Way::Mentions => linked::source_links(&library, links).await,
+            Way::MentionedIn => linked::active_links(&library, links),
+        };
         let kinds = linked::lines(&library, &links).await;
         let sections = match way {
             Way::Mentions => sections(&links, &headings),

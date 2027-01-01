@@ -3,7 +3,9 @@
 #
 # One [[release]] block per release, newest first:
 #
-#   version  the app version. The first block has the workspace version of Cargo.toml.
+#   version  the app version. The first block that has one has the workspace version of Cargo.toml.
+#            A library release (a new library under the live app) has no `version` and no `app`,
+#            and a higher `corpus` than the block below (docs/releasing.md).
 #   date     the day of the release, YYYY-MM-DD. Only the newest block can be without one,
 #            until the pull request that prepares its release adds it.
 #   corpus   the corpus tag that the release ships (`tag` in sources/corpus.toml).
@@ -19,7 +21,7 @@
 
 [[release]]
 version = "1.9.0"
-corpus = "v1.2.2"
+corpus = "v1.2.10"
 app = [
   "Install and manage a local rules language pack offline from Reading settings.",
   "Translated spells show each statistic once. EN marks English fallback, and the book button opens the original.",
@@ -28,6 +30,144 @@ app = [
   "When a translated name matches a revised rule, search filters include choices from that printing.",
 ]
 library = []
+
+[[release]]
+date = "2027-01-01"
+corpus = "v1.2.10"
+library = [
+  "Archetypes that add to a class feature now show that they alter it.",
+  "The four archetypes for former clerics, druids, monks and paladins now say how the character can atone.",
+  "Six wayfinders now say that they have the abilities of a basic wayfinder.",
+  "Thirteen prestige classes now say that they give no additional weapon or armor proficiencies.",
+  "Fiendish Obedience now gives the spell level and caster level of its boons.",
+  "The Monster Advancement table now shows the right attack bonus change for challenge rating 2.",
+  "The Death Slayer and Rivethun Emissary tables now say that their levels advance a spellcasting class.",
+  "About twenty-five wrong links are corrected or removed.",
+]
+
+[[release]]
+version = "1.8.8"
+date = "2027-01-01"
+corpus = "v1.2.9"
+app = [
+  "A link that you open right after typing in a search or filter field now always opens.",
+]
+library = []
+
+[[release]]
+version = "1.8.7"
+date = "2027-01-01"
+corpus = "v1.2.9"
+app = []
+library = [
+  "Every entry of the Advanced Player’s Guide, Ultimate Magic, Ultimate Combat and Advanced Class Guide was compared with print again, and the errors found are corrected.",
+  "The rules now say that a barbarian can choose only one group of totem powers and one of blood rage powers.",
+  "Cackle now says that it works once per round and only on creatures that hear the witch.",
+  "The eidolon page now explains how evolutions work.",
+  "Archetypes that alter a class feature without replacing it now say so.",
+  "The piecemeal armor tables and the adamantine gate now show the printed values.",
+  "The Technomancer, Soul Warden, Genie Binder and Chernasardo Warden tables have corrected saves and attack bonuses.",
+  "Animated objects now show their caster level, crafting requirements and cost.",
+  "Create Pit, Greater Contagion, Shared Wrath and other spells have corrected text, spell resistance, descriptors or summaries.",
+  "Rules that lost a printed page reference now link to the rule instead.",
+]
+
+[[release]]
+version = "1.8.6"
+date = "2026-12-31"
+corpus = "v1.2.8"
+app = []
+library = [
+  "Every Core Rulebook feat, spell, class, race, skill and rule was compared with print again and corrected.",
+  "About 200 printed rules that no page had are now included, and about 90 new pages.",
+  "Dispel Good, Law and Chaos now name the right targets.",
+  "Weapon Finesse now includes the elven curve blade.",
+  "The rules tables now give the right monk starting wealth and brawler skill ranks.",
+  "Rules and classes from later books now stand apart in Core Rulebook tables and name their book.",
+  "72 more of Paizo’s official answers are applied, and some missed errata.",
+  "More than 100 spells have corrected descriptors, ranges, durations, targets or other details.",
+  "Spell lists now include missing classes, and wrong red mantis assassin levels are gone.",
+  "Many creatures now state their extra maneuver values and mark their bonus feats.",
+  "Many poisons, diseases and curses now show all their damage, saves and onset times.",
+  "Animal companion pages now say that +2 Dexterity and Constitution can replace an advancement.",
+  "Paladin mercies now state their minimum level and when a condition returns.",
+  "Archetype lists on class pages now agree with the archetypes.",
+  "The Stalwart Defender has its AC bonus again.",
+  "Items with several versions now show the text, price and weight of each version.",
+  "The Stygian metamagic rods weigh 5 lbs. again.",
+  "Traits and feats now state missing alignment, region and type requirements.",
+  "All 24 factions of the Faction Guide are now included.",
+  "The werespider, the werewasp and 23 sample creatures of templates are now included.",
+  "Kinetic blasts and defense talents now show a dash instead of level 0.",
+  "Links that opened a different thing with the same name now open the right one.",
+  "More than 1,300 page references now name the page that holds the text.",
+  "About 170 spelling errors are corrected.",
+]
+
+[[release]]
+version = "1.8.5"
+date = "2026-12-31"
+corpus = "v1.2.6"
+app = [
+  "The license notices now say which three Rust libraries publish no copyright line.",
+]
+library = [
+  "Weapon and armor special abilities now show the crafting cost that their book prints.",
+  "Cursed items now list the magic items they can come from instead of calling them requirements.",
+  "Magic artifacts now say whether they are major or minor, where a source does.",
+  "Figurines of wondrous power now show their own crafting requirements and link to the right creatures.",
+  "The lesser, normal and greater Stygian metamagic rods weigh 1 lb.",
+  "The random tables for foot, hand and rod items have their missing names, prices and ranges back.",
+  "Elementals now list their language.",
+  "Templates now say in one line whether they are acquired, inherited or simple.",
+  "Monster spell lists now name the spellcasting class where their book does.",
+  "The norn is immune to cold, and no longer to energy drain and negative energy.",
+  "The Blue Warder carries a potion of cure moderate wounds.",
+  "Matravash now grants the River subdomain.",
+  "Desert Child is open to characters from any desert, not only from Thuvia.",
+  "Grow Plant Creature now says which plants you can create.",
+  "Possess Location and Possess Object now say that their targets get no daily save.",
+  "The duergar poison spellscorch now shows its effect.",
+  "The rules for armor and weapon modifications from Adventurer’s Armory 2 are now included.",
+  "Four feats now have their printed name, Unusual Origin.",
+  "The vampire encounters from the Monster Codex have their descriptions back.",
+  "Eighteen feats now show their Benefit line and its one-line summary.",
+  "Links, wording and page references are corrected in many other entries.",
+]
+
+[[release]]
+version = "1.8.4"
+date = "2026-12-31"
+corpus = "v1.2.5"
+app = [
+  "On narrow screens, Back from an Attack routine rule returns keyboard focus to the link in the roll.",
+  "Mentioned in now leaves out section headings that only entries from inactive books link to.",
+  "Mentioned in and its search results now follow the revised text of a feat.",
+]
+library = [
+  "Symbol of Laughter now lists the 1,000 gp material cost.",
+  "The Juju mystery separates its two printings so you can tell which spells and revelations go together.",
+  "The insanity tables now link to the original rules for each condition.",
+  "Class options, spells and equipment now link to more of the abilities and items they mention.",
+  "Groetus’s entry now states the restriction on his clerics.",
+  "The Hellknight Orders index now summarizes each order’s focus.",
+  "The Sorcerer Bloodlines index clarifies Wildblooded rules and corrects the Aerial mutation name.",
+  "Order of the Chain and Boarded in Mediogalti now cite the correct pages.",
+  "The Ranger archetype tables now show every ability each archetype changes.",
+  "The Ranger archetype tables no longer list Jungle Lord and Sword-Devil, which are not in the library.",
+  "The Ranger page now counts Bow Nomad’s combat style change and the spell changes of Witchguard and Nirmathi Irregular.",
+  "Thirteen races gain their missing Shifter favored class options.",
+  "The Shadow Caller archetype now includes its own shadow creature template.",
+  "Several earth glide and lightning arc links now open that ability instead of a spell.",
+  "The Stygian rod weighs 1 lb.",
+  "The Pickpocket’s touch and flat-footed AC are both 12.",
+  "Aldori Dueling Mastery is no longer listed under the Pathfinder Campaign Setting, whose version differs.",
+  "Alchemical power components now leave open whether dragon’s gut and odor stalk are components or focuses.",
+  "New notes explain unclear or conflicting rules for Abadar, Besmara, the geist and the fire veela.",
+  "Domain pages now say that their short lists of deities are examples.",
+  "The entries for Geryon, Shelyn and Ydersius now explain their special spells more clearly.",
+  "Page references are corrected for sea creatures, alchemical reagents and other entries.",
+]
 
 [[release]]
 version = "1.8.3"

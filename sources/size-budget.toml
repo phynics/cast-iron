@@ -201,5 +201,9 @@ largest_file_bytes = 30860000
 # Checking offline readiness and repairing app files, verifying restore records,
 # and fixing attack calculations (#1352) add 7,929 bytes over the 1.8.0 candidate
 # at cd8af430. Measured 5,616,245 bytes. The reviewed limit leaves 2,055 bytes.
-# During early v2 development, report WASM size without enforcing the former 5,618,300-byte cap.
+# Restoring focus to the rule link in a reopened attack roll (#1388) measures 5,618,307 bytes.
+# Version 1.8.5 (#1418) measures 5,624,694 bytes, 6,698 over 1.8.4, with one function less. The web
+# code has only a changed comment: the version goes into the symbol hashes, and the compiler then
+# inlines and orders the same code in another way. Keep about 4 KB of room for that.
+# During early v2 development, report WASM size without enforcing a cap.
 wasm_bytes = "report-only"

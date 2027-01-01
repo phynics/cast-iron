@@ -5,6 +5,12 @@
     release-archive.py prepared PAGE INPUT VERSION OUTDIR   # PAGE: the file of cargo xtask single-file
     release-archive.py check VERSION                # the GitHub release holds all files
 
+A library release (a new library under the live app version) takes `--library CORPUS_TAG` in each of
+the three. The files are then `cast-iron-site-vVERSION-library-CORPUS_TAG.tar` and
+`prepared-cast-iron-VERSION-library-CORPUS_TAG.zip`, in the GitHub release `library-CORPUS_TAG`.
+`build` then also takes `--app-archive`, the archive of vVERSION, and fails when a file outside
+`content/` differs from it.
+
 `build` checks every library file against `content/manifest.json`, adds a README and the license and
 notice files, and writes `cast-iron-site-vVERSION.tar` and its `.sha256`. The same site gives the same
 bytes. The tar is not compressed, so the bytes do not depend on a zlib version, and the library is
@@ -141,6 +147,15 @@ def notices(files, manifest):
     return ("\n\n".join(blocks) + "\n").encode()
 
 
+def label(version, library=None):
+    """What names a release in its files: the app version, and for a library release the corpus tag."""
+    return version if library is None else f"{version}-library-{library}"
+
+
+def release_tag(version, library=None):
+    return f"v{version}" if library is None else f"library-{library}"
+
+
 def readme(version, manifest, base):
     # A relative build keeps the folder of the earlier archives, so the same command gives the
     # same address, and with it the library that a browser already holds there.
@@ -213,12 +228,12 @@ def write_archive(path, members):
                 tar.addfile(info)
 
 
-def archive_name(version):
-    return f"cast-iron-site-v{version}.tar"
+def archive_name(version, library=None):
+    return f"cast-iron-site-v{label(version, library)}.tar"
 
 
-def prepared_name(version):
-    return f"prepared-cast-iron-{version}.zip"
+def prepared_name(version, library=None):
+    return f"prepared-cast-iron-{label(version, library)}.zip"
 
 
 def write_digest(path):
@@ -228,10 +243,13 @@ def write_digest(path):
     return digest
 
 
-def released_site(source, version):
-    """The files and the manifest of the site, which must be the site of `version`."""
+def released_site(source, version, library=None):
+    """The files and the manifest of the site, which must be the site of `version`. A library
+    release must hold the library of the corpus `library`."""
     files = read_site(source)
     manifest = verify_library(files)
+    if library is not None and manifest.get("corpus_tag") != library:
+        raise ArchiveError(f"The site holds the library of {manifest.get('corpus_tag')}, not {library}")
     # v1.0.0 has no list of its releases.
     if "changelog.json" in files:
         built = json.loads(files["changelog.json"])[0]["version"]
@@ -240,8 +258,21 @@ def released_site(source, version):
     return files, manifest
 
 
-def build_prepared(page, source, version, output):
-    site, _ = released_site(source, version)
+def same_app(files, app_archive, version, folder):
+    """A library release publishes the app of `version` again: every file outside content/."""
+    prefix = f"cast-iron-{version}/{folder}/"
+    app = {name[len(prefix):]: data for name, data in read_site(app_archive).items() if name.startswith(prefix)}
+    if not app:
+        raise ArchiveError(f"{app_archive} is not the site archive of version {version}")
+    wanted, held = ({name: data for name, data in side.items() if not name.startswith("content/")}
+                    for side in (app, files))
+    differ = sorted(name for name in wanted.keys() | held.keys() if wanted.get(name) != held.get(name))
+    if differ:
+        raise ArchiveError(f"The app differs from that of v{version} in: " + ", ".join(differ[:5]))
+
+
+def build_prepared(page, source, version, output, library=None):
+    site, _ = released_site(source, version, library)
     held = library_reader.page_files(page)
     app = held.pop("app.wasm", b"")
     if not app.startswith(b"\0asm"):
@@ -256,7 +287,7 @@ def build_prepared(page, source, version, output):
 
     output = Path(output)
     output.mkdir(parents=True, exist_ok=True)
-    path = output / prepared_name(version)
+    path = output / prepared_name(version, library)
     info = zipfile.ZipInfo(path.with_suffix(".html").name, (1980, 1, 1, 0, 0, 0))
     info.create_system, info.external_attr = 3, 0o100644 << 16
     with zipfile.ZipFile(path, "w") as archive:
@@ -264,11 +295,15 @@ def build_prepared(page, source, version, output):
     return path, write_digest(path)
 
 
-def build(source, version, output, licenses):
-    files, manifest = released_site(source, version)
+def build(source, version, output, licenses, library=None, app_archive=None):
+    files, manifest = released_site(source, version, library)
     base = base_path(files)
-    top = f"cast-iron-{version}"
+    top = f"cast-iron-{label(version, library)}"
     site = "cast-iron" if base is None else base.strip("/") or "site"
+    if library is not None:
+        if app_archive is None:
+            raise ArchiveError("A library release needs the site archive of its app version")
+        same_app(files, app_archive, version, site)
     members = {f"{top}/{site}/{name}": data for name, data in files.items()}
     extra = {"README.txt": readme(version, manifest, base), "NOTICE.txt": notices(files, manifest), **licenses}
     for name, data in extra.items():
@@ -278,29 +313,31 @@ def build(source, version, output, licenses):
 
     output = Path(output)
     output.mkdir(parents=True, exist_ok=True)
-    path = output / archive_name(version)
+    path = output / archive_name(version, library)
     write_archive(path, members)
     return path, write_digest(path)
 
 
-def missing_assets(version, names):
-    files = [archive_name(version)]
+def missing_assets(version, names, library=None):
+    files = [archive_name(version, library)]
     if tuple(map(int, version.split("."))) >= FIRST_PREPARED:
-        files.append(prepared_name(version))
+        files.append(prepared_name(version, library))
     return [name for file in files for name in (file, file + ".sha256") if name not in names]
 
 
-def check(version):
+def check(version, library=None):
+    tag = release_tag(version, library)
     result = subprocess.run(
-        ["gh", "release", "view", f"v{version}", "--repo", REPOSITORY, "--json", "assets"],
+        ["gh", "release", "view", tag, "--repo", REPOSITORY, "--json", "assets"],
         capture_output=True, text=True,
     )
     if result.returncode:
-        raise ArchiveError(f"Cannot read the release v{version}: {result.stderr.strip()}")
-    missing = missing_assets(version, {asset["name"] for asset in json.loads(result.stdout)["assets"]})
+        raise ArchiveError(f"Cannot read the release {tag}: {result.stderr.strip()}")
+    names = {asset["name"] for asset in json.loads(result.stdout)["assets"]}
+    missing = missing_assets(version, names, library)
     if missing:
-        raise ArchiveError(f"The release v{version} does not hold: {', '.join(missing)}")
-    print(f"The release v{version} holds its archives and their hash files.")
+        raise ArchiveError(f"The release {tag} does not hold: {', '.join(missing)}")
+    print(f"The release {tag} holds its archives and their hash files.")
 
 
 def version_number(text):
@@ -310,6 +347,12 @@ def version_number(text):
     return found.group(1)
 
 
+def corpus_tag(text):
+    if not re.fullmatch(r"v\d+\.\d+\.\d+", text):
+        raise argparse.ArgumentTypeError(f"not a corpus tag such as v1.2.10: {text}")
+    return text
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     commands = parser.add_subparsers(dest="command", required=True)
@@ -317,7 +360,8 @@ def main():
     build_parser.add_argument("input", help="the Pages artifact.tar or the folder of a built site")
     build_parser.add_argument("version", type=version_number)
     build_parser.add_argument("output", help="the folder for the two files")
-    build_parser.add_argument("--ref", help="where LICENSE and LICENSES/ come from (default: the version's tag)")
+    build_parser.add_argument("--ref", help="where LICENSE and LICENSES/ come from (default: the release's tag)")
+    build_parser.add_argument("--app-archive", help="with --library: the site archive of the app version")
     prepared_parser = commands.add_parser("prepared", help="write the zip of the single HTML file and its hash file")
     prepared_parser.add_argument("page", help="the file that cargo xtask single-file wrote")
     prepared_parser.add_argument("input", help="the site of the same release: the Pages artifact.tar or a folder")
@@ -325,16 +369,20 @@ def main():
     prepared_parser.add_argument("output", help="the folder for the two files")
     check_parser = commands.add_parser("check", help="fail when the GitHub release lacks the files")
     check_parser.add_argument("version", type=version_number)
+    for command in (build_parser, prepared_parser, check_parser):
+        command.add_argument("--library", type=corpus_tag, help="the corpus tag of a library release")
     args = parser.parse_args()
+    if args.command == "build" and (args.library is None) != (args.app_archive is None):
+        parser.error("--library and --app-archive go together")
     try:
         if args.command == "check":
-            check(args.version)
+            check(args.version, args.library)
         elif args.command == "prepared":
-            path, digest = build_prepared(args.page, args.input, args.version, args.output)
+            path, digest = build_prepared(args.page, args.input, args.version, args.output, args.library)
             print(f"{digest}  {path}")
         else:
-            licenses = git_licenses(args.ref or f"v{args.version}")
-            path, digest = build(args.input, args.version, args.output, licenses)
+            licenses = git_licenses(args.ref or release_tag(args.version, args.library))
+            path, digest = build(args.input, args.version, args.output, licenses, args.library, args.app_archive)
             print(f"{digest}  {path}")
     except (ArchiveError, OSError, tarfile.TarError, ValueError, KeyError, zlib.error) as error:
         print(f"release-archive: {error!r}" if isinstance(error, KeyError) else f"release-archive: {error}", file=sys.stderr)

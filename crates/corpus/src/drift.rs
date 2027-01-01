@@ -121,13 +121,15 @@ fn normalize(text: &str) -> String {
 /// The field uses the corpus spelling (`magical beast`; `magicalBeast` before
 /// phynics/cast-iron-data#287), while the body keeps the printed spelling (`Magical Beast`), so
 /// case, spaces, and punctuation do not decide the comparison. The
-/// Technology Guide prints `Type: Intelligence` for its sample AIs, but the book states that an
-/// artificial intelligence counts as a construct for every effect that targets creature type; the
+/// Technology Guide gives its sample AIs the type artificial intelligence (`Intelligence` in data up
+/// to v1.2.5), but the book states that an artificial intelligence counts as a construct for every effect that targets creature type; the
 /// corpus records the type that the rules use, so `construct` agrees with that row.
 fn creature_type_agrees(field: &str, source: &str) -> bool {
     let field = creature_type_key(field);
     let source = creature_type_key(source);
-    field == source || (field == "construct" && source == "intelligence")
+    field == source
+        || (field == "construct"
+            && matches!(source.as_str(), "intelligence" | "artificialintelligence"))
 }
 
 /// A creature type reduced to letters and digits, so `Magical Beast`, `magical beast` and
@@ -1510,16 +1512,18 @@ mod tests {
 
     #[test]
     fn an_artificial_intelligence_agrees_with_construct() {
-        let entry = base(
-            "ref/monster/ai",
-            EntryKind::Creature,
-            TypedFields::Creature(Box::new(CreatureFields {
-                creature_type: Some("construct".into()),
-                ..Default::default()
-            })),
-            vec![statblock(vec![row("Type", "Intelligence")])],
-        );
-        assert!(find_drift(&stored(entry)).is_empty());
+        for printed in ["Intelligence", "artificial intelligence"] {
+            let entry = base(
+                "ref/monster/ai",
+                EntryKind::Creature,
+                TypedFields::Creature(Box::new(CreatureFields {
+                    creature_type: Some("construct".into()),
+                    ..Default::default()
+                })),
+                vec![statblock(vec![row("Type", printed)])],
+            );
+            assert!(find_drift(&stored(entry)).is_empty(), "{printed}");
+        }
     }
 
     #[test]

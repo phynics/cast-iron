@@ -1987,6 +1987,13 @@ pub fn current_hash() -> String {
         .unwrap_or_default()
 }
 
+/// Whether the address already names another page than `shown`, the route on screen. A link changes
+/// the address one event before the page follows. A write that waited for the end of the typing must
+/// not land in that gap: it would replace the page that the reader opens.
+pub fn is_leaving(shown: &Route) -> bool {
+    *shown != Route::parse(&current_hash())
+}
+
 /// The DOM id of the Updates section on Settings.
 pub const UPDATES_SECTION_ID: &str = "set-updates";
 
@@ -2475,7 +2482,7 @@ fn row_in_view() -> Option<Control> {
             let place = link.get_bounding_client_rect();
             place.height() > 0.0 && place.top() >= top && place.top() < bottom
         })
-        .and_then(|link| control_of(&link, true))
+        .and_then(|link| control_of(&link, true, ""))
 }
 
 /// Asks that the navigation to `route`, which follows at once, opens at `place` (#921).
@@ -2724,24 +2731,44 @@ fn settle() {
 /// The index of a long page (`views::page_index`), as a selector.
 const PAGE_INDEX: &str = ".page-index";
 
-/// The link or button that a click is on, unless it is in a dialog: that is gone when the reader
-/// comes back to the page.
+const SHEET_RETURN: &str = "dialog.tool-sheets .tool-sheet:not([hidden]) .attack-sums > div";
+
+/// The link or button that a click is on. Inside dialogs, only links in sheets rebuilt on
+/// return can keep their place.
 fn pressed_control(click: &web_sys::Event) -> Option<Control> {
     use wasm_bindgen::JsCast;
     let target = click.target()?.dyn_into::<web_sys::Element>().ok()?;
     let pressed = target.closest("a[href], button[id]").ok()??;
-    if pressed.closest("dialog").ok()?.is_some() {
-        return None;
-    }
+    let scope = if pressed.closest("dialog").ok()?.is_some() {
+        let sum = pressed.closest(SHEET_RETURN).ok()??;
+        // The same rule can be linked in both the attack and damage sums.
+        if sum.previous_element_sibling().is_some() {
+            "dialog.tool-sheets .tool-sheet:not([hidden]) .attack-sums > div:last-child a"
+        } else {
+            "dialog.tool-sheets .tool-sheet:not([hidden]) .attack-sums > div:first-child a"
+        }
+    } else {
+        ""
+    };
     // A key press on a link or button arrives as a click of no button.
     let quiet = click
         .dyn_ref::<web_sys::UiEvent>()
         .is_some_and(|click| click.detail() > 0);
-    control_of(&pressed, quiet)
+    control_of(&pressed, quiet, scope)
+}
+
+/// The invoking link on a rebuilt sheet, before the dialog opens.
+pub fn returning_sheet_link() -> Option<web_sys::HtmlElement> {
+    let control = left_by()?;
+    control
+        .selector
+        .starts_with(SHEET_RETURN)
+        .then(|| find(&control))
+        .flatten()
 }
 
 /// How to find the link or button `pressed` again.
-fn control_of(pressed: &web_sys::Element, quiet: bool) -> Option<Control> {
+fn control_of(pressed: &web_sys::Element, quiet: bool, scope: &str) -> Option<Control> {
     // An id is the better name: the link on a rule in the results can change after the list is drawn.
     let id = pressed.id();
     let (name, value) = match pressed.get_attribute("href") {
@@ -2749,7 +2776,7 @@ fn control_of(pressed: &web_sys::Element, quiet: bool) -> Option<Control> {
         _ => ("id", id),
     };
     let value = value.replace('\\', "\\\\").replace('"', "\\\"");
-    let selector = format!("[{name}=\"{value}\"]");
+    let selector = format!("{scope}[{name}=\"{value}\"]");
     let same = document().query_selector_all(&selector).ok()?;
     let nth = (0..same.length()).find(|&nth| {
         same.item(nth)
@@ -2757,7 +2784,8 @@ fn control_of(pressed: &web_sys::Element, quiet: bool) -> Option<Control> {
     })?;
     let mut above = pressed.parent_element();
     // The index of a page scrolls by itself to the row that it marks.
-    let mut in_scrolled_box = matches!(pressed.closest(PAGE_INDEX), Ok(Some(_)));
+    let mut in_scrolled_box =
+        !scope.is_empty() || matches!(pressed.closest(PAGE_INDEX), Ok(Some(_)));
     // The last one is the page itself.
     while let Some(parent) = above.filter(|parent| parent.tag_name() != "HTML") {
         in_scrolled_box |= parent.scroll_top() > 0;
@@ -2808,7 +2836,9 @@ fn place_focus(control: Option<&Control>, heading_first: bool) -> bool {
         .and_then(section_start)
         .and_then(|heading| heading.dyn_into::<web_sys::HtmlElement>().ok())
         .map(|heading| (heading, false));
-    let left = control.and_then(|control| Some((find(control)?, control.quiet)));
+    let left = control
+        .filter(|control| !control.selector.starts_with(SHEET_RETURN))
+        .and_then(|control| Some((find(control)?, control.quiet)));
     let target = if heading_first {
         heading.or(left)
     } else {

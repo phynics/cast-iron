@@ -1,8 +1,8 @@
 ---
 title: "License notices of the Rust code"
 date: 2026-12-25
-status: current
-superseded_by: []
+status: superseded
+superseded_by: ["2026-12-31-license-notices-name-missing-copyright-lines"]
 issues: [1096]
 prs: []
 area: licensing

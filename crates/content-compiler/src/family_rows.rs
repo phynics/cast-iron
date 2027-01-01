@@ -61,7 +61,8 @@ const DOMAINS: [&str; 35] = [
     "Weather",
 ];
 
-/// How a template is applied, as the labels print it: `**Acquired:** present`.
+/// How a template is applied, as `**Template:** acquired or inherited, simple` states it. Data up to
+/// v1.2.5 has a row for each type instead: `**Acquired:** present`.
 const TEMPLATE_TYPES: [&str; 3] = ["Acquired", "Inherited", "Simple"];
 
 /// Adds the filter values of every deity and template to `facets`.
@@ -146,6 +147,12 @@ fn deity(entry: &RuleEntry, refused: &mut Vec<Refusal>) -> Vec<(&'static str, St
 fn template(entry: &RuleEntry, refused: &mut Vec<Refusal>) -> Vec<(&'static str, String)> {
     let mut reader = Reader::new(&entry.id, labelled_rows(&entry.body), refused);
     let mut values = Vec::new();
+    if let Some(row) = reader.row(&["Template"]) {
+        match template_types(&row.value) {
+            Some(types) => values.extend(types.into_iter().map(|t| ("template_type", t))),
+            None => reader.refuse(&row, "not a list of acquired, inherited and simple"),
+        }
+    }
     for label in TEMPLATE_TYPES {
         if let Some(row) = reader.row(&[label]) {
             if row.value == "present" {
@@ -165,6 +172,24 @@ fn template(entry: &RuleEntry, refused: &mut Vec<Refusal>) -> Vec<(&'static str,
         }
     }
     values
+}
+
+/// The types that a `Template` row states, each once and in the order of [`TEMPLATE_TYPES`].
+fn template_types(text: &str) -> Option<Vec<String>> {
+    let stated: Vec<&str> = text
+        .split(", ")
+        .flat_map(|part| part.split(" or "))
+        .collect();
+    let known = TEMPLATE_TYPES.map(str::to_lowercase);
+    stated
+        .iter()
+        .all(|word| known.iter().any(|t| t == word))
+        .then(|| {
+            known
+                .into_iter()
+                .filter(|t| stated.contains(&t.as_str()))
+                .collect()
+        })
 }
 
 /// The changes that a template is found under (#1171): each one of a choice, and every one of a
@@ -275,6 +300,28 @@ mod tests {
             pairs(&[("template_type", "acquired"), ("template_type", "simple")])
         );
         assert!(values(entry("rule", &rows)).0.is_empty());
+    }
+
+    #[test]
+    fn a_template_row_states_every_type_and_an_unknown_word_is_refused() {
+        let of = |text: &str| template_types(text).map(|types| types.join(" "));
+        for (printed, types) in [
+            ("acquired", "acquired"),
+            ("inherited, simple", "inherited simple"),
+            ("acquired or inherited", "acquired inherited"),
+            ("acquired or inherited, simple", "acquired inherited simple"),
+        ] {
+            assert_eq!(of(printed).as_deref(), Some(types), "{printed}");
+        }
+        for printed in ["", "Acquired", "acquired, rare", "a creature you control"] {
+            assert_eq!(of(printed), None, "{printed}");
+        }
+        let (facets, refused) = values(entry("template", &[("Template:", "simple")]));
+        assert_eq!(facets, pairs(&[("template_type", "simple")]));
+        assert!(refused.is_empty());
+        let (facets, refused) = values(entry("template", &[("Template:", "special")]));
+        assert!(facets.is_empty());
+        assert_eq!(refused, ["Template"]);
     }
 
     #[test]
