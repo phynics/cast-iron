@@ -1,7 +1,16 @@
-"""Inventory offline German PRD indexes and fill explicitly checked provisional fields."""
+"""Inventory offline German PRD indexes and fill explicitly checked provisional fields.
+
+For a confirmed index review, pass --pages and add a passage object with file
+(a snapshot basename), sha256 (of the saved HTML bytes), locator (chapter URL),
+anchor (the reviewed include anchor), printing and mechanics (review evidence).
+The optional links map must account for every distinct href in the passage.
+Use an English target with an optional anchor for canonical links, or null to
+retain only the label of a source-only link. Keep evidence and output local.
+"""
 
 import argparse
 from collections import Counter, defaultdict
+from functools import cache
 from html import unescape
 from pathlib import Path
 import re
@@ -14,6 +23,8 @@ decode = bulk["STAGE"]["decode"]
 sha, digest = bulk["sha"], bulk["value_sha"]
 require = bulk["require"]
 dump, toml = bulk["PILOT"]["dump"], bulk["PILOT"]["toml_lines"]
+HTML = bulk["HTML"]
+Unsupported = HTML["Unsupported"]
 KINDS = ("feat", "item", "creature", "spell", "trait")
 
 
@@ -75,7 +86,139 @@ def inventory(contexts, records, rows, books):
     return result
 
 
-def apply_reviews(report, records, rows, books, contexts, reviews):
+def page_title(title):
+    return re.sub(r"\s+\[[^\[\]]+\]$", "", " ".join(title.split())).casefold()
+
+
+class PassageTree(HTML["Tree"]):
+    """Accept PRD presentation attributes and record inline links for explicit review."""
+
+    def __init__(self, source):
+        self.links = []
+        super().__init__(source)
+
+    def handle_starttag(self, tag, attrs):
+        if tag == "a":
+            require(len(self.stack) < 64, "PRD nesting limit")
+            attributes = dict(attrs)
+            href = attributes.get("href", "")
+            require(len(attributes) == len(attrs) and set(attributes) <= {"href", "id", "title"}
+                    and href.startswith("/") and not href.startswith("//")
+                    and not re.search(r"[\s\\<>]", href), "unsupported PRD link")
+            self.stack.append(HTML["Node"]("a", self.at(), attributes))
+        elif tag == "p" and dict(attrs).get("class") == "auto":
+            require(len(attrs) == 2 and re.fullmatch(r"p\d+-\d+", dict(attrs).get("id") or ""),
+                    "unsupported PRD paragraph attributes")
+            super().handle_starttag(tag, [])
+        else:
+            super().handle_starttag(tag, attrs)
+
+    def handle_endtag(self, tag):
+        if tag != "a":
+            super().handle_endtag(tag)
+            return
+        link = self.stack[-1]
+        require(link.tag == "a" and len(self.stack) > 1
+                and all(isinstance(child, str) for child in link.children), "unsupported PRD link label")
+        self.stack.pop()
+        label = " ".join("".join(link.children).split())
+        HTML["link_label"](label, link.at)
+        require(not re.search(r"[{}<>]", label), "unsupported PRD link label")
+        index = len(self.links)
+        self.links.append(link.attrs["href"])
+        self.stack[-1].children.append(f"@UUID[{index}]{{{label}}}")
+
+    def handle_data(self, data):
+        require(not HTML["SPECIAL"].search(data), "unsupported PRD text expression")
+        super().handle_data(re.sub(r"\s+", " ", data))
+
+    def handle_comment(self, data):
+        raise Unsupported("unexpected comment inside PRD passage")
+
+
+@cache
+def read_page(directory, filename, expected_sha):
+    require(re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9_.-]*", filename), "expected a local snapshot filename")
+    path = directory / filename
+    require(path.resolve().parent == directory.resolve(), "snapshot leaves the local page directory")
+    raw = path.read_bytes()
+    require(sha(raw) == expected_sha, "stale PRD snapshot")
+    return raw.decode("utf-8")
+
+
+def page_body(directory, passage, row, page, english):
+    """Read the entire reviewed chapter include, bounded by the saved page and heading."""
+    require(directory is not None and re.fullmatch(r"https://prd\.5footstep\.de/[^\s#?]+", passage["locator"])
+            and passage["printing"].strip() and passage["mechanics"].strip(),
+            "expected local pages and explicit locator, printing and mechanics evidence")
+    source = read_page(directory, passage["file"], passage["sha256"])
+    heading = re.escape(f"h{page}-1")
+    includes = re.findall(r"<!--include-->((?:(?!<!--/?include-->).)*)<!--/include-->", source, re.S)
+    matches = [include for include in includes if re.search(fr'<h[2-6] id="{heading}" ', include)]
+    require(len(matches) == 1, "expected one complete PRD include for the indexed page")
+    match = re.fullmatch(
+        fr'\s*<a id="([^"]+)" name="\1" href="#\1" class="anchor" title=""></a>\s*'
+        fr'<h([2-6]) id="{heading}" class="heading">([^<>]+)'
+        fr'<a class="self-link" href="#{heading}"></a></h\2>(.*)', matches[0], re.S)
+    require(match and unescape(match[1]) == passage["anchor"]
+            and page_title(unescape(match[3])) == page_title(row["title"]),
+            "PRD include anchor or heading differs from review and index")
+    tree = PassageTree(match[4])
+    root = tree.stack[0]
+    require(all(not isinstance(node, str) or not node.strip() for node in root.children)
+            and all(node.tag in {"p", "br", "ul", "ol", "table"}
+                    for node in root.children if not isinstance(node, str)),
+            "unexpected material outside PRD passage blocks")
+    links = passage.get("links", {})
+    require(set(links) == set(tree.links), "every PRD link needs an explicit disposition")
+    canonical = set(bulk["PILOT"]["links"](english))
+
+    def resolve(form, address, label, at):
+        destination = links[tree.links[int(address)]]
+        if destination is None:
+            return {"type": "text", "text": label}
+        target, anchor = destination["target"], destination.get("anchor")
+        require((target, anchor) in canonical, "PRD link differs from canonical English destinations")
+        result = {"type": "link", "target": target, "label": label}
+        return result | ({"anchor": anchor} if anchor is not None else {})
+
+    blocks = HTML["blocks"](root.children, resolve, root)
+    require(Counter(bulk["PILOT"]["links"](blocks)) == Counter(bulk["PILOT"]["links"](english)),
+            "PRD links differ from canonical English links")
+    return blocks
+
+
+def feat_units(body, source):
+    """Account for the introduction and each labeled feat field across paragraph breaks."""
+    pilot = bulk["PILOT"]
+    kind = "t" if source else "type"
+    inline_text = pilot["packed_text"] if source else HTML["plain"]
+    units = {"intro": []}
+    current = "intro"
+    for block in body:
+        require(block[kind] == "paragraph", "unsupported feat body structure")
+        starts_line = True
+        for node in block["content"]:
+            if node[kind] == "break":
+                starts_line = True
+                units[current].append(" ")
+                continue
+            text = inline_text([node])
+            if starts_line and node[kind] == "strong" and text.strip().endswith(":"):
+                label = pilot["normalized"](text).rstrip(":")
+                current = next((key for key, labels in pilot["FEAT_LABELS"].items() if label in labels), None)
+                require(current is not None and current not in units, "unknown or repeated feat field")
+                units[current] = []
+            else:
+                units[current].append(text)
+            if text.strip():
+                starts_line = False
+        units[current].append(" ")
+    return {key: pilot["number_tokens"]("".join(parts)) for key, parts in units.items()
+            if "".join(parts).strip()}
+
+
+def apply_reviews(report, records, rows, books, contexts, reviews, pages=None):
     seen, used = set(), set()
     for review in reviews:
         target = review["target"]
@@ -84,8 +227,8 @@ def apply_reviews(report, records, rows, books, contexts, reviews):
                 and review["evidence"].strip(), f"duplicate or stale review for {target}")
         seen.add(target)
         decision = review["decision"]
-        require(decision in ("confirmed", "ambiguous", "absent"), "unknown identity decision")
-        result["status"] = decision
+        require(decision in ("confirmed", "ambiguous", "absent", "excluded"), "unknown identity decision")
+        result.update(status=decision, review_evidence=review["evidence"])
         if decision != "confirmed":
             continue
         key = result["kind"], review["page"]
@@ -97,6 +240,24 @@ def apply_reviews(report, records, rows, books, contexts, reviews):
         fields = {}
         if not content.get("title"):
             fields["title"] = row["title"]
+        require(not {"passage", "paragraphs"} <= review.keys(), "choose one body evidence format")
+        if "passage" in review:
+            passage = review["passage"]
+            result["passage"] = {key: value for key, value in passage.items() if key != "links"}
+            if content.get("body"):
+                result["body_fallback"] = "Foundry body takes priority"
+            else:
+                try:
+                    require(not content.get("sections"), "would replace existing sections")
+                    english = contexts[target]["entry"]["body"]
+                    blocks = page_body(pages, passage, row, key[1], english)
+                    bulk["compare_span"](english, blocks)
+                    if result["kind"] == "feat":
+                        require(feat_units(english, True) == feat_units(blocks, False),
+                                "feat introduction, labeled fields or field numbers differ")
+                    fields["body"] = blocks
+                except ValueError as error:
+                    result["body_fallback"] = str(error)
         if "paragraphs" in review and not content.get("body"):
             paragraphs = review["paragraphs"]
             require(isinstance(paragraphs, list) and paragraphs and all(
@@ -117,13 +278,19 @@ def apply_reviews(report, records, rows, books, contexts, reviews):
         locator = f"PRD page {key[1]} ({','.join(sorted(fields))})"
         revision = row["digest"]
         if "body" in fields:
-            revision += "/" + review["paragraphs_sha256"]
+            if "passage" in review:
+                locator += " " + passage["locator"] + "#" + passage["anchor"]
+                revision += "/" + passage["sha256"] + "/" + digest(passage)
+            else:
+                revision += "/" + review["paragraphs_sha256"]
         mixed = bool(meta)
         if mixed:
             locator = meta["source_locator"] + " | " + locator
             revision = meta["source_revision"] + " | " + revision
         records[target] = (dict(target=target, source_locator=locator, source_revision=revision,
-                                edition=(meta["edition"] + " | " if mixed else "") + "PF1 " + row["book"],
+                                edition=(meta["edition"] + " | " if mixed else "") + "PF1 " + row["book"]
+                                + (" / " + passage["printing"] if "body" in fields
+                                   and "passage" in review else ""),
                                 rights_basis="pending source review", notice="mixed" if mixed else "prd",
                                 review="provisional", english_sha256=result["english_sha256"]),
                            content | fields)
@@ -143,9 +310,10 @@ def write_pack(directory, header, records):
 
 
 def main():
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     for arg in ("library", "context", "foundry", "indexes", "evidence", "xtask"):
         parser.add_argument("--" + arg, type=Path, required=True)
+    parser.add_argument("--pages", type=Path, help="private directory of reviewed chapter HTML snapshots")
     args = parser.parse_args()
     with args.context.open("rb") as stream:
         header = decode(stream.readline())
@@ -155,7 +323,7 @@ def main():
     evidence = decode(args.evidence.read_bytes())
     books = evidence["books"]
     report = inventory(contexts, records, rows, books)
-    apply_reviews(report, records, rows, books, contexts, evidence["reviews"])
+    apply_reviews(report, records, rows, books, contexts, evidence["reviews"], args.pages)
     totals = defaultdict(Counter)
     coverage = defaultdict(Counter)
     for result in report.values():
@@ -163,6 +331,10 @@ def main():
             group = result["kind"] + "/" + book
             totals[group][result["status"]] += 1
             coverage[group].update("missing_" + field for field in result["missing"])
+            if "body" in result["missing"] and result["leads"]:
+                coverage[group]["missing_body_with_lead"] += 1
+            if "body_fallback" in result:
+                coverage[group]["body_withheld"] += 1
             coverage[group].update("added_" + field for field in result.get("added", []))
     output = Path(tempfile.mkdtemp(prefix="cast-iron-prd-"))
     (output / "inventory.json").write_text(dump(dict(
