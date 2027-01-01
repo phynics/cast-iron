@@ -4,6 +4,7 @@ use cast_iron_schema::EntryId;
 use leptos::prelude::*;
 
 use crate::attack_routine::*;
+use crate::route::Route;
 use crate::views::fresh::IntoFresh;
 use crate::views::icons;
 use crate::views::tool::*;
