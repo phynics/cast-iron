@@ -45,6 +45,7 @@ class Coverage(unittest.TestCase):
                                          dict(t="table")])]
         base = [record("rules", "journal", "", "Travel"), record("class-abilities", "items", "feat", "Bright Step"),
                 record("ultimate-equipment", "tables", "", "Distances"), record("feats", "items", "feat", "Guide")]
+        base[0]["pages"] = {"p": "Movement"}
         result = report(rows, base, {"pf1.rules": {"Travel": {"pages": {"Movement": {"name": "Title"}}}},
                                      "pf1.feats": {"Guide": {}}})
         self.assertEqual([r["status"] for r in result["english"]],
@@ -55,6 +56,23 @@ class Coverage(unittest.TestCase):
         self.assertEqual(len(result["sources"]), 4)
         self.assertEqual(result["sources"][2]["page"], "Movement")
         self.assertEqual(result["sources"][2]["key"], "Travel")
+
+    def test_journal_union_is_scoped_to_the_parent(self):
+        a = record("rules", "journal", "", "First", "a")
+        b = record("rules", "journal", "", "Second", "b")
+        a["pages"] = tool["inventory"]["journal_pages"](
+            "pages:\n  - _id: p1\n    name: 'Night'\n    type: text\nsort: 1\n")
+        b["pages"] = {}
+        german = {"pf1.rules": {"Second": {"pages": {"Night": {"name": "Name", "text": "Text"}}}}}
+        result = report([row("rule", "Night")], [a, b], german)
+        missing, stale = [s for s in result["sources"] if "page" in s]
+        self.assertEqual(missing["records"], ["a.p1"])
+        self.assertFalse(missing["has_translation"])
+        self.assertEqual(missing["missing"], ["name", "text"])
+        self.assertEqual(stale["status"], "no_base_page")
+        self.assertEqual(stale["candidates"], [])
+        self.assertEqual(result["english"][0]["candidates"], [1])
+        self.assertEqual(result["english"][0]["translation_keys"], 0)
 
     def test_excluded_and_unpaired(self):
         data = report([row("deity", "Valley")], [record("classes", "items", "feat", "Valley")],

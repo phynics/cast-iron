@@ -116,9 +116,20 @@ def source_units(records, german):
         yield dict(unit, title=key, nested=nested,
                    missing=[k for k in fields if not inventory["meaningful"](data.get(k))])
         if pack == "pf1.rules":
-            for page, content in sorted(data.get("pages", {}).items()):
-                yield dict(unit, page=page, title=page,
-                           missing=[k for k in ("name", "text") if not inventory["meaningful"](content.get(k))])
+            page_ids = defaultdict(list)
+            for record in base:
+                if record["record"] in eligible:
+                    for identity, title in record["pages"].items():
+                        page_ids[title].append(record["record"] + "." + identity)
+            translations = data.get("pages", {})
+            for page in sorted(page_ids.keys() | translations.keys()):
+                content = translations.get(page, {})
+                child = dict(unit, page=page, title=page, records=sorted(page_ids[page]),
+                             has_translation=page in translations,
+                             missing=[k for k in ("name", "text") if not inventory["meaningful"](content.get(k))])
+                if not page_ids[page]:
+                    child["exclusion"] = "no_base_page"
+                yield child
 
 
 def match_key(row):
@@ -180,7 +191,7 @@ def main():
     args = parser.parse_args()
     pin = tomllib.loads(Path("sources/corpus.toml").read_text())
     manifest = (args.library / "manifest.json").read_bytes()
-    base = inventory["read_base"](args.base)
+    base = inventory["read_base"](args.base, include_pages=True)
     _, german = inventory["read_german"](args.german, "11.5.2")
     english = sorted(english_units(entries(args.library, json.loads(manifest), pin)),
                      key=lambda r: (r["english_id"], r["path"]))

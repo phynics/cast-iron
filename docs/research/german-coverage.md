@@ -41,7 +41,7 @@ entry has a permanent ID. A body path locates a nested unit in this snapshot onl
 | Creatures | 11 | 4 | 3,695 | 0 |
 | Creature ability headings | 2 | 10 | 308 | 0 |
 | Templates | 122 | 0 | 48 | 0 |
-| Rules and rule headings | 136 | 551 | 13,196 | 0 |
+| Rules and rule headings | 136 | 556 | 13,191 | 0 |
 | Tables | 1 | 0 | 167 | 2,248 |
 
 Another 5,245 entries have no supported kind mapping. The report retains them by
@@ -55,7 +55,7 @@ candidates and one class option candidate lack a German key.
 - Each side's `candidates` contains zero-based indexes into the opposite array.
   English rows carry the parent ID, path, book IDs and any heading anchor. Source
   rows group records by pack and English key, including all eligible record IDs
-  and excluded IDs. Journal pages keep their parent key. Nested action and table
+  and excluded IDs. Journal pages keep their parent key and use parent-qualified page IDs. Nested action and table
   result counts describe structure only. They do not identify individual rules.
 - The script checks pack, category and record type before comparing normalized
   English titles. For example, Ultimate Equipment records are roll tables, and
@@ -66,13 +66,25 @@ candidates and one class option candidate lack a German key.
 - A collision on either side or multiple eligible Foundry records under a key
   produces a conflict. No title match establishes equivalent mechanics. Untitled
   tables need parent-level inspection. No fallback to an unrelated pack occurs.
-- Of 8,118 source units (including 548 journal pages), 3,194 are candidates,
-  370 conflict and 4,173 have no match. The other 381 break down into 263 outside
-  the supported packs, 114 folders or incompatible types and four keys without a
-  base record in the supported packs. The union retains base-only records too.
+- Of 8,119 source units (including 549 journal page groups), 3,194 are candidates,
+  371 conflict and 4,172 have no match. The other 382 break down into 263 outside
+  the supported packs, 114 folders or incompatible types, four keys without a
+  base record in the supported packs and one German page with no base page. The union retains base-only records too.
 - `totals` groups English units by comparison kind and source units by pack.
   Each unit counts once in `(all)` and once per associated book. Source book
   assignments are provisional. Missing-field counts overlap statuses and count
   a unit once if any linked candidate lacks the field. The English `missing`
   lists correspond to the candidate indexes in order. Presence checks do not
   establish completeness, language, link integrity or permission to publish.
+
+## Journal page reconciliation
+
+The pinned PF1 journals contain 550 page IDs under ten parents. Two pairs of
+pages share a title within their parent. That leaves 548 distinct parent and
+title combinations. The German snapshot also has 548 page keys, but only 547
+combinations agree. Keep both duplicate groups in conflict even where a German
+key exists. One base page lacks a German key and one German key has no matching
+base page under that parent. The former remains a lead with missing fields.
+The latter is excluded from matching, even if its title matches an English rule.
+The reader supports the pinned export's indented page list with single-line
+IDs and names. Review that layout when updating the base snapshot.
