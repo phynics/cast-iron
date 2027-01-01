@@ -17,7 +17,9 @@ use crate::route::{self, GroupKey, ListSort, Route, push};
 use crate::ui_language::{UiLanguage, use_ui_language};
 use crate::views::categories;
 use crate::views::discovery_language::label as ui_label;
-use crate::views::discovery_language::{facet as ui_facet, facet_matches, group_heading as ui_group_heading, translate as ui_text};
+use crate::views::discovery_language::{
+    facet as ui_facet, facet_matches, group_heading as ui_group_heading, translate as ui_text,
+};
 use crate::views::filter_menu::{
     MenuSpec, MenuState, MultiFilterMenuPanel, MultiOption, button_id, focus_without_scroll,
     menu_button, multi_trigger_text, needs_find, one_open, panel_id, row_name, toggled_choice,
@@ -1102,7 +1104,12 @@ fn filter_body(
                     Sheet::new(move || values_sheet(&parts.0, spec, &parts.1, draft, sheets));
                 sheets.open(sheet, opener);
             });
-            Row::open(Signal::derive(move || plural_title(language.get(), &spec)), open).value(value).view()
+            Row::open(
+                Signal::derive(move || plural_title(language.get(), &spec)),
+                open,
+            )
+            .value(value)
+            .view()
         })
         .collect();
     if !lines.is_empty() {
@@ -1131,7 +1138,11 @@ fn values_sheet(
         (move || plural_title(language.get(), &spec)).into_any(),
         ().into_any(),
         vec![body],
-        vec![button("btn tool-sheet-end", crate::ui_language::words("Done", "Fertig"), on(move |_| sheets.close(Close::Done)))],
+        vec![button(
+            "btn tool-sheet-end",
+            crate::ui_language::words("Done", "Fertig"),
+            on(move |_| sheets.close(Close::Done)),
+        )],
     )
 }
 
@@ -1278,11 +1289,19 @@ impl GroupJump {
                 let key = *key;
                 let name = move || {
                     let language = language.get();
-                    format!("{} {}", language.text("Jump to", "Springe zu"), ui_group_heading(language, key))
+                    format!(
+                        "{} {}",
+                        language.text("Jump to", "Springe zu"),
+                        ui_group_heading(language, key)
+                    )
                 };
                 let short = move || {
                     let text = key.short();
-                    if text == "None" { language.get().text("None", "Ohne").to_owned() } else { text }
+                    if text == "None" {
+                        language.get().text("None", "Ohne").to_owned()
+                    } else {
+                        text
+                    }
                 };
                 view! {
                     <a class="letter-btn" href=href.clone() aria-current=current
@@ -1293,7 +1312,7 @@ impl GroupJump {
                             sheets.close_all(Close::Done);
                             let route = Route::parse(&href);
                             on_page_entry(move || push(&route), 60);
-                        >{short}</a>
+                        }>{short}</a>
                 }
             })
             .collect_view();
