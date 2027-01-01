@@ -1,0 +1,291 @@
+# License texts for locked crates that ship no license file of their own.
+# scripts/offline-kit.py copies them into a source kit and fails for a vendored
+# crate with neither its own file nor a row here. See docs/offline-kit.md.
+# Each text is sources/license-texts/<sha256>.txt, byte for byte as at `commit`/`path`.
+# status = "incomplete" rows stay unresolved in the kit's inventory.
+
+[[crate]]
+name = "any_spawner"
+version = "0.3.0"
+declared = "MIT"
+repository = "https://github.com/leptos-rs/leptos"
+commit = "9b2e313d20c89603ddc0deb7b1133e60c877faed"
+status = "complete"
+texts = [{ path = "LICENSE", sha256 = "76356e713a0d1ea0bde549f4236b01c750100ab31790019843faa5aec449310f" }]
+
+[[crate]]
+name = "const_str_slice_concat"
+version = "0.1.0"
+declared = "MIT"
+repository = "https://github.com/leptos-rs/leptos"
+commit = "4e23d2b6f1cb74ef7eb08b40ef7f14baa85a7285"
+status = "complete"
+texts = [{ path = "LICENSE", sha256 = "76356e713a0d1ea0bde549f4236b01c750100ab31790019843faa5aec449310f" }]
+
+[[crate]]
+name = "convert_case_extras"
+version = "0.2.0"
+declared = "MIT"
+repository = "https://github.com/rutrum/convert-case-extras"
+commit = "d523585a01afddd13944be1d88faa4d1db6a3eb4"
+status = "incomplete"
+note = "No license text in the crate or at this commit. Cargo.toml declares MIT and names package authors, which is not a copyright notice."
+texts = []
+
+[[crate]]
+name = "drain_filter_polyfill"
+version = "0.1.3"
+declared = "MIT OR Apache-2.0"
+repository = "https://github.com/whentze/drain_filter_polyfill"
+commit = "9dc585f3eec048bfc3faf8656e07c4a19273c38f"
+status = "incomplete"
+note = "No license text in the crate or at this commit. Cargo.toml declares MIT OR Apache-2.0."
+texts = []
+
+[[crate]]
+name = "either_of"
+version = "0.1.9"
+declared = "MIT"
+repository = "https://github.com/leptos-rs/leptos"
+commit = "fbc9ed631ff8c19c5eed02a1d4459e202cff7043"
+status = "complete"
+texts = [{ path = "LICENSE", sha256 = "76356e713a0d1ea0bde549f4236b01c750100ab31790019843faa5aec449310f" }]
+
+[[crate]]
+name = "erased"
+version = "0.1.2"
+declared = "MIT"
+repository = "https://github.com/JonathanBrouwer/erased"
+commit = "60eebad28ab2578a6322199099b8a07035438008"
+status = "incomplete"
+note = "No license text in the crate or at this commit. Cargo.toml declares MIT and names package authors, which is not a copyright notice."
+texts = []
+
+[[crate]]
+name = "gloo-net"
+version = "0.6.0"
+declared = "MIT OR Apache-2.0"
+repository = "https://github.com/rustwasm/gloo"
+commit = "40c6daa612a90a138ba3e3d70804fcbc5ad4911e"
+status = "complete"
+texts = [{ path = "LICENSE-APACHE", sha256 = "a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2" }, { path = "LICENSE-MIT", sha256 = "5a6f5443ea473f130adbdcf84254761d1292bc79759b5253915d4b5e7afbef66" }]
+
+[[crate]]
+name = "gloo-utils"
+version = "0.2.0"
+declared = "MIT OR Apache-2.0"
+repository = "https://github.com/rustwasm/gloo"
+commit = "f3bb1d1a1c33dbcccaf26446aca7d0cea8e9d574"
+status = "complete"
+texts = [{ path = "LICENSE-APACHE", sha256 = "a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2" }, { path = "LICENSE-MIT", sha256 = "5a6f5443ea473f130adbdcf84254761d1292bc79759b5253915d4b5e7afbef66" }]
+
+[[crate]]
+name = "hydration_context"
+version = "0.3.2"
+declared = "MIT"
+repository = "https://github.com/leptos-rs/leptos"
+commit = "5bd412582399f8ca1ef7e62b7d40ed802c0c4995"
+recorded_commit = "95f574434a11ba607d58bc0018d3ab5a17e7ac8b"
+status = "complete"
+note = "The commit recorded in the crate is not on GitHub. This commit (before tag v0.8.22) has the same version: all 7 packaged files are identical."
+texts = [{ path = "LICENSE", sha256 = "76356e713a0d1ea0bde549f4236b01c750100ab31790019843faa5aec449310f" }]
+
+[[crate]]
+name = "leptos"
+version = "0.8.23"
+declared = "MIT"
+repository = "https://github.com/leptos-rs/leptos"
+commit = "8298e2bce93183cb698adfd42fba06848817b80e"
+status = "complete"
+texts = [{ path = "LICENSE", sha256 = "76356e713a0d1ea0bde549f4236b01c750100ab31790019843faa5aec449310f" }]
+
+[[crate]]
+name = "leptos_config"
+version = "0.8.10"
+declared = "MIT"
+repository = "https://github.com/leptos-rs/leptos"
+commit = "fbc9ed631ff8c19c5eed02a1d4459e202cff7043"
+status = "complete"
+texts = [{ path = "LICENSE", sha256 = "76356e713a0d1ea0bde549f4236b01c750100ab31790019843faa5aec449310f" }]
+
+[[crate]]
+name = "leptos_dom"
+version = "0.8.8"
+declared = "MIT"
+repository = "https://github.com/leptos-rs/leptos"
+commit = "da62c0cb9a1d814cf480c2f1dae5f67f4ea4773f"
+status = "complete"
+texts = [{ path = "LICENSE", sha256 = "76356e713a0d1ea0bde549f4236b01c750100ab31790019843faa5aec449310f" }]
+
+[[crate]]
+name = "leptos_hot_reload"
+version = "0.8.7"
+declared = "MIT"
+repository = "https://github.com/leptos-rs/leptos"
+commit = "5bd412582399f8ca1ef7e62b7d40ed802c0c4995"
+recorded_commit = "58fe6c1ad0cd175e9c8ec204895a9739d52fda16"
+status = "complete"
+note = "The commit recorded in the crate is not on GitHub. This commit (before tag v0.8.22) has the same version: 8 of 8 packaged files are identical; the packaged README.md is the repository's root README.md."
+texts = [{ path = "LICENSE", sha256 = "76356e713a0d1ea0bde549f4236b01c750100ab31790019843faa5aec449310f" }]
+
+[[crate]]
+name = "leptos_macro"
+version = "0.8.20"
+declared = "MIT"
+repository = "https://github.com/leptos-rs/leptos"
+commit = "8298e2bce93183cb698adfd42fba06848817b80e"
+status = "complete"
+texts = [{ path = "LICENSE", sha256 = "76356e713a0d1ea0bde549f4236b01c750100ab31790019843faa5aec449310f" }]
+
+[[crate]]
+name = "leptos_server"
+version = "0.8.8"
+declared = "MIT"
+repository = "https://github.com/leptos-rs/leptos"
+commit = "584c3a2d884b0e4dba9e3f822a9b6982cff072c7"
+status = "complete"
+texts = [{ path = "LICENSE", sha256 = "76356e713a0d1ea0bde549f4236b01c750100ab31790019843faa5aec449310f" }]
+
+[[crate]]
+name = "next_tuple"
+version = "0.1.0"
+declared = "MIT"
+repository = "https://github.com/leptos-rs/leptos"
+commit = "d665dd4b89151e5d797df3db5cd2260cbe1e8fae"
+status = "complete"
+texts = [{ path = "LICENSE", sha256 = "76356e713a0d1ea0bde549f4236b01c750100ab31790019843faa5aec449310f" }]
+
+[[crate]]
+name = "oco_ref"
+version = "0.2.1"
+declared = "MIT"
+repository = "https://github.com/leptos-rs/leptos"
+commit = "5f2d5115537d08043bba0293c406c4f9b97a4dae"
+status = "complete"
+texts = [{ path = "LICENSE", sha256 = "76356e713a0d1ea0bde549f4236b01c750100ab31790019843faa5aec449310f" }]
+
+[[crate]]
+name = "or_poisoned"
+version = "0.1.0"
+declared = "MIT"
+repository = "https://github.com/leptos-rs/leptos"
+commit = "6865c1f951bfa0bc5b107aa69286a110cd6f45ca"
+status = "complete"
+texts = [{ path = "LICENSE", sha256 = "76356e713a0d1ea0bde549f4236b01c750100ab31790019843faa5aec449310f" }]
+
+[[crate]]
+name = "r-efi"
+version = "6.0.0"
+declared = "MIT OR Apache-2.0 OR LGPL-2.1-or-later"
+repository = "https://github.com/r-efi/r-efi"
+commit = "7e1b0322d31d625f81a5656096330934f9cd835d"
+status = "complete"
+note = "Upstream keeps the MIT permission notice and copyright lines in AUTHORS and has no other license file."
+texts = [{ path = "AUTHORS", sha256 = "d027e91dbc9cdbb2f1190068e498bd6b61cff022b6a032b191021ba658d96111" }]
+
+[[crate]]
+name = "reactive_graph"
+version = "0.2.16"
+declared = "MIT"
+repository = "https://github.com/leptos-rs/leptos"
+commit = "fa7f7bd30bf3b835c00bf4878339d8672a94490a"
+status = "complete"
+note = "The manifest at this commit names the previous version; no other manifest field differs."
+texts = [{ path = "LICENSE", sha256 = "76356e713a0d1ea0bde549f4236b01c750100ab31790019843faa5aec449310f" }]
+
+[[crate]]
+name = "reactive_stores"
+version = "0.4.4"
+declared = "MIT"
+repository = "https://github.com/leptos-rs/leptos"
+commit = "584c3a2d884b0e4dba9e3f822a9b6982cff072c7"
+status = "complete"
+texts = [{ path = "LICENSE", sha256 = "76356e713a0d1ea0bde549f4236b01c750100ab31790019843faa5aec449310f" }]
+
+[[crate]]
+name = "reactive_stores_macro"
+version = "0.4.4"
+declared = "MIT"
+repository = "https://github.com/leptos-rs/leptos"
+commit = "584c3a2d884b0e4dba9e3f822a9b6982cff072c7"
+status = "complete"
+texts = [{ path = "LICENSE", sha256 = "76356e713a0d1ea0bde549f4236b01c750100ab31790019843faa5aec449310f" }]
+
+[[crate]]
+name = "rstml"
+version = "0.13.1"
+declared = "MIT"
+repository = "https://github.com/rs-tml/rstml"
+commit = "9fe0f4616a8224d37d64a53fa91722a08d736952"
+status = "complete"
+texts = [{ path = "LICENSE", sha256 = "f99321bd5b3678fae12d43f1ae77064b2a0f6db3646c36d5171a38ecd01e744c" }]
+
+[[crate]]
+name = "server_fn"
+version = "0.8.13"
+declared = "MIT"
+repository = "https://github.com/leptos-rs/leptos"
+commit = "30fa4e039455bea69c9467e8ec45cad7fce0722f"
+status = "complete"
+texts = [{ path = "LICENSE", sha256 = "76356e713a0d1ea0bde549f4236b01c750100ab31790019843faa5aec449310f" }]
+
+[[crate]]
+name = "server_fn_macro"
+version = "0.8.12"
+declared = "MIT"
+repository = "https://github.com/leptos-rs/leptos"
+commit = "5bd412582399f8ca1ef7e62b7d40ed802c0c4995"
+recorded_commit = "95f574434a11ba607d58bc0018d3ab5a17e7ac8b"
+status = "complete"
+note = "The commit recorded in the crate is not on GitHub. This commit (before tag v0.8.22) has the same version: 5 of 5 packaged files are identical; the packaged README.md is the repository's root README.md."
+texts = [{ path = "LICENSE", sha256 = "76356e713a0d1ea0bde549f4236b01c750100ab31790019843faa5aec449310f" }]
+
+[[crate]]
+name = "server_fn_macro_default"
+version = "0.8.6"
+declared = "MIT"
+repository = "https://github.com/leptos-rs/leptos"
+commit = "5bd412582399f8ca1ef7e62b7d40ed802c0c4995"
+recorded_commit = "58fe6c1ad0cd175e9c8ec204895a9739d52fda16"
+status = "complete"
+note = "The commit recorded in the crate is not on GitHub. This commit (before tag v0.8.22) has the same version: all 3 packaged files are identical; the crate was packaged from a tree with uncommitted changes."
+texts = [{ path = "LICENSE", sha256 = "76356e713a0d1ea0bde549f4236b01c750100ab31790019843faa5aec449310f" }]
+
+[[crate]]
+name = "tachys"
+version = "0.2.19"
+declared = "MIT"
+repository = "https://github.com/leptos-rs/leptos"
+commit = "584c3a2d884b0e4dba9e3f822a9b6982cff072c7"
+status = "complete"
+texts = [{ path = "LICENSE", sha256 = "76356e713a0d1ea0bde549f4236b01c750100ab31790019843faa5aec449310f" }]
+
+[[crate]]
+name = "throw_error"
+version = "0.3.1"
+declared = "MIT"
+repository = "https://github.com/leptos-rs/leptos"
+commit = "43359694b6596f88d911b9c8d8d92a121c27d0ce"
+status = "complete"
+note = "The manifest at this commit names the previous version; no other manifest field differs."
+texts = [{ path = "LICENSE", sha256 = "76356e713a0d1ea0bde549f4236b01c750100ab31790019843faa5aec449310f" }]
+
+[[crate]]
+name = "wasm_split_helpers"
+version = "0.2.3"
+declared = "MIT OR Apache-2.0"
+repository = "https://github.com/WorldSEnder/wasm-split-prototype"
+commit = "d8263b20578e8c49b02851009ae3bc7d43c567bd"
+status = "complete"
+note = "Used under Apache-2.0, one of the two declared licenses. The repository has no MIT text for this crate and no NOTICE file."
+texts = [{ path = "LICENSE", sha256 = "a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2" }]
+
+[[crate]]
+name = "wasm_split_macros"
+version = "0.2.2"
+declared = "MIT OR Apache-2.0"
+repository = "https://github.com/WorldSEnder/wasm-split-prototype"
+commit = "a3266fe9d998b3f8b0d2111500b7c4b8ec892506"
+status = "complete"
+note = "Used under Apache-2.0, one of the two declared licenses. The repository has no MIT text for this crate and no NOTICE file."
+texts = [{ path = "LICENSE", sha256 = "a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2" }]

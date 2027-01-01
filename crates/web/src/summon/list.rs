@@ -248,6 +248,7 @@ fn targets(key: &str) -> Vec<EntryId> {
         "ettin" => &["ettin"],
         "fire beetle" => &["beetle-fire-beetle"],
         "fire giant" => &["giant-fire-fire-giant"],
+        "frog, poison" => &["frog-poison-frog"],
         "frost giant" => &["giant-frost-frost-giant"],
         "ghaele azata" => &["azata-ghaele"],
         "giant centipede" => &["centipede-giant-centipede"],
@@ -461,6 +462,9 @@ mod tests {
         }
         assert!(targets("dog (unknown)").is_empty());
         assert_eq!(targets("viper (snake)").len(), 2);
+        // Print names the poison frog in either order; both open the same creature.
+        assert_eq!(targets("frog, poison"), targets("poisonous frog"));
+        assert_eq!(targets("frog, poison").len(), 1);
         assert_eq!(targets("elemental (elder)").len(), 4);
     }
 }

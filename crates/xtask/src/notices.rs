@@ -241,26 +241,66 @@ fn one(words: &[&str], at: &mut usize, ok: &dyn Fn(&str) -> bool) -> Option<bool
     }
 }
 
-/// The text of an answer: the MIT license with the copyright lines of the answer. Every answer
-/// uses MIT, so the declared license must offer it.
-fn answer_text(answer: &Value, what: &str) -> Result<String> {
+/// The texts of an answer: a license that the crate offers, with the copyright lines of the answer.
+///
+/// An answer with `authors` is for a crate whose sources have no copyright line. Its texts are a
+/// statement of what upstream publishes, and the license. The license is MIT, or the `used_under`
+/// license of the answer with its text from the file `license_text`.
+fn answer_texts(answer: &Value, what: &str) -> Result<Vec<String>> {
+    // A key of another form is an error, so that no copyright line is dropped in silence.
+    let names = |key: &str| -> Result<Option<Vec<&str>>> {
+        let Some(value) = answer.get(key) else {
+            return Ok(None);
+        };
+        let names: Option<Vec<&str>> = value
+            .as_array()
+            .and_then(|list| list.iter().map(Value::as_str).collect());
+        match names {
+            Some(names) => Ok(Some(names)),
+            None => Err(format!(
+                "{ANSWERS}: `{key}` for {what} must be a list of texts"
+            )),
+        }
+    };
     let declared = answer["declared"].as_str().unwrap_or_default();
-    if !satisfied(declared, &|license| license == "MIT")? {
+    let used = answer["used_under"].as_str().unwrap_or("MIT");
+    if !satisfied(declared, &|license| license == used)? {
         return Err(format!(
-            "{ANSWERS}: the answer for {what} must be for a license that offers MIT, not {declared:?}"
+            "{ANSWERS}: the answer for {what} must be for a license that offers {used}, not {declared:?}"
         ));
     }
-    let lines: Vec<&str> = answer["copyright"]
-        .as_array()
-        .map(|lines| lines.iter().filter_map(Value::as_str).collect())
-        .unwrap_or_default();
-    if lines.is_empty() {
-        return Err(format!("{ANSWERS}: no copyright line for {what}"));
+    let license = match answer["license_text"].as_str() {
+        Some(path) => Some(tidy(
+            &fs::read_to_string(root().join(path))
+                .map_err(|e| format!("cannot read {path}: {e}"))?,
+        )),
+        None if used == "MIT" => None,
+        None => return Err(format!("{ANSWERS}: no license_text for {what}")),
+    };
+    match (names("copyright")?, names("authors")?) {
+        (Some(lines), None) if !lines.is_empty() && license.is_none() => Ok(vec![format!(
+            "MIT License\n\n{}\n\n{MIT_TERMS}",
+            lines.join("\n")
+        )]),
+        (None, Some(authors)) => {
+            let authors = if authors.is_empty() {
+                "The package names no authors.".to_string()
+            } else {
+                format!("The package names these authors: {}.", authors.join(", "))
+            };
+            Ok(vec![
+                format!(
+                    "{what} declares the license {declared}. Its sources have no copyright line.\n\
+                     {authors}\n\
+                     Cast Iron uses it under the {used} license, whose text is in this file."
+                ),
+                license.unwrap_or_else(|| format!("MIT License\n\n{MIT_TERMS}")),
+            ])
+        }
+        _ => Err(format!(
+            "{ANSWERS}: the answer for {what} needs either copyright lines or authors"
+        )),
     }
-    Ok(format!(
-        "MIT License\n\n{}\n\n{MIT_TERMS}",
-        lines.join("\n")
-    ))
 }
 
 /// Line ends and spaces at the end of a line do not make two texts different.
@@ -321,11 +361,13 @@ fn render(crates: &[Crate], answers: &Value) -> Result<String> {
         match answered.get(item.name.as_str()) {
             Some(answer) if answer["declared"].as_str() == Some(license) => {
                 used.insert(item.name.as_str());
-                add(&label, answer_text(answer, &item.name)?);
+                for text in answer_texts(answer, &item.name)? {
+                    add(&label, text);
+                }
             }
             _ => problems.push(format!(
-                "{label} ({license}) has no license file in its package; add its copyright line \
-                 and declared license to {ANSWERS}"
+                "{label} ({license}) has no license file in its package; add its declared \
+                 license, and its copyright line or its authors, to {ANSWERS}"
             )),
         }
     }
@@ -336,7 +378,9 @@ fn render(crates: &[Crate], answers: &Value) -> Result<String> {
         ));
     }
     let library = "Rust standard library";
-    add(library, answer_text(&answers["standard_library"], library)?);
+    for text in answer_texts(&answers["standard_library"], library)? {
+        add(library, text);
+    }
     if !problems.is_empty() {
         return Err(problems.join("\n"));
     }
@@ -344,8 +388,9 @@ fn render(crates: &[Crate], answers: &Value) -> Result<String> {
     let mut out = format!(
         "Cast Iron: license notices of the Rust code in the app\n\n\
          The app holds compiled code of the Rust standard library and of the crates below.\n\
-         Each crate is used under a license that it offers. The texts that the crates and\n\
-         their authors give are after the list. Cast Iron's own code is under the MIT license.\n\n\
+         Each crate is used under a license that it offers. The license texts are after the\n\
+         list. Where a crate publishes no copyright line, the text there says so. Cast Iron's\n\
+         own code is under the MIT license.\n\n\
          {list}"
     );
     let mut groups: Vec<(Vec<String>, String)> = groups
@@ -455,5 +500,51 @@ mod tests {
         assert!(render(&other, &answers(&["bare"])).is_err());
         let full = [item("bare", "MIT", &["text"])];
         assert!(render(&full, &answers(&["bare"])).is_err());
+    }
+
+    #[test]
+    fn a_crate_without_a_copyright_line_gets_a_statement_and_the_license() {
+        let render_with = |answer: Value, declared: &str| {
+            let answers = json!({
+                "without_license_file": [answer],
+                "standard_library": {"declared": "MIT", "copyright": ["Copyright Rust"]},
+            });
+            render(&[item("bare", declared, &[])], &answers)
+        };
+        let named = json!({"declared": "MIT", "authors": ["Ann", "Bob"], "crates": ["bare"]});
+        let out = render_with(named, "MIT").unwrap();
+        assert!(out.contains("bare declares the license MIT. Its sources have no copyright line."));
+        assert!(out.contains("names these authors: Ann, Bob."), "{out}");
+        assert!(
+            out.contains("MIT License\n\nPermission is hereby granted"),
+            "{out}"
+        );
+        let nobody = json!({"declared": "MIT", "authors": [], "crates": ["bare"]});
+        assert!(
+            render_with(nobody, "MIT")
+                .unwrap()
+                .contains("names no authors")
+        );
+
+        let both = "MIT OR Apache-2.0";
+        let other = json!({
+            "declared": both, "used_under": "Apache-2.0", "authors": ["Ann"], "crates": ["bare"],
+            "license_text": "LICENSE",
+        });
+        let out = render_with(other, both).unwrap();
+        assert!(
+            out.contains("uses it under the Apache-2.0 license"),
+            "{out}"
+        );
+        for bad in [
+            json!({"declared": both, "used_under": "Apache-2.0", "authors": [], "crates": ["bare"]}),
+            json!({"declared": both, "used_under": "Zlib", "authors": [], "crates": ["bare"]}),
+            json!({"declared": both, "crates": ["bare"]}),
+            json!({"declared": both, "authors": [], "copyright": ["C"], "crates": ["bare"]}),
+            json!({"declared": both, "authors": [], "copyright": "C", "crates": ["bare"]}),
+            json!({"declared": both, "authors": ["Ann", 1], "crates": ["bare"]}),
+        ] {
+            assert!(render_with(bad.clone(), both).is_err(), "{bad}");
+        }
     }
 }

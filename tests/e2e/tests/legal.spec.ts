@@ -277,5 +277,7 @@ test("The license notices of the Rust libraries open offline", async ({ page, co
   await expect(text).toContainText("license notices of the Rust code in the app");
   await expect(text).toContainText("Copyright (c) 2022 Greg Johnston");
   await expect(text).toContainText("Permission is hereby granted");
+  // Some crates publish no copyright line. The notices say so and name the authors (#1418).
+  await expect(text).toContainText("Its sources have no copyright line.");
   await goOnline(context, server);
 });

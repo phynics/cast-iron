@@ -5,7 +5,7 @@
 //! once per frame, not once per key. The field keeps focus and caret: the frame writes the text it
 //! already shows.
 
-use crate::route::{Route, replace, use_route};
+use crate::route::{Route, is_leaving, replace, use_route};
 use crate::views::util::Shared;
 use leptos::prelude::*;
 
@@ -81,6 +81,9 @@ impl NameEdit {
         Self {
             typed: RwSignal::new(None),
             write: Callback::new(move |text| {
+                if route.with_untracked(is_leaving) {
+                    return;
+                }
                 if let Some(next) = with_name(route.get_untracked(), text) {
                     replace(&next);
                 }

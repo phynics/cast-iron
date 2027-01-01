@@ -1,8 +1,8 @@
 ---
 title: "Chromium CI runs in four shards with weights 3:3:1:2"
 date: 2026-11-23
-status: current
-superseded_by: []
+status: superseded
+superseded_by: ["2026-12-31-chromium-ci-runs-in-five-shards"]
 issues: [633]
 prs: []
 area: process

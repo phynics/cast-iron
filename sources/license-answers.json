@@ -22,17 +22,19 @@
     },
     {
       "declared": "MIT",
-      "copyright": ["Copyright (c) Jonathan Brouwer and Jonathan Dönszelmann"],
+      "authors": ["Jonathan Brouwer", "Jonathan Dönszelmann"],
       "crates": ["erased"]
     },
     {
       "declared": "MIT OR Apache-2.0",
-      "copyright": ["Copyright (c) Greg Johnston, Jeremy Maitin-Shepard and Martin Molzer"],
+      "used_under": "Apache-2.0",
+      "license_text": "sources/license-texts/a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2.txt",
+      "authors": ["Greg Johnston", "Jeremy Maitin-Shepard", "Martin Molzer"],
       "crates": ["wasm_split_helpers"]
     },
     {
       "declared": "MIT OR Apache-2.0",
-      "copyright": ["Copyright (c) the drain_filter_polyfill authors"],
+      "authors": [],
       "crates": ["drain_filter_polyfill"]
     }
   ],

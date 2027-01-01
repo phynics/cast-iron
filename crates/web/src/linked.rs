@@ -127,6 +127,53 @@ pub fn collapse(sources: &[BacklinkSource]) -> Vec<Link> {
     by_source.into_iter().collect()
 }
 
+/// The links whose source entry is in an active book, before either panel filters them. This
+/// keeps the "Sections of this page" row in step with the rows of the Mentioned in panel.
+pub fn active_links(library: &Library, links: Vec<Link>) -> Vec<Link> {
+    keep_active(links, |id| {
+        library
+            .stub(id)
+            .is_some_and(|stub| library.is_stub_active(stub))
+    })
+}
+
+fn keep_active(links: Vec<Link>, active: impl Fn(&EntryId) -> bool) -> Vec<Link> {
+    links.into_iter().filter(|(id, _)| active(id)).collect()
+}
+
+/// The sources of a reverse panel whose active book and effective text still refer to the
+/// target. A base whose single revised text is in force leaves its old printed-body row to the
+/// revision's own row.
+pub async fn source_links(library: &Library, links: Vec<Link>) -> Vec<Link> {
+    let links = active_links(library, links);
+    drop_revised_bases(library, links).await
+}
+
+/// Drops the printed-body rows of bases whose single revised text is in force, while keeping
+/// inactive rows so a search limit can still reveal them. Removed, merged, competing, and
+/// inactive revisions keep the base rows.
+async fn drop_revised_bases(library: &Library, links: Vec<Link>) -> Vec<Link> {
+    if !links.iter().any(|(id, _)| {
+        library
+            .stub(id)
+            .is_some_and(|stub| stub.kind == EntryKind::Feat)
+    }) {
+        return links;
+    }
+    let state = library.revisions().await.ok().flatten();
+    keep_revised_bodies(links, state.as_deref().map(|state| state.view()))
+}
+
+fn keep_revised_bodies(links: Vec<Link>, view: Option<&RevisionView>) -> Vec<Link> {
+    match view {
+        Some(view) => links
+            .into_iter()
+            .filter(|(id, _)| !view.replaces_body(id))
+            .collect(),
+        None => links,
+    }
+}
+
 /// What an entry refers to: each target of its links once, without the entry itself and without
 /// the parts and archetypes that its relation panels list.
 pub fn refers_to(entry: &RuleEntry, relations: Option<&Relations>) -> Vec<Link> {
@@ -303,12 +350,13 @@ pub async fn limit(library: &Library, linked: &Linked) -> Result<Rc<Limit>, NoLi
                 return Err(NoLimit::NoIndex { title });
             }
             let sources = library.backlinks(&id).await.map_err(NoLimit::Failed)?;
-            cast_iron_sort::set_of(
-                sources
-                    .unwrap_or_default()
-                    .into_iter()
-                    .map(|BacklinkSource(source, _)| source.to_string()),
-            )
+            let links: Vec<Link> = sources
+                .unwrap_or_default()
+                .into_iter()
+                .map(|BacklinkSource(source, anchor)| (source, anchor))
+                .collect();
+            let links = drop_revised_bases(library, links).await;
+            cast_iron_sort::set_of(links.into_iter().map(|(source, _)| source.to_string()))
         }
         Way::MentionedIn => {
             let (entry, relations) = shown_entry(library, &id).await.map_err(NoLimit::Failed)?;
@@ -362,7 +410,7 @@ async fn shown_entry(
 mod tests {
     use super::*;
     use crate::search_run::grouped_hits;
-    use cast_iron_schema::{RelationEdge, RelationIndex};
+    use cast_iron_schema::{RelationEdge, RelationIndex, RelationLabel};
 
     fn source(id: &str, anchor: Option<&str>) -> BacklinkSource {
         BacklinkSource(EntryId::parse(id).unwrap(), anchor.map(str::to_string))
@@ -401,6 +449,86 @@ mod tests {
                 ),
             ]
         );
+    }
+
+    #[test]
+    fn inactive_sources_drop_their_section_anchors_too() {
+        let link = |id: &str, anchor: Option<&str>| {
+            (EntryId::parse(id).unwrap(), anchor.map(str::to_string))
+        };
+        let links = vec![
+            link("ref/rule/active", Some("kept")),
+            link("ref/rule/inactive", Some("hidden")),
+        ];
+        assert_eq!(
+            keep_active(links, |id| id.as_str() == "ref/rule/active"),
+            vec![link("ref/rule/active", Some("kept"))]
+        );
+    }
+
+    fn revision_view(
+        edges: &[(&str, Option<&str>, &str)],
+        active: impl Fn(&str) -> bool,
+    ) -> RevisionView {
+        let relations = Relations::new(RelationIndex {
+            counts: BTreeMap::new(),
+            edges: edges
+                .iter()
+                .map(|(revision, label, base)| {
+                    RelationEdge(
+                        EntryId::parse(*revision).unwrap(),
+                        RelationKind::Revision,
+                        EntryId::parse(*base).unwrap(),
+                        label.map(|slug| RelationLabel::from_slug(slug).unwrap()),
+                    )
+                })
+                .collect(),
+        });
+        RevisionView::build(&relations, |id| active(id.as_str()), |_| None)
+    }
+
+    fn link(id: &str) -> Link {
+        (EntryId::parse(id).unwrap(), None)
+    }
+
+    #[test]
+    fn a_revised_base_row_yields_to_its_active_revision_row() {
+        let view = revision_view(&[("ref/feat/base/eitr", None, "ref/feat/base")], |_| true);
+        let links = vec![
+            link("ref/feat/base"),
+            link("ref/feat/base/eitr"),
+            link("ref/rule/other"),
+        ];
+        assert_eq!(
+            keep_revised_bodies(links, Some(&view)),
+            vec![link("ref/feat/base/eitr"), link("ref/rule/other")]
+        );
+    }
+
+    #[test]
+    fn removed_merged_competing_and_inactive_revisions_keep_base_rows() {
+        for label in [Some("removed"), Some("merged")] {
+            let view = revision_view(&[("ref/feat/base/eitr", label, "ref/feat/base")], |_| true);
+            let links = vec![link("ref/feat/base"), link("ref/feat/base/eitr")];
+            assert_eq!(keep_revised_bodies(links.clone(), Some(&view)), links);
+        }
+        let competing = revision_view(
+            &[
+                ("ref/feat/base/a", None, "ref/feat/base"),
+                ("ref/feat/base/b", None, "ref/feat/base"),
+            ],
+            |_| true,
+        );
+        let links = vec![
+            link("ref/feat/base"),
+            link("ref/feat/base/a"),
+            link("ref/feat/base/b"),
+        ];
+        assert_eq!(keep_revised_bodies(links.clone(), Some(&competing)), links);
+        let inactive = revision_view(&[("ref/feat/base/eitr", None, "ref/feat/base")], |_| false);
+        let links = vec![link("ref/feat/base")];
+        assert_eq!(keep_revised_bodies(links.clone(), Some(&inactive)), links);
+        assert_eq!(keep_revised_bodies(links.clone(), None), links);
     }
 
     #[test]

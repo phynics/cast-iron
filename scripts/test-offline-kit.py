@@ -3,12 +3,14 @@
 
 import hashlib
 import importlib
+import io
 import json
 import os
 from pathlib import Path
 import subprocess
 import tarfile
 import tempfile
+import tomllib
 import unittest
 from unittest.mock import patch
 
@@ -177,7 +179,8 @@ class KitTests(unittest.TestCase):
 
     def test_each_locked_crate_and_its_contents_are_checked(self):
         package, folder, _ = self.example_crate()
-        self.assertEqual(kit.crate_inventory(self.kit, [package, {"name": "local"}]), 1)
+        self.assertEqual(kit.crate_inventory(self.kit, [package, {"name": "local"}]),
+                         {"vendored_crates": 1, "unresolved_notices": []})
         inventory = json.loads((self.kit / "crates.json").read_bytes())
         self.assertEqual(inventory["example-1"]["notice_candidates"], ["AUTHORS", "LICENSE"])
         with self.assertRaisesRegex(ValueError, "differs from Cargo.lock"):
@@ -214,6 +217,142 @@ class KitTests(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "vendor files differ"):
                     kit.crate_inventory(self.kit, [package])
                 (folder / "LICENSE").write_bytes(b"copyright")
+
+    def notice_root(self, status="complete", declared="MIT", texts=True):
+        root = self.root / "tables"
+        folder = root / "sources/license-texts"
+        folder.mkdir(parents=True, exist_ok=True)
+        (folder / f"{sha(b'terms')}.txt").write_bytes(b"terms")
+        text = f'{{ path = "LICENSE", sha256 = "{sha(b"terms")}" }}' if texts else ""
+        (root / "sources/crate-notices.toml").write_text(
+            f'[[crate]]\nname = "bare"\nversion = "1"\ndeclared = "{declared}"\n'
+            f'status = "{status}"\ntexts = [{text}]\n')
+        return root
+
+    def inventory(self, *candidates, name="bare-1"):
+        return {name: {"license": "MIT", "license_file": None, "notice_candidates": list(candidates)}}
+
+    def test_a_crate_without_a_license_file_needs_a_table_row(self):
+        root = self.notice_root()
+        # AUTHORS alone is not a license file.
+        with self.assertRaisesRegex(ValueError, "no row.*other-1"):
+            kit.crate_notices(self.kit, self.inventory("AUTHORS", name="other-1"), root)
+        for source in ("src/license.rs", "license.rs", "docs/LICENSE"):
+            with self.subTest(source=source), self.assertRaisesRegex(ValueError, "no row.*other-1"):
+                kit.crate_notices(self.kit, self.inventory(source, name="other-1"), root)
+        own = self.inventory("LICENSE-MIT", name="other-1")
+        self.assertEqual(kit.crate_notices(self.kit, own, root), [])
+        self.assertFalse((self.kit / "license-texts").exists())
+        inventory = self.inventory("AUTHORS")
+        self.assertEqual(kit.crate_notices(self.kit, inventory, root), [])
+        self.assertEqual(inventory["bare-1"]["table_notice"]["status"], "complete")
+        self.assertEqual((self.kit / f"license-texts/{sha(b'terms')}.txt").read_bytes(), b"terms")
+
+    def test_an_incomplete_row_stays_unresolved(self):
+        root = self.notice_root("incomplete", texts=False)
+        self.assertEqual(kit.crate_notices(self.kit, self.inventory(), root), ["bare-1"])
+
+    def test_bad_rows_and_altered_texts_are_rejected(self):
+        for options, error in [({"texts": False}, "bad notice row"), ({"status": "done"}, "bad notice row"),
+                               ({"declared": "Apache-2.0"}, "declares MIT")]:
+            with self.subTest(options=options), self.assertRaisesRegex(ValueError, error):
+                kit.crate_notices(self.kit, self.inventory(), self.notice_root(**options))
+        root = self.notice_root()
+        (root / f"sources/license-texts/{sha(b'terms')}.txt").write_bytes(b"changed")
+        with self.assertRaisesRegex(ValueError, "license text differs"):
+            kit.crate_notices(self.kit, self.inventory(), root)
+
+    def test_checked_in_tables_match_their_texts(self):
+        crates = tomllib.loads((kit.ROOT / "sources/crate-notices.toml").read_text())["crate"]
+        tools = tomllib.loads((kit.ROOT / "sources/offline-tools.toml").read_text())["tool"]
+        texts = [t for row in crates for t in row["texts"]]
+        texts += [t for row in tools for t in row.get("license_texts", [])]
+        folder = kit.ROOT / "sources/license-texts"
+        self.assertEqual({f"{t['sha256']}.txt" for t in texts}, {f.name for f in folder.iterdir()})
+        kit.carry_texts(self.kit, kit.ROOT, [texts])
+        self.assertEqual([f"{r['name']}-{r['version']}" for r in crates if r["status"] == "incomplete"],
+                         ["convert_case_extras-0.2.0", "drain_filter_polyfill-0.1.3", "erased-0.1.2"])
+        for row in tools:
+            self.assertTrue(row["license_files"] or row["license_texts"], row["name"])
+
+    def tool_fixture(self):
+        app, root, folder = (self.root / name for name in ("app", "tool-root", "downloads"))
+        setup = app / ".github/actions/setup-build/action.yml"
+        for path in (setup.parent, root / "sources", root / "scripts", folder):
+            path.mkdir(parents=True)
+        setup.write_text(f'  TRUNK_VERSION: "2"\n  TRUNK_SHA256: {sha(b"trunk")}\n')
+        (app / "rust-toolchain.toml").write_text('[toolchain]\nchannel = "1"\n')
+        (root / "scripts/install-tools.sh").write_text("install")
+        versions = {"rustc": "1", "cargo": "1", "rust-std": "1", "rust-std-wasm32": "1",
+                    "trunk": "2", "wasm-bindgen": "3"}
+        table = ""
+        for name, version in versions.items():
+            (folder / f"{name}.tar").write_bytes(name.encode())
+            table += (f'[[tool]]\nname = "{name}"\nversion = "{version}"\n'
+                      f'url = "https://example.org/{name}.tar"\nsha256 = "{sha(name.encode())}"\n')
+        (root / "sources/offline-tools.toml").write_text(table)
+        return app, root, folder, [{"name": "wasm-bindgen", "version": "3"}]
+
+    def test_tools_are_copied_only_when_hashes_and_versions_match(self):
+        app, root, folder, packages = self.tool_fixture()
+        kit.carry_tools(self.kit, folder, app, packages, root)
+        self.assertEqual((self.kit / "tools/trunk.tar").read_bytes(), b"trunk")
+        self.assertEqual((self.kit / "install-tools.sh").read_text(), "install")
+        with self.assertRaisesRegex(ValueError, "needs wasm-bindgen 4"):
+            kit.carry_tools(self.kit, folder, app, [{"name": "wasm-bindgen", "version": "4"}], root)
+        (self.kit / "tools").rename(self.kit / "first")
+        (folder / "cargo.tar").write_bytes(b"changed")
+        with self.assertRaisesRegex(ValueError, "SHA-256 mismatch: cargo.tar"):
+            kit.carry_tools(self.kit, folder, app, packages, root)
+        (folder / "cargo.tar").unlink()
+        (self.kit / "tools").rename(self.kit / "second")
+        with self.assertRaisesRegex(FileNotFoundError, "cargo.tar"):
+            kit.carry_tools(self.kit, folder, app, packages, root)
+
+    def test_trunk_archive_must_be_the_one_the_app_pins(self):
+        app, root, folder, packages = self.tool_fixture()
+        setup = app / ".github/actions/setup-build/action.yml"
+        setup.write_text(setup.read_text().replace(sha(b"trunk"), sha(b"other")))
+        with self.assertRaisesRegex(ValueError, "TRUNK_SHA256"):
+            kit.carry_tools(self.kit, folder, app, packages, root)
+        self.assertFalse((self.kit / "tools").exists())
+
+    def test_install_takes_only_the_archives_that_the_checksums_name(self):
+        tools = self.kit / "tools"
+        tools.mkdir()
+        script = (kit.ROOT / "scripts/install-tools.sh").read_bytes()
+        (self.kit / "install-tools.sh").write_bytes(script)
+
+        def archive(name, mode, files):
+            with tarfile.open(tools / name, mode) as tar:
+                for path, data in files.items():
+                    member = tarfile.TarInfo(path)
+                    member.size, member.mode = len(data), 0o755
+                    tar.addfile(member, io.BytesIO(data))
+
+        rust = b'#!/bin/sh\nfor a; do case $a in --prefix=*) touch "${a#*=}/bin/rustc";; esac; done\n'
+        archive("rustc-1.tar.xz", "w:xz", {"rustc-1/install.sh": rust})
+        archive("trunk-x.tar.gz", "w:gz", {"trunk": b"t"})
+        archive("wasm-bindgen-1.tar.gz", "w:gz", {"wasm-bindgen-1/wasm-bindgen": b"w"})
+        archive("binaryen-1.tar.gz", "w:gz", {"binaryen-1/bin/wasm-opt": b"o"})
+        kit.write_kit(self.kit, self.root / "kit.tar.gz")
+
+        def install(prefix):
+            return subprocess.run(["bash", "install-tools.sh", self.root / prefix], cwd=self.kit,
+                                  capture_output=True)
+
+        run = install("prefix")
+        self.assertEqual(run.returncode, 0, run.stderr)
+        self.assertEqual(sorted(p.name for p in (self.root / "prefix/bin").iterdir()),
+                         ["rustc", "trunk", "wasm-bindgen", "wasm-opt"])
+        for extra in ("rustc-2.tar.xz", ".hidden"):
+            with self.subTest(extra=extra):
+                (tools / extra).write_bytes(b"unverified")
+                run = install("refused")
+                self.assertNotEqual(run.returncode, 0)
+                self.assertIn(f"tools/{extra} is not in SHA256SUMS".encode(), run.stderr)
+                self.assertFalse((self.root / "refused").exists())
+                (tools / extra).unlink()
 
     def test_wrong_cli_version_is_rejected(self):
         setup = self.root / ".github/actions/setup-build/action.yml"

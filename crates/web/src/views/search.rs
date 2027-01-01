@@ -1338,6 +1338,9 @@ pub fn Search() -> impl IntoView {
         let Some(typed) = text.try_get_untracked() else {
             return;
         };
+        if route.with_untracked(route::is_leaving) {
+            return;
+        }
         if next.q != typed {
             next.q = typed;
             write(next, false);
@@ -2446,6 +2449,8 @@ pub fn Search() -> impl IntoView {
                         on:click=move |ev| {
                             let link = event_target::<web_sys::Element>(&ev).closest(".hit a");
                             if link.is_ok_and(|link| link.is_some()) && !idle() {
+                                // The link follows after this. Back then finds the words that were typed.
+                                flush_now();
                                 remember.run(());
                             }
                         }>
