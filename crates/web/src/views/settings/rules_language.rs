@@ -22,10 +22,9 @@ fn details(pack: &Pack) -> impl IntoView + use<> {
         coverage.translated_entries, coverage.english_entries
     );
     let provisional = pack.manifest.provisional_coverage.as_ref().map(|coverage| {
-        format!(
-            "{} entries available for provisional preview.",
-            coverage.translated_entries
-        )
+        let count = coverage.translated_entries;
+        let entries = if count == 1 { "entry" } else { "entries" };
+        format!("{count} {entries} available for provisional preview.")
     });
     let notices: Vec<_> = pack
         .source
@@ -208,6 +207,10 @@ pub(super) fn RulesLanguageSettings() -> impl IntoView {
     let ready = move || panel.language.snapshot().ready;
     let disabled = move || panel.busy.get() || !ready();
     let selected = move || panel.language.snapshot().selected;
+    let previewing = move || {
+        let state = panel.language.snapshot();
+        state.selected && state.preview
+    };
     let shown_pack = Memo::new(move |_| {
         let state = panel.language.snapshot();
         let pack = state
@@ -256,13 +259,18 @@ pub(super) fn RulesLanguageSettings() -> impl IntoView {
                             </p>
                             <button class="btn" type="button" aria-describedby="rules-language-preview-note"
                                 disabled=move || disabled() || !selected()
-                                aria-pressed=move || (selected() && panel.language.snapshot().preview).to_string()
+                                aria-pressed=move || previewing().to_string()
                                 on:click=move |_| {
                                     let state = panel.language.snapshot();
                                     let preview = !state.preview;
                                     let done = if preview { "Provisional preview enabled." } else { "Reviewed translations only." };
                                     panel.save(state.installed, state.selected, preview, done);
-                                }>"Preview provisional translations"</button>
+                                }>
+                                "Preview provisional translations"
+                                <small class="rules-language-preview-state" aria-hidden="true">
+                                    {move || if previewing() { "On" } else { "Off" }}
+                                </small>
+                            </button>
                         </div>
                     })}
                     {state.unreadable.map(|message| view! {

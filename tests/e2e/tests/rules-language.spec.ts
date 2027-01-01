@@ -509,6 +509,7 @@ test("Provisional preview is opt-in, stays offline and resets on pack replacemen
   await expect(preview(page)).toContainText("2 entries available for provisional preview.");
   await page.getByRole("button", { name: "Install language pack", exact: true }).click();
   await expect(toggle).toHaveAttribute("aria-pressed", "false");
+  await expect(toggle).toContainText("Off");
   await page.goto(burning);
   await expect(heading).toHaveText("Burning Hands");
   await search(localized);
@@ -519,6 +520,7 @@ test("Provisional preview is opt-in, stays offline and resets on pack replacemen
   await settings();
   await toggle.click();
   await expect(toggle).toHaveAttribute("aria-pressed", "true");
+  await expect(toggle).toContainText("On");
   await page.reload();
   await expect(toggle).toHaveAttribute("aria-pressed", "true");
   await search(localized);
