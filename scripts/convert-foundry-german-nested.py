@@ -64,7 +64,11 @@ def number_tokens(text):
         sides = "100" if match["sides"] == "%" else match["sides"]
         modifier = (match["sign"] or "") + (match["modifier"] or "")
         prefix = SPACE.sub("", match["prefix"] or "")
-        tokens[f"{prefix}{count}d{sides}{modifier}"] += 1
+        unit = LENGTH.match(text, match.end())
+        # A roll in feet isn't a roll in metres. Preserve the unit scale
+        # because converting the whole expression would change its values.
+        scale = f":length:{METRES[unit[1]]}" if unit else ""
+        tokens[f"{prefix}{count}d{sides}{modifier}{scale}"] += 1
     text = DICE_TOKEN.sub(lambda match: " " * len(match[0]), text)
     for match in NUMBER.finditer(text):
         number = SPACE.sub("", match[0])

@@ -247,6 +247,9 @@ class Conversion(unittest.TestCase):
         self.assertEqual(tokens("roll two d20s"), tokens("würfle zwei W20"))
         self.assertNotEqual(tokens("roll two d20s"), tokens("würfle zwei W12"))
         self.assertNotEqual(tokens("2d6 rounds"), tokens("2W6rounds"))
+        self.assertEqual(tokens("d6 feet"), tokens("1W6 ft."))
+        self.assertNotEqual(tokens("d6 feet"), tokens("1W6 m"))
+        self.assertNotEqual(tokens("2d6+3 feet"), tokens("2W6 + 3 m"))
         self.assertNotEqual(tokens("-2d4"), tokens("+2W4"))
         self.assertEqual(HTML["parse"]("<p>[[/r W100]]</p>", self.resolve)[0]["content"],
                          [{"type": "text", "text": "W100"}])
