@@ -95,6 +95,7 @@ pub struct Metadata {
 enum Review {
     Draft,
     Reviewed,
+    Provisional,
 }
 
 #[derive(Debug, Deserialize, Serialize)]
@@ -156,17 +157,37 @@ pub enum Eligibility {
     Stale,
     Draft,
     Usable,
+    Provisional,
 }
 
 impl Record {
     pub fn eligibility(&self, digest: &str) -> Eligibility {
         if self.metadata.english_sha256 != digest {
             Eligibility::Stale
-        } else if self.metadata.review == Review::Draft {
-            Eligibility::Draft
         } else {
-            Eligibility::Usable
+            match self.metadata.review {
+                Review::Draft => Eligibility::Draft,
+                Review::Reviewed => Eligibility::Usable,
+                Review::Provisional => Eligibility::Provisional,
+            }
         }
+    }
+}
+
+#[derive(Default)]
+pub struct RecordSet {
+    pub coverage: Coverage,
+    pub usable: BTreeSet<EntryId>,
+}
+
+impl RecordSet {
+    fn add(&mut self, record: &Record) {
+        self.usable.insert(record.metadata.target.clone());
+        self.coverage.translated_entries += 1;
+        self.coverage.titles += usize::from(record.content.title.is_some());
+        self.coverage.bodies += usize::from(record.content.body.is_some());
+        self.coverage.sections += record.content.sections.len();
+        self.coverage.display_fields += record.content.display.len();
     }
 }
 
@@ -177,11 +198,25 @@ pub fn validate_records(
     english_count: usize,
     digest: impl Fn(&RuleEntry) -> Result<String>,
 ) -> Result<(Coverage, BTreeSet<EntryId>)> {
-    let mut coverage = Coverage {
-        english_entries: english_count,
-        ..Coverage::default()
-    };
-    let mut usable = BTreeSet::new();
+    let (reviewed, _) =
+        validate_local_records(pack, english, records, english_count, false, digest)?;
+    Ok((reviewed.coverage, reviewed.usable))
+}
+
+pub fn validate_local_records(
+    pack: &SourcePack,
+    english: &English,
+    records: &[Record],
+    english_count: usize,
+    allow_provisional: bool,
+    digest: impl Fn(&RuleEntry) -> Result<String>,
+) -> Result<(RecordSet, Option<RecordSet>)> {
+    let mut reviewed = RecordSet::default();
+    reviewed.coverage.english_entries = english_count;
+    let mut provisional = allow_provisional.then(RecordSet::default);
+    if let Some(set) = &mut provisional {
+        set.coverage.english_entries = english_count;
+    }
     let mut previous = None;
     for record in records {
         let id = &record.metadata.target;
@@ -189,24 +224,26 @@ pub fn validate_records(
             return Err(format!("duplicate or unsorted target {id}"));
         }
         previous = Some(id);
+        if record.metadata.review == Review::Provisional && !allow_provisional {
+            return Err(format!(
+                "{id}: provisional records require a local provisional pack"
+            ));
+        }
         let entry = resolve(english, id).map_err(|e| format!("{id}: {e}"))?;
         record
             .validate(pack, english, entry)
             .map_err(|e| format!("{id}: {e}"))?;
         match record.eligibility(&digest(entry)?) {
-            Eligibility::Stale => coverage.stale += 1,
-            Eligibility::Draft => coverage.draft += 1,
-            Eligibility::Usable => {
-                usable.insert(id.clone());
-                coverage.translated_entries += 1;
-                coverage.titles += usize::from(record.content.title.is_some());
-                coverage.bodies += usize::from(record.content.body.is_some());
-                coverage.sections += record.content.sections.len();
-                coverage.display_fields += record.content.display.len();
-            }
+            Eligibility::Stale => reviewed.coverage.stale += 1,
+            Eligibility::Draft => reviewed.coverage.draft += 1,
+            Eligibility::Usable => reviewed.add(record),
+            Eligibility::Provisional => provisional
+                .as_mut()
+                .ok_or("missing provisional record set")?
+                .add(record),
         }
     }
-    Ok((coverage, usable))
+    Ok((reviewed, provisional))
 }
 
 pub fn resolve<'a>(english: &'a English, id: &EntryId) -> Result<&'a RuleEntry> {
@@ -472,6 +509,10 @@ mod tests {
 }
 
 pub const PILOT_VERSION: u32 = 2;
+pub const PROVISIONAL_VERSION: u32 = 3;
+pub const PROVISIONAL_SCOPE: &str = "local-provisional";
+pub const PROVISIONAL_TITLES: &str = "provisional-titles.json";
+pub const PROVISIONAL_LOOKUP: &str = "provisional-lookup.json";
 pub const LOCAL_SCOPE: &str = "local-pilot";
 pub const TITLES: &str = "titles.json";
 pub const LOOKUP: &str = "lookup.json";
@@ -489,6 +530,8 @@ pub struct PilotManifest {
     pub revision: String,
     pub base: Base,
     pub coverage: Coverage,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub provisional_coverage: Option<Coverage>,
     pub record_count: usize,
     pub files: Vec<PilotFile>,
 }
@@ -577,26 +620,84 @@ pub struct PilotSidecars<'a> {
     pub lookup: &'a [u8],
 }
 
+pub struct TitleSidecars<'a> {
+    pub titles: &'a [u8],
+    pub lookup: &'a [u8],
+}
+
+pub struct VerifiedMode {
+    pub usable: BTreeSet<EntryId>,
+    pub lookup: Lookup,
+}
+
+pub struct VerifiedLocalRecords {
+    pub source: SourcePack,
+    pub reviewed: VerifiedMode,
+    pub provisional: Option<VerifiedMode>,
+}
+
+fn verify_mode(
+    sidecars: TitleSidecars<'_>,
+    english: &English,
+    records: &[Record],
+    set: RecordSet,
+) -> Result<VerifiedMode> {
+    let (titles, lookup) = title_data(english, records, &set.usable)?;
+    let json_error = |e: serde_json::Error| e.to_string();
+    if serde_json::to_vec(&titles).map_err(json_error)? != sidecars.titles
+        || serde_json::to_vec(&lookup).map_err(json_error)? != sidecars.lookup
+    {
+        return Err("pilot titles or name lookup do not match eligible records".into());
+    }
+    Ok(VerifiedMode {
+        usable: set.usable,
+        lookup,
+    })
+}
+
 impl PilotManifest {
     pub fn chunk_count(&self) -> usize {
         self.record_count.div_ceil(CHUNK_RECORDS)
     }
 
     pub fn validate(&self, base: &Base, english_count: usize) -> Result {
-        if self.format_version != PILOT_VERSION || self.scope != LOCAL_SCOPE {
+        if self.format_version != PILOT_VERSION {
             return Err("unsupported chunked local pilot format or scope".into());
         }
+        self.validate_local(base, english_count)
+    }
+
+    fn allows_provisional(&self) -> Result<bool> {
+        match (
+            self.format_version,
+            self.scope.as_str(),
+            &self.provisional_coverage,
+        ) {
+            (PILOT_VERSION, LOCAL_SCOPE, None) => Ok(false),
+            (PROVISIONAL_VERSION, PROVISIONAL_SCOPE, Some(_)) => Ok(true),
+            _ => Err("unsupported chunked local pilot format or scope".into()),
+        }
+    }
+
+    pub fn validate_local(&self, base: &Base, english_count: usize) -> Result {
+        let provisional = self.allows_provisional()?;
         if &self.base != base {
             return Err("language pack requires a different English manifest".into());
         }
         if self.record_count > english_count {
             return Err("pilot record count exceeds English entry count".into());
         }
-        let expected = (0..self.chunk_count()).map(chunk_name).chain([
-            LOOKUP.into(),
-            NOTICES.into(),
-            TITLES.into(),
-        ]);
+        let provisional_paths = provisional
+            .then_some([PROVISIONAL_LOOKUP, PROVISIONAL_TITLES])
+            .into_iter()
+            .flatten();
+        let expected = (0..self.chunk_count()).map(chunk_name).chain(
+            [LOOKUP, NOTICES]
+                .into_iter()
+                .chain(provisional_paths)
+                .chain([TITLES])
+                .map(str::to_owned),
+        );
         if !self
             .files
             .iter()
@@ -641,30 +742,71 @@ impl PilotManifest {
         records: &[Record],
         digest: impl Fn(&RuleEntry) -> Result<String>,
     ) -> Result<(SourcePack, BTreeSet<EntryId>, Lookup)> {
-        let PilotSidecars {
-            notices,
-            titles,
-            lookup,
-        } = sidecars;
-        let pack = SourcePack {
+        if self.format_version != PILOT_VERSION {
+            return Err("unsupported chunked local pilot format or scope".into());
+        }
+        let verified =
+            self.verify_local_records(sidecars, None, english, english_count, records, digest)?;
+        Ok((
+            verified.source,
+            verified.reviewed.usable,
+            verified.reviewed.lookup,
+        ))
+    }
+
+    pub fn verify_local_records(
+        &self,
+        sidecars: PilotSidecars<'_>,
+        provisional_sidecars: Option<TitleSidecars<'_>>,
+        english: &English,
+        english_count: usize,
+        records: &[Record],
+        digest: impl Fn(&RuleEntry) -> Result<String>,
+    ) -> Result<VerifiedLocalRecords> {
+        let allow_provisional = self.allows_provisional()?;
+        if allow_provisional != provisional_sidecars.is_some() {
+            return Err("pilot provisional sidecars do not match its format".into());
+        }
+        if records.len() != self.record_count {
+            return Err("pilot record count does not match its records".into());
+        }
+        let source = SourcePack {
             format_version: VERSION,
             locale: self.locale.clone(),
             revision: self.revision.clone(),
-            notices: serde_json::from_slice(notices).map_err(|e| format!("{NOTICES}: {e}"))?,
+            notices: serde_json::from_slice(sidecars.notices)
+                .map_err(|e| format!("{NOTICES}: {e}"))?,
         };
-        pack.validate()?;
-        let (coverage, usable) = validate_records(&pack, english, records, english_count, digest)?;
-        if self.coverage != coverage {
+        source.validate()?;
+        let (reviewed, provisional) = validate_local_records(
+            &source,
+            english,
+            records,
+            english_count,
+            allow_provisional,
+            digest,
+        )?;
+        if self.coverage != reviewed.coverage
+            || self.provisional_coverage.as_ref() != provisional.as_ref().map(|set| &set.coverage)
+        {
             return Err("pilot coverage does not match its records".into());
         }
-        let (expected_titles, expected_lookup) = title_data(english, records, &usable)?;
-        let json_error = |e: serde_json::Error| e.to_string();
-        if serde_json::to_vec(&expected_titles).map_err(json_error)? != titles
-            || serde_json::to_vec(&expected_lookup).map_err(json_error)? != lookup
-        {
-            return Err("pilot titles or name lookup do not match eligible records".into());
-        }
-        Ok((pack, usable, expected_lookup))
+        Ok(VerifiedLocalRecords {
+            source,
+            reviewed: verify_mode(
+                TitleSidecars {
+                    titles: sidecars.titles,
+                    lookup: sidecars.lookup,
+                },
+                english,
+                records,
+                reviewed,
+            )?,
+            provisional: provisional
+                .zip(provisional_sidecars)
+                .map(|(set, sidecars)| verify_mode(sidecars, english, records, set))
+                .transpose()?,
+        })
     }
 }
 

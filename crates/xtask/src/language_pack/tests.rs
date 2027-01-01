@@ -300,8 +300,8 @@ fn chunked_pilot_round_trips_reviewed_titles_and_table() {
 
     let pack = dir.join("pilot");
     let repeat = dir.join("repeat");
-    pilot::compile(&base, &source, &pack).unwrap();
-    pilot::compile(&base, &source, &repeat).unwrap();
+    pilot::compile(&base, &source, &pack, false).unwrap();
+    pilot::compile(&base, &source, &repeat, false).unwrap();
     for file in fs::read_dir(&pack).unwrap() {
         let file = file.unwrap();
         assert_eq!(read(&file.path()), read(&repeat.join(file.file_name())));
@@ -399,7 +399,7 @@ fn chunked_pilot_round_trips_reviewed_titles_and_table() {
 
     edit(&source, "de", &"0".repeat(64), "ref/bell", &german);
     let stale = dir.join("stale");
-    pilot::compile(&base, &source, &stale).unwrap();
+    pilot::compile(&base, &source, &stale, false).unwrap();
     let lookup = pilot::check(&base, &stale).unwrap();
     assert!(lookup.find("Blechglocke").is_none());
     assert!(lookup.find("Tin Bell").is_none());
@@ -407,7 +407,7 @@ fn chunked_pilot_round_trips_reviewed_titles_and_table() {
     german["sections"]["sounds"]["body"][0]["rows"][0][1][0]["anchor"] = json!("absent");
     edit(&source, "de", &digest, "ref/bell", &german);
     assert!(
-        pilot::compile(&base, &source, &dir.join("invalid"))
+        pilot::compile(&base, &source, &dir.join("invalid"), false)
             .unwrap_err()
             .contains("unknown English link anchor")
     );
@@ -420,7 +420,7 @@ fn chunked_pilot_round_trips_reviewed_titles_and_table() {
         &json!({"title": "ブリキの鐘"}),
     );
     let ja = dir.join("ja");
-    pilot::compile(&base, &source, &ja).unwrap();
+    pilot::compile(&base, &source, &ja, false).unwrap();
     let lookup = pilot::check(&base, &ja).unwrap();
     assert_eq!(
         lookup.find("ブリキの鐘").unwrap(),
@@ -461,7 +461,7 @@ fn greek_pilot_keeps_colliding_titles_and_typed_links() {
     fs::rename(&bell_file, source.join("records/lantern.translation")).unwrap();
     fs::write(bell_file, bell_source).unwrap();
     let el = dir.join("el");
-    pilot::compile(&base, &source, &el).unwrap();
+    pilot::compile(&base, &source, &el, false).unwrap();
     let lookup = pilot::check(&base, &el).unwrap();
     assert_eq!(
         lookup.find("  ΊΡΙΔΑ\tΚΡΥΣΤΆΛΛΟΥ  ").unwrap(),
@@ -472,5 +472,158 @@ fn greek_pilot_keeps_colliding_titles_and_typed_links() {
         lookup.find("Paper Lantern").unwrap(),
         &BTreeSet::from([lantern])
     );
+    fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn local_provisional_pack_verifies_each_mode_and_withholds_ineligible_records() {
+    use format::{LOOKUP, PROVISIONAL_LOOKUP, PROVISIONAL_TITLES, TITLES};
+
+    let dir = crate::tests::temp_tree("language-provisional");
+    let base = dir.join("english");
+    english(&base);
+    let (_, _, entries) = english_base(&base).unwrap();
+    let bell = EntryId::parse("ref/bell").unwrap();
+    let lantern = EntryId::parse("ref/lantern").unwrap();
+    let bell_digest = review_digest(&entries[&bell]).unwrap();
+    let lantern_digest = review_digest(&entries[&lantern]).unwrap();
+    let source = dir.join("source");
+    let metadata_path = source.join("records/bell.translation");
+    let provisional_path = source.join("records/lantern.translation");
+    let lantern_title =
+        json!({"title": "Papierlaterne", "sections": {"glow": {"title": "Leuchten"}}});
+    edit(
+        &source,
+        "de",
+        &lantern_digest,
+        lantern.as_str(),
+        &lantern_title,
+    );
+    let provisional_source = fs::read_to_string(&metadata_path)
+        .unwrap()
+        .replace("reviewed", "provisional");
+    fs::write(&provisional_path, &provisional_source).unwrap();
+    edit(
+        &source,
+        "de",
+        &bell_digest,
+        bell.as_str(),
+        &json!({"title": "Blechglocke"}),
+    );
+
+    let legacy = dir.join("legacy");
+    assert!(
+        compile(&base, &source, &legacy)
+            .unwrap_err()
+            .contains("require a local provisional pack")
+    );
+    assert!(
+        pilot::compile(&base, &source, &legacy, false)
+            .unwrap_err()
+            .contains("require a local provisional pack")
+    );
+    assert!(!legacy.exists());
+
+    let pack = dir.join("pack");
+    pilot::compile(&base, &source, &pack, true).unwrap();
+    assert!(
+        pilot::check(&base, &pack)
+            .err()
+            .unwrap()
+            .contains("unsupported")
+    );
+    let verified = pilot::check_local(&base, &pack, true).unwrap();
+    let provisional = verified.provisional.unwrap();
+    assert_eq!(verified.reviewed.usable, [bell.clone()].into());
+    assert_eq!(provisional.usable, [lantern.clone()].into());
+    assert!(verified.reviewed.lookup.find("Papierlaterne").is_none());
+    assert!(provisional.lookup.find("Blechglocke").is_none());
+    assert_eq!(
+        provisional.lookup.find("  PAPER  LANTERN ").unwrap(),
+        &provisional.usable
+    );
+    assert_eq!(
+        provisional.lookup.find("PAPIERLATERNE").unwrap(),
+        &provisional.usable
+    );
+
+    let manifest_path = pack.join("manifest.json");
+    let bytes = read(&manifest_path).unwrap();
+    let manifest: Value = parse(&manifest_path, &bytes).unwrap();
+    assert_eq!(manifest["coverage"]["translated_entries"], 1);
+    assert_eq!(manifest["provisional_coverage"]["translated_entries"], 1);
+    assert_eq!(manifest["provisional_coverage"]["sections"], 1);
+    for (path, other_mode) in [(LOOKUP, PROVISIONAL_LOOKUP), (PROVISIONAL_TITLES, TITLES)] {
+        let original = read(&pack.join(path)).unwrap();
+        let wrong = read(&pack.join(other_mode)).unwrap();
+        fs::write(pack.join(path), &wrong).unwrap();
+        let mut modified = manifest.clone();
+        let row = modified["files"]
+            .as_array_mut()
+            .unwrap()
+            .iter_mut()
+            .find(|file| file["path"] == path)
+            .unwrap();
+        row["bytes"] = json!(wrong.len());
+        row["sha256"] = json!(hash(&wrong));
+        fs::write(&manifest_path, json(&modified).unwrap()).unwrap();
+        assert!(
+            pilot::check_local(&base, &pack, true)
+                .err()
+                .unwrap()
+                .contains("do not match eligible records")
+        );
+        fs::write(pack.join(path), original).unwrap();
+    }
+
+    for (name, record, inactive) in [
+        (
+            "stale",
+            provisional_source.replace(&lantern_digest, &"0".repeat(64)),
+            "stale",
+        ),
+        (
+            "draft",
+            provisional_source.replace("provisional", "draft"),
+            "draft",
+        ),
+    ] {
+        fs::write(&provisional_path, record).unwrap();
+        let pack = dir.join(name);
+        pilot::compile(&base, &source, &pack, true).unwrap();
+        let verified = pilot::check_local(&base, &pack, true).unwrap();
+        let provisional = verified.provisional.unwrap();
+        assert!(provisional.usable.is_empty());
+        assert!(provisional.lookup.find("Papierlaterne").is_none());
+        let path = pack.join("manifest.json");
+        let manifest: Value = parse(&path, &read(&path).unwrap()).unwrap();
+        assert_eq!(manifest["coverage"][inactive], 1);
+    }
+
+    for (record, error) in [
+        (provisional_source.replace("handwritten/bell", ""), "empty"),
+        (
+            provisional_source.replace("notice = \"original\"", "notice = \"unknown\""),
+            "unknown notice",
+        ),
+        (
+            provisional_source.replace("\"glow\"", "\"absent\""),
+            "unknown English section",
+        ),
+        (
+            provisional_source.replace(lantern.as_str(), bell.as_str()),
+            "duplicate target",
+        ),
+    ] {
+        fs::write(&provisional_path, record).unwrap();
+        let invalid = dir.join("invalid");
+        assert!(
+            pilot::compile(&base, &source, &invalid, true)
+                .unwrap_err()
+                .contains(error)
+        );
+        assert!(!invalid.exists());
+    }
+
     fs::remove_dir_all(&dir).unwrap();
 }

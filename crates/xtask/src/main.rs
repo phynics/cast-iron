@@ -63,6 +63,8 @@ cargo xtask <command>
                              Compile the chunked local pilot, including draft records.
   language-pack check-pilot <english dir> <pack dir>
                              Verify the pilot and report stored and decoded sizes.
+  language-pack compile-provisional <english dir> <source dir> <new local output dir>
+  language-pack check-provisional <english dir> <pack dir>
   language-pack lookup-pilot <english dir> <pack dir> <title>
                              Verify the pilot and match a whole title in either language.
   build-site                 Build dist/ from generated/content (dist/content gets the manifest
