@@ -178,17 +178,25 @@ def link_resolver(eligible, records, contexts):
         record, anchor = HTML["reference_record"](form, address, records)
         if record is None:
             base, separator, fragment = address.partition("#")
-            match = re.fullmatch(r"Compendium\.(.+?)\.(?:JournalEntry\.)?([^.]+)\.JournalEntryPage\.([^.]+)", base)
+            match = re.fullmatch(
+                r"Compendium\.([^.]+\.[^.]+)\.(?:JournalEntry\.)?([^.]+)\.JournalEntryPage\.([^.]+)", base)
             if match and (not separator or fragment):
-                record = ".".join(match.groups())
-                anchor = fragment if separator else None
+                pack, journal, page = match.groups()
+                parent = pack + "." + journal
+                if page in records.get(parent, {}).get("pages", {}):
+                    record = parent + "." + page
+                    anchor = fragment if separator else None
         return record, anchor
 
     def resolve(form, address, label, at):
         record, anchor = address_target(form, address)
+        if record is None:
+            raise Unsupported(f"{at}: unknown Foundry address {address}")
         choices = destinations.get(record, set())
-        if len(choices) != 1:
-            raise Unsupported(f"{at}: unresolved Foundry link {address}")
+        if not choices:
+            raise Unsupported(f"{at}: Foundry target has no verified mapping {address}")
+        if len(choices) > 1:
+            raise Unsupported(f"{at}: Foundry target has ambiguous mappings {address}")
         english_id, section = next(iter(choices))
         if anchor is not None and (section is not None or anchor not in dict(contexts[english_id]["headings"])):
             raise Unsupported(f"{at}: unverified link anchor {address}")
@@ -273,7 +281,7 @@ def compare_draft_sets(regenerated, supplied):
                 "supplied draft metadata, report or typed content differs from trusted regeneration")
 
 
-def regenerate_drafts(args, inputs, eligible):
+def regenerate_drafts(args, inputs, eligible, resolve):
     targets = sorted({target["english_id"] for row, _, target, _ in eligible
                       if row["kind"] in ("spell", "feat")})
     if not targets:
@@ -282,14 +290,16 @@ def regenerate_drafts(args, inputs, eligible):
         workspace = Path(directory)
         target_file = workspace / "targets.txt"
         target_file.write_text("\n".join(targets) + "\n", encoding="utf-8")
-        output = workspace / "editable"
-        PILOT["convert"](SimpleNamespace(
+        options = SimpleNamespace(
             pin=args.pin, corpus=args.corpus, base=args.base, german=args.german,
             german_revision=inputs["german_revision"], base_revision=inputs["base_revision"],
-            context=args.context, targets=target_file, output=output, overrides=None))
+            context=args.context, targets=target_file, output=workspace / "editable", overrides=None)
         if args.drafts:
-            compare_draft_sets(output, args.drafts)
-        return read_drafts(output, inputs)
+            standalone = SimpleNamespace(**(vars(options) | {"output": workspace / "standalone"}))
+            PILOT["convert"](standalone)
+            compare_draft_sets(standalone.output, args.drafts)
+        PILOT["convert"](options, resolve=resolve)
+        return read_drafts(options.output, inputs)
 
 
 def read_drafts(directory, inputs):
@@ -345,6 +355,49 @@ def field_statuses(value, content, page, kind):
             if path and (not isinstance(node, (dict, list)) or not node)]
 
 
+def description_rejections(units):
+    """Count each reason once per withheld spell or feat description."""
+    totals = defaultdict(Counter)
+    for unit in units:
+        kind = unit["kind"]
+        if kind not in {"spell", "feat"}:
+            continue
+        reasons = set()
+        for issue in unit["issues"]:
+            if not issue.get("withhold_body"):
+                continue
+            field, reason = issue["field"], issue["reason"]
+            if field == "system.learnedAt.class":
+                category = "spell_class_levels"
+            elif "numeric discrepancy" in reason:
+                category = "numeric_discrepancy"
+            elif field.startswith("description."):
+                category = "feat_field_equivalence"
+            elif "unknown Foundry address" in reason:
+                category = "unknown_link_address"
+            elif "no verified mapping" in reason:
+                category = "unmapped_link_target"
+            elif "ambiguous mappings" in reason:
+                category = "ambiguous_link_target"
+            elif "link anchor" in reason:
+                category = "unverified_link_anchor"
+            elif reason.startswith("English links omitted"):
+                category = "missing_english_links"
+            elif reason.startswith(("description matches", "untranslated prose")):
+                category = "untranslated_prose"
+            elif reason in {"missing description", "empty description", "missing pinned Foundry base description"}:
+                category = "missing_description"
+            elif field == "description":
+                # HTML parser errors carry a line and column. Body comparison
+                # errors refer to canonical spans, headings or blocks.
+                category = "unsupported_source_markup" if re.match(r"^\d+:\d+: ", reason) else "body_structure"
+            else:
+                category = "source_fields"
+            reasons.add(category)
+        totals[kind].update(reasons)
+    return totals
+
+
 def convert(args):
     staged_manifest, staging = read_staging(args.staging, args.german)
     mapping_bytes = args.mapping.read_bytes()
@@ -361,7 +414,7 @@ def convert(args):
     records = INVENTORY["read_base"](args.base, include_pages=True)
     eligible = candidates(mapping, staging, contexts, records)
     resolve = link_resolver(eligible, records, contexts)
-    drafts = regenerate_drafts(args, inputs, eligible)
+    drafts = regenerate_drafts(args, inputs, eligible, resolve)
     overlays, details, origins = {}, [], defaultdict(dict)
     used_drafts = set()
     for row, identity, target, value in eligible:
@@ -442,6 +495,7 @@ def convert(args):
             "mapping_statuses": dict(Counter(row["status"] for row in mapping["sources"])),
             "translated_units": dict(Counter(row["kind"] for row in details if row["fields"])),
             "record_count": len(overlays), "units": details, "origins": origins,
+            "description_rejections": description_rejections(details),
         }), encoding="utf-8")
     return output
 
@@ -451,7 +505,7 @@ def main():
     for option in ("staging", "mapping", "context", "base", "german", "corpus", "library"):
         parser.add_argument("--" + option, type=Path, required=True)
     parser.add_argument("--pin", type=Path, default=Path("sources/corpus.toml"))
-    parser.add_argument("--drafts", type=Path, help="compare a prior draft set with trusted regeneration")
+    parser.add_argument("--drafts", type=Path, help="verify a standalone draft set with trusted regeneration")
     parser.add_argument("--xtask", type=Path, help="trusted Cast Iron xtask executable")
     args = parser.parse_args()
     try:

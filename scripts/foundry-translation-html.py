@@ -42,6 +42,9 @@ class Tree(HTMLParser):
 
     def handle_starttag(self, tag, attrs):
         allowed = {"id"} if tag in HEADINGS else set()
+        if tag == "table" and attrs == [("border", "1")]:
+            # This legacy appearance hint carries no table data.
+            attrs = []
         if tag not in TAGS or any(name not in allowed or not value for name, value in attrs):
             raise Unsupported(f"{self.at()}: unsupported tag or attributes on <{tag}>")
         if len(dict(attrs)) != len(attrs) or len(self.stack) >= 64:
