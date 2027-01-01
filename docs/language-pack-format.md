@@ -69,11 +69,16 @@ unresolved rights. Redistribution requires a separate source decision and applic
 
 ### Content fields
 
-At least one of `title`, `body`, `sections` or `display` must contribute a value.
+At least one of `title`, `body`, `paragraphs`, `sections` or `display` must contribute a value.
 
 - `title` is a plain-text entry title.
 - `body` overlays the initial span before the first top-level English heading. If there is no
   top-level heading, the span is the entire body.
+- Optional `paragraphs` maps a zero-based top-level English block index (a decimal string
+  without leading zeros) to an array containing one typed paragraph. Use it only for ordinary
+  paragraphs in a span that cannot be replaced as a whole. The English entry digest binds the
+  index to the original text. Link targets and anchors must match in order. A translated
+  introduction leaves the adjacent stat block intact and does not count as a whole body.
 - `sections` maps final English heading keys to an optional plain-text `title` and an optional
   typed `body`. Use the keys computed by [the canonical heading traversal](../crates/schema/src/headings.rs),
   including disambiguation suffixes. Each mapping contributes at least one value. For a top-level

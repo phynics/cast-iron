@@ -32,7 +32,8 @@ def tally(row, values, records, counts):
     counts["section_bodies"] += sum(k[0] == "sections" and k[-1] == "body" for k in values)
     counts["sections"] += len({k[1] for k in values if k[0] == "sections"})
     counts["display"] += sum(k[0] == "display" for k in values)
-    counts["any_prose"] += int(any(k[-1] == "body" for k in values))
+    counts["paragraphs"] += sum(k[0] == "paragraphs" for k in values)
+    counts["any_prose"] += int(any(k[-1] == "body" or k[0] == "paragraphs" for k in values))
 
 
 def progress(rows, baseline, candidate, lineage=None):
@@ -52,7 +53,8 @@ def progress(rows, baseline, candidate, lineage=None):
             tally(row, old, baseline, group["before"])
             tally(row, new, candidate, group["after"])
             group["eligible"]["initial_body"] += int(("body",) in eligible)
-            group["eligible"]["any_prose"] += int(any(k[-1] == "body" for k in eligible))
+            group["eligible"]["mixed_entries"] += int(any(k[0] == "paragraphs" for k in eligible))
+            group["eligible"]["any_prose"] += int(any(k[-1] == "body" or k[0] == "paragraphs" for k in eligible))
             group["eligible"]["all_supported_fields_present"] += int(new.keys() == eligible.keys())
         if core and eligible.keys() - new.keys():
             gaps.append(dict(target=key, missing=sorted(eligible.keys() - new.keys())))

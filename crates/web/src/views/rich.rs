@@ -351,6 +351,30 @@ struct BodyOverlay {
 }
 
 impl BodyOverlay {
+    fn add_paragraphs(
+        &mut self,
+        body: &[Block],
+        renderer: &Renderer,
+        content: &cast_iron_schema::language_pack::Content,
+    ) {
+        let mut note = false;
+        for (index, block) in body.iter().enumerate() {
+            if matches!(block, Block::Heading { .. }) {
+                note = footnotes::is_note_heading(block);
+            }
+            let ptr = std::ptr::from_ref(block);
+            if !note
+                && matches!(block, Block::Paragraph { .. })
+                && !renderer.layouts.contains_key(&ptr)
+                && !renderer.named.contains_key(&ptr)
+                && let Some(paragraph) = content.paragraphs.get(&index.to_string())
+            {
+                self.prose
+                    .insert(ptr, ProseOverlay::Replace(translated::blocks(paragraph)));
+            }
+        }
+    }
+
     fn new(
         body: &[Block],
         renderer: &Renderer,
@@ -2028,6 +2052,7 @@ pub(super) fn RichBody(
     #[prop(optional)] companion_sheet: bool,
     #[prop(optional)] feat: bool,
     #[prop(optional)] inline_spell: bool,
+    #[prop(optional)] paragraphs_aligned: bool,
 ) -> impl IntoView {
     let body = if companion_sheet {
         crate::animal_companion::stat_sheet(&body)
@@ -2061,7 +2086,11 @@ pub(super) fn RichBody(
                 if inline_spell {
                     renderer.spell_display = content.display.clone();
                 }
-                renderer.overlay = Some(BodyOverlay::new(&body, &renderer, content, locale));
+                let mut localized = BodyOverlay::new(&body, &renderer, content, locale);
+                if paragraphs_aligned && !content.paragraphs.is_empty() {
+                    localized.add_paragraphs(&body, &renderer, content);
+                }
+                renderer.overlay = Some(localized);
             }
             match &entry {
                 Some(entry) => renderer.entry_body(&body, entry.clone(), book.clone(), &plan),

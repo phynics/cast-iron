@@ -1581,6 +1581,21 @@ fn EntryView(
         }
         .into_fresh()
     });
+    // A class summary or companion sheet may remove or rearrange printed blocks.
+    let original_body = printing.map_or(&entry.body, |page| &page.revision_entry.body);
+    let paragraphs_aligned = translated_body.is_some()
+        && !companion_sheet
+        && rendered_body.len() == original_body.len()
+        && rendered_body
+            .iter()
+            .zip(original_body)
+            .all(|(current, original)| {
+                current == original
+                    || matches!(
+                        (current, original),
+                        (Block::StatBlock { .. }, Block::StatBlock { .. })
+                    )
+            });
     view! {
         <EntryCrumbs library=library.clone() id=entry.id.clone() book=book.clone() facts=trail_facts />
         <header class="entry-head">
@@ -1612,7 +1627,7 @@ fn EntryView(
         {stat_sets}
         {contents}
         {translated_fields}
-        <RichBody inline_spell=inline_spell reading=translated_body feat=kind == EntryKind::Feat body=rendered_body class_page anchor=live_anchor changed=changed_labels marks=section_marks features_lead named stat_lines entry=entry.id.clone() book=live_book power_title archetype_list=archetype_slot features inserts=body_inserts companion_sheet />
+        <RichBody paragraphs_aligned=paragraphs_aligned inline_spell=inline_spell reading=translated_body feat=kind == EntryKind::Feat body=rendered_body class_page anchor=live_anchor changed=changed_labels marks=section_marks features_lead named stat_lines entry=entry.id.clone() book=live_book power_title archetype_list=archetype_slot features inserts=body_inserts companion_sheet />
         {source_line(&body_sources, &library, None)}
         {expanded_line(&entry.expanded_in, &library)}
         {printings_line(&library, &entry.id, &indexes.printings)}

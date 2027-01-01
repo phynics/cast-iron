@@ -66,6 +66,17 @@ class Composition(unittest.TestCase):
         getattr(self.args, source).append(directory)
         return meta, notices
 
+    def test_mixed_paragraph_keeps_separate_lineage(self):
+        lines = self.args.context.read_bytes().splitlines()
+        row = COMPOSER["decode"](lines[1])
+        row["entry"]["body"].append({"t": "stat_block"})
+        self.args.context.write_bytes(lines[0] + b"\n" + COMPOSER["STAGE"]["canonical"](row) + b"\n")
+        content = {"paragraphs": {"2": paragraph("Der Docht ist grün.")}}
+        self.tree("machine", content)
+        _, result, fields, _ = self.compose()
+        self.assertEqual(result, content)
+        self.assertEqual(fields["paragraphs", "2"]["selection"], "machine")
+
     def decision(self, field, value, data, action="approve", name="decision", **overrides):
         meta, notices = data
         provenance = {key: meta[key] for key in COMPOSER["PROVENANCE"]}
