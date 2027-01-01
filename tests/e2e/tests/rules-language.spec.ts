@@ -200,7 +200,7 @@ test("Interface language is independent of rules language and persists offline",
   await expect(doc).toHaveAttribute("lang", "en");
   await page.goto(`#/entry/${spell.id}`);
   await expect(page.getByTestId("entry-title").locator('[lang="de"]')).toHaveText(title);
-  await expect(page.getByTestId("entry-title").locator(".original-title[lang=en]")).toHaveText(spell.title);
+  await expect(page.getByTestId("entry-title").locator('[lang="en"]')).toHaveCount(0);
   await page.getByRole("button", { name: "Englisches Original", exact: true }).click();
   await expect(page.getByTestId("entry-title")).toHaveText(spell.title);
   await page.goto("#/settings");
@@ -256,12 +256,8 @@ test("Translated entry text, previews and saved IDs work offline", async ({ page
   await borrowed.click();
   await expect(page).toHaveURL(new RegExp(burning));
   await expect(heading.locator('[lang="de"]')).toHaveText("Flammenfächer");
-  await expect(heading.locator('[lang="en"]')).toHaveText("Burning Hands");
+  await expect(heading.locator('[lang="en"]')).toHaveCount(0);
   await expect(page.getByText("1 Standardaktion", { exact: true })).toHaveAttribute("lang", "de");
-  expect(await heading.evaluate((node) => {
-    const size = (element: Element) => parseFloat(getComputedStyle(element).fontSize);
-    return size(node.querySelector('[lang="en"]')!) < size(node.querySelector('[lang="de"]')!);
-  })).toBe(true);
   await expect(page.locator(".stat-block .rule-language-fallback")).toHaveCount(1);
   await expect(page.locator(".stat-row .rule-language-fallback")).toHaveCSS("text-indent", "0px");
   await expect(page.locator(".stat-block").getByTitle("Englischer Regelwert").first()).toBeVisible();
@@ -706,7 +702,7 @@ test("Provisional preview is opt-in, stays offline and resets on pack replacemen
   await expect(result).toContainText("Vorläufige Übersetzung");
   await result.click();
   await expect(heading.locator('[lang="de"]')).toHaveText(localized);
-  await expect(heading.locator('[lang="en"]')).toHaveText("Burning Hands");
+  await expect(heading.locator('[lang="en"]')).toHaveCount(0);
   await expect(page.locator("article.entry .rule-language-provisional")).toHaveCount(1);
   const stats = page.locator(".stat-block");
   await expect(stats.getByText("Hervorrufung [Feuer]", { exact: true })).toHaveAttribute("lang", "de");
@@ -722,7 +718,7 @@ test("Provisional preview is opt-in, stays offline and resets on pack replacemen
   await expect(casting).toHaveCount(1);
   await expect(casting).toHaveAttribute("title", "Casting time");
   await expect(casting).toHaveAttribute("lang", "de");
-  await expect(page.getByRole("button", { name: "Englisches Original", exact: true })).toHaveAttribute("title", "Show English");
+  await expect(page.getByRole("button", { name: "Englisches Original", exact: true })).toHaveAttribute("title", "Englisches Original");
   for (const width of [390, 1280]) {
     await page.setViewportSize({ width, height: 844 });
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);

@@ -32,6 +32,8 @@ app = [
   "Select Deutsch as your rules language to read common rule labels and translation controls in German.",
   "Translated spells show each statistic once. EN marks English fallback, and the book button opens the original.",
   "Read translated rules and previews offline, see when English fills a gap, and switch individual entries to English.",
+  "German headings lead, the book button switches to English, and machine translations carry a label.",
+  "Find German compound names offline with or without spaces and hyphens.",
   "Find rules by either name offline with an installed German pack.",
   "When a translated name matches a revised rule, search filters include choices from that printing.",
 ]
