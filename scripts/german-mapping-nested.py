@@ -314,8 +314,9 @@ def summarize(english, sources):
 def reconcile(english, sources, evidence, base_archive, corpus_archive):
     wanted = {record for row in sources if row["kind"] in RECONCILE["KINDS"] for record in row["records"]}
     foundry = RECONCILE["read_evidence"](base_archive, wanted)
-    report = RECONCILE["reconciliation"](english, sources, evidence, foundry)
-    report["english_printings"] = RECONCILE["english_printings"](corpus_archive)
+    printings = RECONCILE["english_printings"](corpus_archive)
+    report = RECONCILE["reconciliation"](english, sources, evidence, foundry, printings)
+    report["english_printings"] = printings
     report["german_printing"] = None
     return report
 

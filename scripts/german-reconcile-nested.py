@@ -88,8 +88,10 @@ def foundry_evidence(system):
             continue
         product = source.get("id")
         product = product if isinstance(product, str) else None
-        citations.append(dict(product=product, publication=BOOKS.get(product),
-                              page=str(source.get("pages") or "")))
+        citation = dict(product=product, publication=BOOKS.get(product),
+                        page=str(source.get("pages") or ""))
+        citation.update({key: source[key] for key in ("printing", "edition") if key in source})
+        citations.append(citation)
     return dict(citations=citations, ability_type=system.get("abilityType"),
                 classes=(system.get("associations") or {}).get("classes") or [],
                 subtype=system.get("subType"))
@@ -154,6 +156,31 @@ def shared_citations(english, foundry):
                    for page in page_set(en.get("page")) & page_set(de["page"])})
 
 
+def printing_evidence(shared, citations, printings):
+    """Evaluate English printing claims before accepting a provisional PF1 identity."""
+    books = {book for book, _, _ in shared}
+    if len(books) != 1:
+        return {"status": "ambiguous_printing"}
+    book = next(iter(books))
+    english_printing = printings.get(book)
+    products = {product for _, _, product in shared}
+    foundry = [citation for citation in citations if citation["product"] in products]
+    if any(citation.get("edition") not in (None, "PF1", 1, "1") for citation in foundry):
+        return {"status": "edition_differs"}
+    claims = {str(citation["printing"]) for citation in foundry if citation.get("printing") is not None}
+    if len(claims) > 1 or any(not re.fullmatch(r"[1-9][0-9]*", claim) for claim in claims):
+        return {"status": "ambiguous_printing"}
+    foundry_printing = int(next(iter(claims))) if claims else None
+    if english_printing is not None and foundry_printing is not None and english_printing != foundry_printing:
+        status = "printing_differs"
+    elif english_printing is not None and english_printing == foundry_printing:
+        status = "english_printing_agrees"
+    else:
+        status = "english_printing_unconfirmed"
+    return dict(status=status, publication=book, english_printing=english_printing,
+                foundry_printing=foundry_printing, german_printing=None)
+
+
 def class_option_matches(row, entry, source, foundry):
     qualifier = re.search(r" \((ex|su|sp)\)$", literal_title(row["title"]))
     heading = literal_title(row["title"])
@@ -181,7 +208,7 @@ def english_address(row):
     return row["english_id"], row["path"]
 
 
-def reconciliation(english, sources, evidence, foundry_evidence):
+def reconciliation(english, sources, evidence, foundry_evidence, printings):
     """Account for the baseline gaps and keep all competing leads in the ledger."""
     source_index = {source_address(row): row for row in sources}
     english_index = {english_address(row): row for row in english}
@@ -225,7 +252,7 @@ def reconciliation(english, sources, evidence, foundry_evidence):
                 lead["disposition"] = "kind_or_edition_differs"
             elif len(src["records"]) != 1 or src.get("excluded_records"):
                 lead["disposition"] = "base_identity_not_unique"
-            elif (src.get("exclusion") or not src["has_translation"] or src.get("missing")
+            elif (src.get("exclusion") or not src["has_translation"] or "name" in src.get("missing", [])
                   or src.get("reviewed") or row.get("reviewed")):
                 lead["disposition"] = "source_unavailable"
             elif row["kind"] == "class_option" and not class_option_matches(row, entry, src, foundry):
@@ -239,9 +266,14 @@ def reconciliation(english, sources, evidence, foundry_evidence):
             elif not shared:
                 lead["disposition"] = "no_shared_single_page"
             else:
-                lead["disposition"] = "shared_printed_page"
-                strong_by_english[identity].append((address, lead))
-                strong_by_source[address].append(identity)
+                printing = printing_evidence(shared, citations, printings)
+                lead["printing_evidence"] = printing
+                if printing["status"] in {"english_printing_agrees", "english_printing_unconfirmed"}:
+                    lead["disposition"] = "shared_printed_page"
+                    strong_by_english[identity].append((address, lead))
+                    strong_by_source[address].append(identity)
+                else:
+                    lead["disposition"] = printing["status"]
 
     counts = defaultdict(Counter)
     for row in rows:

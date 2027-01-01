@@ -44,7 +44,8 @@ class ConverterTests(unittest.TestCase):
         value = {"name": "Silberglocke", "description": "<p>Other numbers: 33.</p>"}
         lead = {"source_path": path, "key": "Bell", "path": "", "records": ["fixture.record"],
                 "unit_sha256": "unit", "translation_sha256": "translation",
-                "shared_citations": [["fixture", "77", "product"]]}
+                "shared_citations": [["fixture", "77", "product"]],
+                "printing_evidence": {"status": "english_printing_unconfirmed"}}
         row = {"english_id": english_id, "anchor": "sec-bell", "kind": "class_option", "mapping": lead}
         staging = {(path, "Bell"): {"value": value}}
         overlays, details, origins = {}, [], {english_id: {}}
@@ -62,6 +63,21 @@ class ConverterTests(unittest.TestCase):
         add([row], overlays, details, origins, {english_id: edition_context}, staging)
         self.assertEqual(overlays, {})
         self.assertEqual(details[-1]["issues"][0]["field"], "name")
+
+    def test_foundry_variant_spelling_cannot_emit_an_unchanged_english_title(self):
+        english_id = "ref/spell/bell"
+        english = {"entry": {"title": "Greater Silver Bell"}, "headings": []}
+        path = "translations/pf1.spells.json"
+        lead = {"source_path": path, "key": "Silver Bell, Greater", "path": "",
+                "records": ["fixture.record"], "translation_sha256": "translation",
+                "unit_sha256": "unit", "shared_citations": [["fixture", "77", "product"]],
+                "printing_evidence": {"status": "english_printing_unconfirmed"}}
+        row = {"english_id": english_id, "anchor": None, "kind": "spell", "mapping": lead}
+        staging = {(path, lead["key"]): {"value": {"name": "Greater Silver Bell"}}}
+        overlays, details = {}, []
+        BULK["add_verified_titles"]([row], overlays, details, {}, {english_id: english}, staging)
+        self.assertEqual(overlays, {})
+        self.assertEqual(details[0]["issues"][0]["reason"], "title unchanged from canonical English")
 
     def test_enriched_ledger_requires_regenerated_citation_evidence(self):
         proof = {"disposition": "source_backed_identity", "english_id": "ref/fixture"}

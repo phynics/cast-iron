@@ -153,7 +153,7 @@ class MappingTests(unittest.TestCase):
 
 
 class ReconciliationTests(unittest.TestCase):
-    def reconcile(self, entries, sources, citations=None, features=None):
+    def reconcile(self, entries, sources, citations=None, features=None, printings=None):
         classify(entries, sources, {}, {}, {}, {})
         evidence = {
             row["english_id"]: {
@@ -168,7 +168,7 @@ class ReconciliationTests(unittest.TestCase):
             ], **(features or {})}
             for row in sources for record in row["records"]
         }
-        ledger = mapping["RECONCILE"]["reconciliation"](entries, sources, evidence, foundry)
+        ledger = mapping["RECONCILE"]["reconciliation"](entries, sources, evidence, foundry, printings or {})
         return ledger["rows"]
 
     def test_citation_and_spelling_preserve_the_spell_qualifier(self):
@@ -182,6 +182,14 @@ class ReconciliationTests(unittest.TestCase):
         self.assertEqual([row["disposition"] for row in rows[1:]], ["no_lead", "unresolved_leads"])
         self.assertTrue(all(row["status"] != "provisional" for row in entries))
 
+    def test_title_evidence_does_not_require_a_description(self):
+        target = english("bell", "Silver bell", kind="item")
+        foundry = source(kind="item", pack="pf1.items")
+        rows = self.reconcile([target], [foundry | {"missing": ["description"]}])
+        self.assertEqual(rows[0]["disposition"], "source_backed_identity")
+        rows = self.reconcile([target], [foundry | {"missing": ["name"]}])
+        self.assertEqual(rows[0]["leads"][0]["disposition"], "source_unavailable")
+
     def test_unidentified_sources_keep_the_page_without_implying_a_book(self):
         unit = mapping["RECONCILE"]["foundry_evidence"](
             {"sources": [{"pages": 77}, {"id": "PZO1110", "pages": "78"}]})
@@ -191,6 +199,27 @@ class ReconciliationTests(unittest.TestCase):
         ])
         self.assertEqual(mapping["RECONCILE"]["shared_citations"](
             [{"publication": "core-rulebook", "page": "77"}], unit["citations"]), [])
+
+    def test_printing_conflicts_and_other_editions_are_held(self):
+        for metadata, disposition in (
+            ({"printing": 1}, "printing_differs"),
+            ({"printing": "revised"}, "ambiguous_printing"),
+            ({"edition": "PF2"}, "edition_differs"),
+            ({"printing": 2}, "shared_printed_page"),
+            ({}, "shared_printed_page"),
+        ):
+            with self.subTest(metadata=metadata):
+                rows = self.reconcile([english("bell", "Silver bell")], [source()], [
+                    {"publication": "fixture-book", "product": "fixture", "page": "77"} | metadata
+                ], printings={"fixture-book": 2})
+                self.assertEqual(rows[0]["leads"][0]["disposition"], disposition)
+
+    def test_multiple_plausible_printings_are_held(self):
+        citation = {"publication": "fixture-book", "product": "fixture", "page": "77"}
+        rows = self.reconcile([english("bell", "Silver bell")], [source()], [
+            citation | {"printing": 1}, citation | {"printing": 2},
+        ])
+        self.assertEqual(rows[0]["leads"][0]["disposition"], "ambiguous_printing")
 
     def test_equal_titles_and_pages_across_books_do_not_map(self):
         rows = self.reconcile([english("bell", "Silver bell")], [source()], [

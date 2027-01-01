@@ -358,16 +358,19 @@ def add_verified_titles(additions, overlays, details, origins, contexts, staging
         locator = source_locator(identity)
         value = unit_value(staging[identity[:2]]["value"], identity[2])
         name = value.get("name")
-        source_title = MAPPING["RECONCILE"]["literal_title"](lead["key"])
-        links = anchor is not None and any(PILOT["links"](
-            context["entry"]["body"][dict(context["headings"])[anchor]]))
+        entry = context["entry"]
+        heading = entry["body"][dict(context["headings"])[anchor]] if anchor is not None else None
+        english_title = entry["title"] if heading is None else MAPPING["coverage"]["text"](heading["content"])
+        title_key = MAPPING["RECONCILE"]["spell_title" if row["kind"] == "spell" else "literal_title"]
         issues = []
         content = {}
-        if links:
+        if heading is not None and any(PILOT["links"](heading)):
             issues.append({"field": "name", "reason": "English heading contains links"})
         elif not isinstance(name, str) or not name.strip() or re.search(r"[<>]|@\w+\[|[\x00-\x1f]", name):
             issues.append({"field": "name", "reason": "missing or unsupported title"})
-        elif source_title == MAPPING["RECONCILE"]["literal_title"](name):
+        elif title_key(english_title) == title_key(name):
+            issues.append({"field": "name", "reason": "title unchanged from canonical English"})
+        elif title_key(lead["key"]) == title_key(name):
             issues.append({"field": "name", "reason": "title unchanged from the Foundry base"})
         else:
             content["title"] = name.strip()
@@ -387,7 +390,8 @@ def add_verified_titles(additions, overlays, details, origins, contexts, staging
                         "unit_sha256": lead["unit_sha256"], "foundry_record": lead["records"][0],
                         "translation_sha256": lead["translation_sha256"],
                         "source_fields": field_statuses(value, content, False, row["kind"]),
-                        "references": [], "shared_citations": lead["shared_citations"]})
+                        "references": [], "shared_citations": lead["shared_citations"],
+                        "printing_evidence": lead["printing_evidence"]})
 
 
 def field_statuses(value, content, page, kind):
