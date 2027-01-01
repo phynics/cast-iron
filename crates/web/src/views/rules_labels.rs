@@ -21,7 +21,9 @@ pub(super) fn mechanic(english: &str, german: bool) -> AnyView {
     if !german {
         return english.to_owned().into_any();
     }
-    let (label, colon) = english.strip_suffix(':').map_or((english, ""), |label| (label, ":"));
+    let (label, colon) = english
+        .strip_suffix(':')
+        .map_or((english, ""), |label| (label, ":"));
     let deutsch = match label.to_ascii_lowercase().as_str() {
         "spell statistics" => "Zauberwerte",
         "school" => "Schule",

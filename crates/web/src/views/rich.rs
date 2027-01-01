@@ -124,9 +124,13 @@ fn inlines_with_changed(
             let node = match item {
                 Inline::Strong { c } if german_feat => match c.as_slice() {
                     [Inline::Text { v }]
-                        if matches!(v.as_str(), "Prerequisite:" | "Prerequisites:" | "Normal:" | "Special:") =>
+                        if matches!(
+                            v.as_str(),
+                            "Prerequisite:" | "Prerequisites:" | "Normal:" | "Special:"
+                        ) =>
                     {
-                        view! { <strong>{super::rules_labels::mechanic(v, true)}</strong> }.into_any()
+                        view! { <strong>{super::rules_labels::mechanic(v, true)}</strong> }
+                            .into_any()
                     }
                     _ => inline(item),
                 },

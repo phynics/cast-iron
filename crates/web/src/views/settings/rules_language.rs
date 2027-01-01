@@ -49,7 +49,7 @@ fn details(pack: &Pack, german: Memo<bool>) -> impl IntoView + use<> {
         .source
         .notices
         .iter()
-        .map(|(notice, text)| {
+        .map(|(notice, notice_text)| {
             let origins: Vec<_> = pack
                 .origins
                 .get(notice)
@@ -69,7 +69,7 @@ fn details(pack: &Pack, german: Memo<bool>) -> impl IntoView + use<> {
                 })
                 .collect();
             view! {
-                <p class="rules-language-notice">{text.clone()}</p>
+                <p class="rules-language-notice">{notice_text.clone()}</p>
                 {(!origins.is_empty()).then(|| view! { <ul>{origins}</ul> })}
             }
         })

@@ -366,6 +366,19 @@ test("Local rules packs install, switch, update, recover and remove offline", as
   await expect(page.getByTestId("entry-title")).toHaveText(stale.title);
   await expect(page.getByTitle("Englischer Text · Keine Übersetzung verfügbar", { exact: true })).toBeVisible();
   await page.setViewportSize(initialViewport);
+  const feat = "#/entry/ref/feat/artful-dodge";
+  const creature = "#/entry/ref/monster/akhlut";
+  const notes = page.locator(".stat-block");
+  await page.goto(feat);
+  await expect(page.getByRole("heading", { name: "Vorteil", exact: true })).toBeVisible();
+  await expect(page.getByText("Voraussetzungen:", { exact: true })).toHaveAttribute("title", "Prerequisites:");
+  await page.goto(creature);
+  const armor = notes.getByRole("button", { name: "RK", exact: true });
+  await expect(armor).toBeVisible();
+  await expect(armor.getByTitle("AC", { exact: true })).toBeVisible();
+  await expect(notes.locator(".term-note:popover-open")).toHaveCount(0);
+  await armor.press("Enter");
+  await expect(notes.locator(".term-note:popover-open").getByRole("link", { name: "Touch and flat-footed" })).toBeVisible();
   await page.goto("#/settings");
 
   await page.reload();
@@ -377,6 +390,12 @@ test("Local rules packs install, switch, update, recover and remove offline", as
   await expect(page.getByText("English selected.", { exact: true })).toBeVisible();
   await expect(language(page)).toBeFocused();
   await expect(page.getByText(notice)).toBeVisible();
+  await page.goto(feat);
+  await expect(page.getByRole("heading", { name: "Benefit", exact: true })).toBeVisible();
+  await expect(page.getByText("Prerequisites:", { exact: true })).toBeVisible();
+  await page.goto(creature);
+  await expect(notes.getByRole("button", { name: "AC", exact: true })).toBeVisible();
+  await page.goto("#/settings");
   await page.reload();
   await expect(language(page)).toHaveValue("english");
   await language(page).selectOption("pack");
