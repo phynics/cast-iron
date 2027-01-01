@@ -1,5 +1,6 @@
 //! One spell: what a press does with it, its rules, and what it takes in the place of a prepared one.
 
+use crate::ui_language::use_ui_language;
 use crate::views::tool::{ui, words};
 use cast_iron_schema::{Block, Inline, StatRow};
 
@@ -135,15 +136,24 @@ impl Page {
     }
 
     /// `Bless cast. 3 of 4 left at 1st level.`
-    pub(super) fn left(self, done: String, class_id: u32, number: u8) -> String {
+    pub(super) fn left(
+        self,
+        done: String,
+        class_id: u32,
+        number: u8,
+        language: UiLanguage,
+    ) -> String {
         let slots = untrack(|| self.session.with(|sheet| sheet.slots(class_id, number)));
         let slots = slots.flatten().unwrap_or_default();
-        format!(
-            "{done}. {} of {} left at {}.",
-            slots.left,
-            slots.total,
-            level_name(number)
-        )
+        let name = level_name_in(number, language);
+        let left = slots.left;
+        let total = slots.total;
+        match language {
+            UiLanguage::English => format!("{done}. {left} of {total} left at {name}."),
+            UiLanguage::German => {
+                format!("{done}. {name}: {left} von {total} Zauberplätzen übrig.")
+            }
+        }
     }
 
     /// Does what the button of a row says. `beside` is false for a button away from the row, so that
@@ -159,7 +169,12 @@ impl Page {
                     number: target.number,
                     key: target.key,
                 };
-                return self.say_done(target, target.number, "restored", restore);
+                return self.say_done(
+                    target,
+                    target.number,
+                    ("restored", "wiederhergestellt"),
+                    restore,
+                );
             }
             Act::Free | Act::Full => {}
         }
@@ -181,15 +196,16 @@ impl Page {
         } else {
             Change::Expend(target.number, target.key)
         };
-        self.say_done(target, level, "cast", change)
+        self.say_done(target, level, ("cast", "gewirkt"), change)
     }
 
-    fn say_done(self, target: Target, level: u8, done: &str, change: Change) -> bool {
+    fn say_done(self, target: Target, level: u8, done: (&str, &str), change: Change) -> bool {
         let title = untrack(|| self.title_of(target).get());
         let changed = self.session.change(change);
         if changed {
-            let done = format!("{title} {done}");
-            (self.session).say(self.left(done, target.class_id, level));
+            let language = use_ui_language().get_untracked();
+            let done = format!("{title} {}", language.text(done.0, done.1));
+            (self.session).say(self.left(done, target.class_id, level, language));
         }
         changed
     }
@@ -295,11 +311,18 @@ pub(super) fn to_give(page: Page, target: Target, done: Callback<()>) -> AnyView
 
 /// The name of the level of a spell, and what is left there.
 fn result(page: Page, target: Target) -> Signal<String> {
+    let language = use_ui_language();
     page.of(move |sheet| {
-        let name = level_name(target.number);
-        match sheet.slots(target.class_id, target.number) {
-            Some(slots) => format!("{name} · {} of {} left", slots.left, slots.total),
-            None => name,
+        let language = language.get();
+        let name = level_name_in(target.number, language);
+        match (language, sheet.slots(target.class_id, target.number)) {
+            (_, None) => name,
+            (UiLanguage::English, Some(slots)) => {
+                format!("{name} · {} of {} left", slots.left, slots.total)
+            }
+            (UiLanguage::German, Some(slots)) => {
+                format!("{name} · {} von {} übrig", slots.left, slots.total)
+            }
         }
     })
 }

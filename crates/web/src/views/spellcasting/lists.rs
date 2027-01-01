@@ -28,32 +28,43 @@ pub(super) fn options(
     lists: Option<&SpellLists>,
     book: bool,
     level: Option<u8>,
+    language: UiLanguage,
 ) -> Vec<(Scope, String)> {
     let mut options = Vec::new();
-    let name = level.map(level_name).unwrap_or_default();
+    let spellbook = language.text("Spellbook", "Zauberbuch");
+    let all_spells = language.text("All spells", "Alle Zauber");
+    let name = level
+        .map(|level| level_name_in(level, language))
+        .unwrap_or_default();
     let at_level = |list: &str| dots([list.to_string(), name.clone()]);
     if book {
-        options.push((Scope::Book, at_level("Spellbook")));
+        options.push((Scope::Book, at_level(spellbook)));
         if level.is_some() {
-            options.push((Scope::BookAll, "Spellbook · All levels".into()));
+            options.push((
+                Scope::BookAll,
+                language
+                    .text("Spellbook · All levels", "Zauberbuch · Alle Grade")
+                    .into(),
+            ));
         }
     }
     if let Some(lists) = lists {
         if level.is_some() {
-            options.push((Scope::Level, at_level("All spells")));
+            options.push((Scope::Level, at_level(all_spells)));
         }
-        options.push((Scope::All, "All spells".into()));
+        options.push((Scope::All, all_spells.into()));
         let (common, other) = picker_groups(lists);
         for class in common.into_iter().chain(other) {
             let class = class.name.clone();
             options.push((Scope::Class(class.clone()), at_level(&class)));
             if level.is_some_and(|level| level > 0) {
-                let label = format!("{} or lower", at_level(&class));
+                let lower = language.text("or lower", "oder niedriger");
+                let label = format!("{} {lower}", at_level(&class));
                 options.push((Scope::Lower(class), label));
             }
         }
     } else {
-        options.push((Scope::All, "All spells".into()));
+        options.push((Scope::All, all_spells.into()));
     }
     options
 }
@@ -357,7 +368,7 @@ mod tests {
     fn a_slot_offers_the_lists_at_its_level() {
         let lists = sample_lists();
         let labels = |book, level| {
-            let options = options(Some(&lists), book, level);
+            let options = options(Some(&lists), book, level, UiLanguage::English);
             options
                 .into_iter()
                 .map(|option| option.1)

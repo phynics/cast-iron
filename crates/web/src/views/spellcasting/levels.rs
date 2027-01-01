@@ -70,17 +70,23 @@ fn group(page: Page, class_id: u32, number: u8) -> AnyView {
             key: 0,
         };
         if !is_whole.get_untracked() && session.change(restore) {
-            session.say(page.left(
-                format!("{} slot restored", ordinal(number)),
-                class_id,
-                number,
-            ));
+            let language = language.get_untracked();
+            let done = match language {
+                UiLanguage::English => format!("{} slot restored", ordinal(number)),
+                UiLanguage::German => format!("Zauberplatz des {number}. Grades wiederhergestellt"),
+            };
+            session.say(page.left(done, class_id, number, language));
         }
     };
     // For a spell that has no row, and for a class whose spells the reader did not enter.
     let use_one = move |()| {
         if !is_full.get_untracked() && session.change(Change::ExpendPool { class_id, number }) {
-            session.say(page.left(format!("{} slot used", ordinal(number)), class_id, number));
+            let language = language.get_untracked();
+            let done = match language {
+                UiLanguage::English => format!("{} slot used", ordinal(number)),
+                UiLanguage::German => format!("Zauberplatz des {number}. Grades verbraucht"),
+            };
+            session.say(page.left(done, class_id, number, language));
         }
     };
     let open = move |event: web_sys::MouseEvent| {

@@ -571,6 +571,7 @@ fn class_form(page: Page) -> AnyView {
 
 /// The slots of each level, for a class table that does not fit.
 fn by_hand_sheet(page: Page) -> AnyView {
+    let language = use_ui_language();
     let form = page.forms.class;
     let level = |level: u8| {
         let find = move |form: &ClassForm| {
@@ -585,14 +586,23 @@ fn by_hand_sheet(page: Page) -> AnyView {
             let Some(slot) = form.with(find) else {
                 return String::new();
             };
-            let bonus = match slot.bonus {
-                0 => String::new(),
-                1 => "1 bonus slot".into(),
-                count => format!("{count} bonus slots"),
+            let language = language.get();
+            let bonus = match (language, slot.bonus) {
+                (_, 0) => String::new(),
+                (UiLanguage::English, 1) => "1 bonus slot".into(),
+                (UiLanguage::English, count) => format!("{count} bonus slots"),
+                (UiLanguage::German, 1) => "1 Bonusplatz".into(),
+                (UiLanguage::German, count) => format!("{count} Bonusplätze"),
             };
-            let special = slot
-                .specialty
-                .map(|kind| format!("{} slot besides", kind.label()));
+            let special = slot.specialty.map(|kind| match language {
+                UiLanguage::English => format!("{} slot besides", kind.label()),
+                UiLanguage::German => match kind {
+                    SlotKind::Domain => "Zusätzlich ein Domänenplatz".into(),
+                    SlotKind::School => "Zusätzlich ein Schulzauberplatz".into(),
+                    SlotKind::Spirit => "Zusätzlich ein Geisterzauberplatz".into(),
+                    SlotKind::Standard | SlotKind::Bonus => String::new(),
+                },
+            });
             dots([bonus, special.unwrap_or_default()])
         });
         let set = on(move |total: i32| {
@@ -604,9 +614,9 @@ fn by_hand_sheet(page: Page) -> AnyView {
             });
         });
         let least = form.with_untracked(|form| form.draft.least(level));
-        let name = level_name(level);
+        let name = derive(move || level_name_in(level, language.get()));
         let head = view! {
-            <span class="tool-row-name"><span aria-hidden="true">{name.clone()}</span><small>{words(note)}</small></span>
+            <span class="tool-row-name"><span aria-hidden="true">{words(name)}</span><small>{words(note)}</small></span>
         };
         step(name, count, set)
             .count(least.into(), crate::spellcasting::MAX_COUNT.into())
@@ -695,6 +705,7 @@ pub(super) fn first_visit(page: Page) -> AnyView {
 
 /// The slots that the form of the first visit gives.
 fn page_numbers(page: Page) -> AnyView {
+    let language = use_ui_language();
     let form = page.forms.class;
     live(move || {
         let slots = form.with(|form| form.draft.slots(&form.start, form.table()));
@@ -707,7 +718,7 @@ fn page_numbers(page: Page) -> AnyView {
         }
         let count = slots.len();
         let cells = slots.into_iter().map(|slot| {
-            view! { <div class="cast-cell"><small>{ordinal(slot.level)}</small><span><b>{slot.total()}</b></span></div> }
+            view! { <div class="cast-cell"><small>{move || ordinal_in(slot.level, language.get())}</small><span><b>{slot.total()}</b></span></div> }
         });
         let cells: Vec<_> = cells.collect();
         view! {

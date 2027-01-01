@@ -223,10 +223,11 @@ impl Picker {
             .purpose
             .with_value(|purpose| matches!(purpose, Purpose::Book));
         let level = memo(move || self.purpose.get_value().level());
+        let language = use_ui_language();
         let choices = memo(move || {
             let book = has_book.get() && !is_book;
             page.lists
-                .with(|lists| options(lists.as_deref(), book, level.get()))
+                .with(|lists| options(lists.as_deref(), book, level.get(), language.get()))
         });
         let scope = self.scope();
         let at = derive(move || {
