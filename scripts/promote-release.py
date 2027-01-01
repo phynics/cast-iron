@@ -112,7 +112,7 @@ def library_release(commit, tags):
     return version if 'version' not in newest and f'v{version}' in tags else None
 
 
-def library_problem(commit, newest, tags):
+def library_problem(commit, newest, tags, replace_failed=False):
     """Why the library release of `commit` cannot be made, or None."""
     version = app_version(commit)
     corpus = newest['corpus']
@@ -134,7 +134,13 @@ def library_problem(commit, newest, tags):
     if f'library-{corpus}' in tags:
         return f'library-{corpus} is already released; pin a higher corpus tag'
     live = corpus_pin('origin/release')
-    if numbers(corpus) <= numbers(live):
+    # `release` names the library of a library release before its build and its live checks.
+    unfinished = corpus == live and 'version' not in source('origin/release', CHANGELOG)['release'][0]
+    if unfinished and not replace_failed:
+        return (f'release already has the library {corpus}, and library-{corpus} has no tag. If that release '
+                'is good, create its tag. If it failed and this commit replaces it, repeat with '
+                '--replace-failed-release')
+    if numbers(corpus) <= numbers(live) and not unfinished:
         return f'the corpus tag {corpus} is not higher than {live}, which release pins'
     if not re.fullmatch(r'\d{4}-\d{2}-\d{2}', str(newest.get('date', ''))):
         return f'{label} has no date'
@@ -160,7 +166,7 @@ def release_problem(commit, replace_failed=False):
     corpus = corpus_pin(commit)
     tags = tagged_commits()
     if 'version' not in newest:
-        return library_problem(commit, newest, tags)
+        return library_problem(commit, newest, tags, replace_failed)
     if f'v{version}' in tags:
         return f'v{version} is already released; raise the workspace version in Cargo.toml'
     # The tag comes after the live checks. Without one, either the checks failed or it was forgotten.
@@ -230,8 +236,8 @@ def main():
                         help='only print whether the commit is an app or a library release (pages.yml)')
     parser.add_argument('--push', action='store_true', help='publish the displayed range')
     parser.add_argument('--replace-failed-release', action='store_true',
-                        help='allow the version that release already has, when that release failed '
-                             'its live checks and has no tag')
+                        help='allow the version or the library that release already has, when that '
+                             'release failed and has no tag')
     args = parser.parse_args()
     if not re.fullmatch(r'[0-9a-f]{40}', args.commit):
         parser.error('commit must be a full lowercase SHA, not a moving branch name')

@@ -23,14 +23,17 @@ A library release now publishes a new library under the live app version
 - **The formats must not move.** `SCHEMA_VERSION`, `INDEX_FORMAT_VERSION` and `DB_VERSION` equal those of the
   app release, because its app reads the new library.
 - **Its own tag, `library-vX.Y.Z`.** A `v` tag names an app version.
-- **The corpus tag must rise.** It is the only name of the release. To replace a library release that failed
-  its live checks, tag the corrected library higher.
+- **The corpus tag must rise.** It is the only name of the release. To replace a wrong library, tag the
+  corrected one higher. Only a release whose build or deployment failed can go out again under the same tag,
+  with `--replace-failed-release`.
 
 ## Limitations
 
 - The compiler of the promoted commit makes the library. A change that an older reader cannot read must raise
-  a format. The procedure runs the tag's `entries-round-trip` and `stat-blocks` on the new library; no gate
-  does.
+  a format. The procedure updates the released app to the new library and runs the tag's
+  `entries-round-trip` and `stat-blocks`; no gate does.
 - CI builds and tests the app of the promoted commit, not that of the tag. Its single HTML file can differ
   from the released app for the same reason, and the procedure says when to build it at the tag instead.
+- After a library release, the source on `release` can be newer than the live app. The tag `vX.Y.Z` is the
+  source of the live app.
 - The tag ruleset covers `v*` only.

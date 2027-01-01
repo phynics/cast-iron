@@ -46,7 +46,7 @@ class PromotionTests(unittest.TestCase):
                version='1.2.0', changelog=CHANGELOG, tags=(), at_tag=None, live='1.1.0', day='2027-01-05',
                jobs=JOBS, event='workflow_dispatch', branch='main', runs=None, options=(),
                workflow='  size:\n    name: Size budget\n', pin='v0.1.90', live_pin='v0.1.89',
-               formats=(), tag_formats=()):
+               formats=(), tag_formats=(), live_changelog=CHANGELOG):
         def constants(changed):
             values = {'SCHEMA_VERSION': 11, 'INDEX_FORMAT_VERSION': 3, 'DB_VERSION': 1, **dict(changed)}
             return {path: '' if values[name] is None else f'/// Text.\npub const {name}: u32 = {values[name]};\n'
@@ -68,6 +68,7 @@ class PromotionTests(unittest.TestCase):
                 commit, path = args[2].split(':')
                 if commit == 'origin/release':
                     return {'Cargo.toml': f'[workspace.package]\nversion = "{live}"\n',
+                            'sources/changelog.toml': live_changelog,
                             'sources/corpus.toml': f'tag = "{live_pin}"\n'}[path]
                 if commit.startswith('at-'):
                     if path == 'sources/changelog.toml':
@@ -279,7 +280,7 @@ class LibraryReleaseTests(unittest.TestCase):
     def release(self, **change):
         return {'changelog': LIBRARY + APP_RELEASE, 'tags': ['refs/tags/v1.2.0'],
                 'at_tag': {'at-v1.2.0': APP_RELEASE}, 'live': '1.2.0', 'pin': 'v0.1.92',
-                'live_pin': 'v0.1.90', 'day': '2027-01-09', **change}
+                'live_pin': 'v0.1.90', 'live_changelog': APP_RELEASE, 'day': '2027-01-09', **change}
 
     def refuse(self, reason, **change):
         with self.assertRaises(SystemExit):
@@ -315,8 +316,18 @@ class LibraryReleaseTests(unittest.TestCase):
         for live_pin in ('v0.1.92', 'v0.1.100', 'v1.0.0'):
             with self.subTest(live_pin):
                 self.refuse(f'not higher than {live_pin}', live_pin=live_pin)
-        # Without a tag, a failed library release is replaced under a higher corpus tag only.
+        # The option is for a library release that failed, not for the library of an app release.
         self.refuse('not higher than v0.1.92', live_pin='v0.1.92', options=['--replace-failed-release'])
+
+    def test_a_failed_library_release_needs_the_option(self):
+        failed = {'live_pin': 'v0.1.92', 'live_changelog': LIBRARY + APP_RELEASE}
+        self.refuse('release already has the library v0.1.92', **failed)
+        option = ['--replace-failed-release']
+        self.invoke(push=True, **self.release(**failed, options=option))
+        self.assertEqual(self.commands[-1], ['git', 'push', 'origin', f'{SHA}:refs/heads/release'])
+        self.refuse('library-v0.1.92 is already released', **failed, options=option,
+                    tags=['refs/tags/v1.2.0', 'refs/tags/library-v0.1.92'],
+                    at_tag={'at-v1.2.0': APP_RELEASE, 'at-library-v0.1.92': LIBRARY + APP_RELEASE})
 
     def test_the_date_is_the_day_of_the_commit(self):
         self.refuse('has no date', changelog=LIBRARY.replace('date = "2027-01-09"\n', '') + APP_RELEASE)

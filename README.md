@@ -26,7 +26,7 @@ Cast Iron is a rules reference for Pathfinder First Edition (PF1e) that works wi
 
 ### Use Prepared Cast Iron
 
-1. Download `prepared-cast-iron-<version>.zip` from the [releases page](https://github.com/phynics/cast-iron/releases/latest).
+1. Download the file `prepared-cast-iron-….zip` from the [releases page](https://github.com/phynics/cast-iron/releases/latest).
 2. Unpack the zip.
 3. Open the HTML file in a current browser. It needs no server and no installation.
 

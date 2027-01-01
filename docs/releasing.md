@@ -337,23 +337,41 @@ The examples use the app version `1.8.8` and the corpus tag `v1.2.10`.
    its notes go in that block, and it ships as an app release. An app pull request that comes after an
    unreleased library block moves the `corpus` and `library` lines into its app block.
 3. **Start the full CI run** on the merged commit, as for an app release.
-4. **Check that the released app reads the new library.** CI tests the app of the commit, not that of the
-   tag. Run the tag's own reader on the library of the commit:
+4. **Build the site that Pages will publish**, on the commit:
 
    ```sh
-   cargo xtask content                                   # on the commit
-   git worktree add --detach ../cast-iron-app v1.8.8
-   cd ../cast-iron-app
-   cargo xtask entries-round-trip "$OLDPWD/generated/content"
-   cargo xtask stat-blocks "$OLDPWD/generated/content"
+   gh release download v1.8.8 --repo phynics/cast-iron --pattern 'cast-iron-site-v1.8.8.tar*' --dir target/released-site
+   (cd target/released-site && sha256sum -c cast-iron-site-v1.8.8.tar.sha256)
+   cargo xtask content
+   cargo xtask library-site target/released-site/cast-iron-site-v1.8.8.tar    # writes dist/
    ```
+
+5. **Check that the released app takes the new library.** CI tests the app of the commit, not that of the
+   tag. Use the files that readers will get:
+   - Unpack `cast-iron-site-v1.8.8.tar` and serve its `cast-iron` folder with `tests/e2e/server.mjs`
+     (`E2E_DIST=FOLDER`). Install that library in a browser profile and star an entry.
+   - Stop that server and serve `dist/` on the same address. Settings must offer the library update and no
+     app update. Update the library, then search, open a changed entry, go offline and reload.
+
+   Then run the tag's own reader on every entry:
+
+   ```sh
+   git worktree add --detach ../cast-iron-app v1.8.8
+   (content="$PWD/generated/content"; cd ../cast-iron-app &&
+     cargo xtask entries-round-trip "$content" && cargo xtask stat-blocks "$content")
+   ```
+
+   `entries-round-trip` compares bytes, so it also fails on a new field that the old app ignores. When
+   either command fails, find the cause. If the library has data that the app of the tag does not know,
+   make an app release.
 
 **When `main` already has a higher version that is not released**, start from `release`, as
 [an urgent fix](#ship-an-urgent-fix) does. Branch from `origin/release`, make steps 1 and 2 there, and merge
 to `main` with a merge commit. In the conflict, keep the version of `main` and put the library block below
-the unreleased block. The corpus tag of that block must not be lower than the new one, and it must not repeat
-the `library` lines of the same tag. Then run steps 3 and 4 on the release commit, not the merge, and
-promote that commit. The branch must hold this procedure: when `release` is from before it, cherry-pick the
+the unreleased block. If the unreleased block has an earlier date, remove that date; its release pull request
+sets it again. The corpus tag of that block must not be lower than the new one, and it must not repeat
+the `library` lines of the same tag. Then run steps 3 to 5 on the release commit, not the merge, with a branch on it for
+the CI run ([step 4 of an urgent fix](#ship-an-urgent-fix)), and promote that commit. The branch must hold this procedure: when `release` is from before it, cherry-pick the
 change that added it (#1446) first.
 
 ### Promote and publish
@@ -365,7 +383,8 @@ Run the same preview and push as for an app release ([Promote a tested commit](#
 - The workspace version has its tag `vX.Y.Z`, it is the newest such tag, and `release` has that version.
 - The newest block has no version, names the pinned corpus tag, has library notes only, and has the day of
   the commit as its date.
-- The corpus tag is higher than the one that `release` pins, and it has no `library-` tag.
+- The corpus tag is higher than the one that `release` pins, and it has no `library-` tag. A library
+  release that failed can keep its corpus tag with `--replace-failed-release` (see below).
 - `SCHEMA_VERSION`, `INDEX_FORMAT_VERSION` and `DB_VERSION` are those of `vX.Y.Z`.
 - The block of every release with a tag is the one at its tag.
 - The same green full CI run of this exact commit.
@@ -373,14 +392,7 @@ Run the same preview and push as for an app release ([Promote a tested commit](#
 `pages.yml` asks the same script which kind of release the commit is (`--kind`). For a library release it
 compiles the library, downloads `cast-iron-site-v1.8.8.tar` and its `.sha256` from the GitHub release,
 checks them, and runs `cargo xtask library-site` instead of `build-site`. A missing or different archive
-stops the job, and the previous site stays live. To try the same locally:
-
-```sh
-gh release download v1.8.8 --repo phynics/cast-iron --pattern 'cast-iron-site-v1.8.8.tar*' --dir target/released-site
-(cd target/released-site && sha256sum -c cast-iron-site-v1.8.8.tar.sha256)
-cargo xtask content
-cargo xtask library-site target/released-site/cast-iron-site-v1.8.8.tar    # writes dist/
-```
+stops the job, and the previous site stays live.
 
 ### Verify and record
 
@@ -411,11 +423,12 @@ cargo xtask library-site target/released-site/cast-iron-site-v1.8.8.tar    # wri
 
    ```sh
    git diff --stat v1.8.8 FULL_MAIN_SHA -- crates/web crates/schema crates/search crates/sort web \
-     Trunk.toml Cargo.lock ':!crates/*/tests'
+     crates/xtask/src/single_file.rs Trunk.toml Cargo.toml Cargo.lock rust-toolchain.toml .cargo ':!crates/*/tests'
    ```
 
    When it lists a file, or when `prepared` says that files differ, do not use the file of CI: copy
-   `generated/content` into the worktree of the tag, run `cargo xtask single-file` there, and use that file.
+   `generated/content` into the worktree of the tag (`../cast-iron-app`), run `cargo xtask single-file`
+   there, and set `page` below to that file instead of the download.
 
    ```sh
    gh run download CI_RUN_ID --repo phynics/cast-iron --name prepared-cast-iron --dir target/prepared
@@ -428,10 +441,16 @@ cargo xtask library-site target/released-site/cast-iron-site-v1.8.8.tar    # wri
    ```
 
 5. Record it as in step 8 of [Verify publication](#verify-publication), with new
-   [published ids](#published-ids).
+   [published ids](#published-ids). Remove the worktree: `git worktree remove ../cast-iron-app`.
 
-If a live check fails, do not create the tag. Correct the library, give it a higher corpus tag, and release
-that. `--replace-failed-release` does not apply to a library release.
+If the release fails, do not create the tag.
+
+- **The build or the deployment failed**, so no reader got the library: fix the fault and promote the new
+  commit with the same corpus tag and `--replace-failed-release`.
+- **The library is wrong**: correct it, give it a higher corpus tag, and release that.
+
+After a library release, the source on `release` can be newer than the app that readers have. The live app is
+that of the tag `vX.Y.Z`.
 
 ## Ship an urgent fix
 
@@ -444,7 +463,9 @@ reason to keep `main` close to releasable.
 **When `main` cannot ship:** fix the published version. Readers then get only the fix. They keep their
 library, unless the fault is in it.
 
-1. Branch from `origin/release` and make the fix. Do not raise a format. Change the corpus pin only when
+1. Branch from `origin/release`. After a library release, `release` can hold app changes that readers do not
+   have. Read `git diff vX.Y.Z origin/release -- crates/web crates/schema crates/search crates/sort web`, where
+   `vX.Y.Z` is the live app, and revert on your branch what readers must not get yet. Make the fix. Do not raise a format. Change the corpus pin only when
    the fault is in the library: in `cast-iron-data`, tag the corrected content of the live pin under a
    higher corpus tag, pin that one, and write its `library` line.
 2. Raise the third number above the live version, and add a dated block for it above the live one. Note
@@ -517,7 +538,9 @@ Run this before the promotion of a release that raises `SCHEMA_VERSION`, `INDEX_
 `DB_VERSION`, or that changes how `web/sw.js` or the installer stores files. Use Chromium and WebKit, one
 profile in each, at phone size ([verification guide](../.agents/skills/verify/SKILL.md)).
 
-1. Build the published release in a worktree of its own, keep a copy of its library, and serve it:
+1. Build the published release in a worktree of its own, keep a copy of its library, and serve it. After a
+   library release, `origin/release` is not the source of the live app. Unpack and serve the site archive of
+   that library release instead.
 
    ```sh
    git worktree add --detach ../cast-iron-release origin/release
