@@ -13,8 +13,7 @@ const collision = corpusEntry("spell", "Burning Hands");
 const draft = corpusEntry("spell", "Magic Missile");
 const stale = corpusEntry("spell", "Light");
 const title = "Prüflicht, Flammenentfaltungsversuchsbezeichnung";
-const machineTitle = "Prüfstrahlversuch";
-const machineNotice = "Maschinell übersetzt (Machine translation). Englisch bleibt maßgeblich.";
+const provisionalTitle = "Prüfstrahlversuch";
 const staleTitle = "Eigenes veraltetes Wort";
 const revision = "bilingual";
 const dodge = loadCorpus().entries.get("ref/feat/dodge")!;
@@ -52,11 +51,9 @@ function pack(locale = "de") {
       content: { title: label, body, sections: {}, display: {} },
     };
   };
-  const machine = record(draft, machineTitle, "provisional");
-  machine.metadata.notice = "composed-fixture";
   const records = [
     record(collision, localized, "reviewed"), record(spell, localized, "reviewed", false, body),
-    ...(!greek ? [record(dodgeRevision, dodgeTitle, "reviewed"), machine] : []),
+    ...(!greek ? [record(dodgeRevision, dodgeTitle, "reviewed"), record(draft, provisionalTitle, "provisional")] : []),
     record(stale, staleName, "reviewed", true),
   ].sort((a, b) => a.metadata.target < b.metadata.target ? -1 : 1);
   const titles = [
@@ -77,13 +74,12 @@ function pack(locale = "de") {
     return Object.fromEntries([...names.keys()].sort()
       .map((key) => [key, [...names.get(key)!].sort()]));
   };
-  const provisionalTitles = [{ target: draft.id, english: draft.title, localized: machineTitle }];
+  const provisionalTitles = [{ target: draft.id, english: draft.title, localized: provisionalTitle }];
   const payloads = new Map([
     ["entries-000000.json.gz", chunk],
     ["lookup.json", json(lookup(titles))],
     ["notices.json", json({
       original: "Original wording for the Cast Iron search test.",
-      ...(!greek && { "composed-fixture": `${machineNotice} Original fixture attribution.` }),
     })],
     ...(!greek ? [
       ["provisional-lookup.json", json(lookup(provisionalTitles))],
@@ -227,7 +223,7 @@ test("Bilingual title lookup and list name filters use the verified pack offline
   await expect(page.locator("#inactive-matches")).toHaveCount(0);
 });
 
-test("German reader switches to the original and labels machine text offline", async ({ page, context, server }, testInfo) => {
+test("German reader switches to the original and labels provisional text offline", async ({ page, context, server }, testInfo) => {
   const errors: string[] = [];
   page.on("pageerror", (error) => errors.push(error.message));
   await installLibrary(page);
@@ -246,17 +242,17 @@ test("German reader switches to the original and labels machine text offline", a
   await page.goto(`#/search?q=${encodeURIComponent(query)}`);
   await waitResults(page, query);
   const hit = page.locator(`.results a[href="#/entry/${draft.id}"]`);
-  await expect(hit).toContainText("Maschinell übersetzt");
+  await expect(hit).toContainText("Vorläufige Übersetzung");
   await hit.click();
 
   const heading = page.getByTestId("entry-title");
   const original = page.getByRole("button", { name: "Englisches Original", exact: true });
-  await expect(heading).toHaveText(machineTitle);
+  await expect(heading).toHaveText(provisionalTitle);
   await expect(original.locator("svg")).toBeVisible();
   await expect(original).toHaveText("");
   expect((await original.boundingBox())!.width).toBeGreaterThanOrEqual(44);
   const status = page.locator("article.entry .rule-language-provisional");
-  await expect(status).toHaveText("Maschinell übersetzt");
+  await expect(status).toHaveText("Vorläufige Übersetzung");
   await expect(status).toHaveCount(1);
   await expect(page.getByTitle("Englischer Regeltext").first()).toBeVisible();
 
@@ -269,7 +265,7 @@ test("German reader switches to the original and labels machine text offline", a
     expect(Math.max(...badges)).toBeLessThan(44);
     for (const colorScheme of ["light", "dark"] as const) {
       await page.emulateMedia({ colorScheme });
-      await page.screenshot({ path: testInfo.outputPath(`machine-reader-${width}-${colorScheme}.png`) });
+      await page.screenshot({ path: testInfo.outputPath(`provisional-reader-${width}-${colorScheme}.png`) });
     }
   }
   await original.focus();
@@ -279,10 +275,10 @@ test("German reader switches to the original and labels machine text offline", a
   const translation = page.getByRole("button", { name: "Übersetzung", exact: true });
   await expect(translation).toBeFocused();
   await page.keyboard.press("Enter");
-  await expect(heading).toHaveText(machineTitle);
+  await expect(heading).toHaveText(provisionalTitle);
   await page.reload();
-  await expect(heading).toHaveText(machineTitle);
-  await expect(status).toHaveText("Maschinell übersetzt");
+  await expect(heading).toHaveText(provisionalTitle);
+  await expect(status).toHaveText("Vorläufige Übersetzung");
   await page.goto(`#/entry/${spell.id}`);
   await expect(heading).toHaveText(title);
   await expect(status).toHaveCount(0);
