@@ -20,6 +20,10 @@ PRD_EDITIONS = {
     "PF1 Grundregelwerk / DPRD Core Rulebook chapter snapshot 2027-01-01, "
     "print number unavailable; compared with Core entry",
 }
+PRD_FEAT_TITLE_BOOKS = {
+    "PF1 Expertenregeln": "advanced-players-guide",
+    "PF1 Ausbauregeln: Magie": "ultimate-magic",
+}
 MACHINE_NOTICE = "Maschinell übersetzt (Machine translation). Englisch bleibt maßgeblich."
 PRD_LOCATOR = re.compile(
     r"PRD page [1-9][0-9]* \((body|title|body,title)\)(?: https://prd\.5footstep\.de/\S+)?"
@@ -83,13 +87,34 @@ def has_prd(provenance):
             or any(locator.startswith("PRD page ") for locator in provenance["source_locator"].split(" | ")))
 
 
+def prd_scope_issue(provenance, entry, field, core, all_books):
+    editions = set(provenance["edition"].split(" | "))
+    matched_editions = editions & PRD_FEAT_TITLE_BOOKS.keys()
+    if matched_editions:
+        locators = [locator for locator in provenance["source_locator"].split(" | ")
+                    if locator.startswith("PRD page ")]
+        if (all_books and entry.get("kind") == "feat" and field == ("title",)
+                and len(matched_editions) == 1 and not editions & PRD_EDITIONS
+                and any(PRD_FEAT_TITLE_BOOKS[edition] in entry["source_ids"]
+                        for edition in matched_editions)
+                and locators and all((match := PRD_LOCATOR.fullmatch(locator)) and match[1] == "title"
+                                     for locator in locators)
+                and any(map(PRD_REVISION.fullmatch, provenance["source_revision"].split(" | ")))):
+            return None
+        return "prd-feat-title-scope-mismatch"
+    if not core and has_prd(provenance):
+        return "prd-outside-core-rulebook"
+    return None
+
+
 def valid_composed_provenance(provenance, corpus_tag):
     if not re.fullmatch(rf"composed-{HEX}", provenance["notice"]):
         return False
     editions = set(provenance["edition"].split(" | "))
     revisions = set(provenance["source_revision"].split(" | "))
     locators = provenance["source_locator"].split(" | ")
-    if not editions <= {f"PF1 {corpus_tag}", FOUNDRY_EDITION, *PRD_EDITIONS}:
+    prd_editions = PRD_EDITIONS | PRD_FEAT_TITLE_BOOKS.keys()
+    if not editions <= {f"PF1 {corpus_tag}", FOUNDRY_EDITION, *prd_editions}:
         return False
     if FOUNDRY_EDITION in editions and ("11.5.2" not in revisions or not any(
         locator.startswith("translations/") and "#/entries/" in locator for locator in locators
@@ -97,9 +122,9 @@ def valid_composed_provenance(provenance, corpus_tag):
         return False
     prd_locators = [locator for locator in locators if locator.startswith("PRD page ")]
     if prd_locators:
-        return (bool(editions & PRD_EDITIONS) and all(map(PRD_LOCATOR.fullmatch, prd_locators))
+        return (bool(editions & prd_editions) and all(map(PRD_LOCATOR.fullmatch, prd_locators))
                 and any(map(PRD_REVISION.fullmatch, revisions)))
-    return not (editions & PRD_EDITIONS)
+    return not (editions & prd_editions)
 
 
 def source_fields(source, target, meta, provenance, notices, fields, corpus_tag):
@@ -160,7 +185,8 @@ def source_fields(source, target, meta, provenance, notices, fields, corpus_tag)
             return
         for field in fields:
             if field in added:
-                valid = right["edition"] in PRD_EDITIONS and PRD_REVISION.fullmatch(right["source_revision"])
+                valid = ((right["edition"] in PRD_EDITIONS or right["edition"] in PRD_FEAT_TITLE_BOOKS)
+                         and PRD_REVISION.fullmatch(right["source_revision"]))
                 yield field, "prd", right, None if valid else "edition-or-revision-mismatch"
             else:
                 valid = foundry_provenance(left)
@@ -384,11 +410,13 @@ def compose(args):
             results = {}
             for field in sorted(fields.keys() | indexed.get(target, set())):
                 key = target, field
-                offered, rejected = candidates.get(key, []), excluded.get(key, [])
-                if not core:
-                    prd = [c for c in offered if has_prd(c.origin)]
-                    offered = [c for c in offered if not has_prd(c.origin)]
-                    rejected = rejected + [(c, "prd-outside-core-rulebook") for c in prd]
+                offered, rejected = [], list(excluded.get(key, []))
+                for candidate in candidates.get(key, []):
+                    issue = prd_scope_issue(candidate.origin, row["entry"], field, core, args.all_books)
+                    if issue:
+                        rejected.append((candidate, issue))
+                    else:
+                        offered.append(candidate)
                 if field in fields:
                     results[field] = select(target, field, fields[field], english_sha,
                                             offered, rejected, decisions, matched)
