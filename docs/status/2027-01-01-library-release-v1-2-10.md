@@ -48,10 +48,12 @@ There were no third-party requests. Two WebKit results needed a second look:
 
 - The first update run read Settings before the app version had appeared. The run on a fresh copy of the same
   profile passed.
-- Both runs in a new profile ended with the page error `Cache API operation failed: Context is stopped`, after
-  every check had passed. WebKit is known to report this when a page reloads
-  ([decision](../decisions/2026-11-17-webkit-context-stopped-at-teardown.md)). The script did not record the
-  time of the error. It did not appear in 12 local reloads with the old library or 12 with the new one.
+- The first two runs in a new profile ended with a page error after every offline check had passed. The second
+  run showed it in full: `Cache API operation failed: Context is stopped`. The output of the first was cut off.
+  WebKit is known to report this while a page is left
+  ([decision](../decisions/2026-11-17-webkit-context-stopped-at-teardown.md)), but these runs did not record the
+  time of the error. It did not appear in two more runs in new profiles, nor in 12 local reloads with the old
+  library and 12 with the new one.
 
 ## Downloads
 
