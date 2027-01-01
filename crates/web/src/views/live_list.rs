@@ -73,7 +73,13 @@ pub(super) fn with_choices(applied: &Facets, field: &str, values: &[String]) -> 
 
 /// What the list says when no row is left: `No Combat feats match "xyz".` with a name, else `No
 /// Combat feats in your active books.` or `… in Core Rulebook.`
-pub fn empty_line(language: UiLanguage, kind: EntryKind, applied: &Facets, name: &str, book: Option<&str>) -> String {
+pub fn empty_line(
+    language: UiLanguage,
+    kind: EntryKind,
+    applied: &Facets,
+    name: &str,
+    book: Option<&str>,
+) -> String {
     let scope = Scope {
         kind,
         facets: applied
@@ -91,7 +97,11 @@ pub fn empty_line(language: UiLanguage, kind: EntryKind, applied: &Facets, name:
         if !name.is_empty() {
             return format!("{label}: Keine Treffer für „{name}“.");
         }
-        let books = book.unwrap_or(if of_books { "den ausgewählten Büchern" } else { "deinen aktiven Büchern" });
+        let books = book.unwrap_or(if of_books {
+            "den ausgewählten Büchern"
+        } else {
+            "deinen aktiven Büchern"
+        });
         return format!("{label}: Keine Einträge in {books}.");
     }
     let label = scope.phrase();
@@ -808,7 +818,13 @@ fn page(
                     kind,
                     total,
                     book.as_deref(),
-                    &empty_line(interface_language.get(), kind, &applied, &name, book.as_deref()),
+                    &empty_line(
+                        interface_language.get(),
+                        kind,
+                        &applied,
+                        &name,
+                        book.as_deref(),
+                    ),
                     &all_label(),
                     &all_href.get(),
                 );
@@ -1302,7 +1318,10 @@ fn empty_view(
             UiLanguage::English => (book_empty_line(kind, book), browse_all_label(kind)),
             UiLanguage::German => {
                 let kinds = ui_text(UiLanguage::German, kind.label());
-                (format!("{kinds}: Keine Einträge in {book}."), format!("Alle {kinds} anzeigen"))
+                (
+                    format!("{kinds}: Keine Einträge in {book}."),
+                    format!("Alle {kinds} anzeigen"),
+                )
             }
         };
         return view! {
@@ -1416,7 +1435,13 @@ mod tests {
             "No feats match \"xyz\"."
         );
         assert_eq!(
-            empty_line(UiLanguage::English, kind, &combat, "", Some("Core Rulebook")),
+            empty_line(
+                UiLanguage::English,
+                kind,
+                &combat,
+                "",
+                Some("Core Rulebook")
+            ),
             "No Combat feats in Core Rulebook."
         );
         let book = vec![facet("feat_type", "Combat"), facet("book", "core-rulebook")];

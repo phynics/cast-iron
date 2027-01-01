@@ -3,7 +3,8 @@
 use super::{live_list::LoadedFacets, share_entry, share_set::page_address};
 use crate::focus_guard::focus_by_id;
 use crate::route::{self, Route};
-use crate::views::discovery_language::label as ui_label;
+use crate::ui_language::{UiLanguage, use_ui_language};
+use crate::views::discovery_language::{label as ui_label, translate as ui_text};
 use crate::{habitat, rating, store};
 use cast_iron_schema::EntryKind;
 use leptos::prelude::*;
@@ -142,6 +143,7 @@ enum Editor {
 }
 
 fn editor(target: Editor, cancel: Callback<()>, done: Callback<Vec<Saved>>) -> AnyView {
+    let language = use_ui_language();
     let input = NodeRef::<leptos::html::Input>::new();
     let busy = RwSignal::new(false);
     let error = RwSignal::new("");
@@ -213,7 +215,7 @@ fn editor(target: Editor, cancel: Callback<()>, done: Callback<Vec<Saved>>) -> A
                         on:click=move |_| commit.run(Change::Remove(row.clone()))>{ui_label("Remove search")}</button>
                 })}
             </div>
-            <span class="error" role="alert">{move || error.get()}</span>
+            <span class="error" role="alert">{move || ui_text(language.get(), error.get())}</span>
         </form>
     }
     .into_any()
@@ -221,6 +223,7 @@ fn editor(target: Editor, cancel: Callback<()>, done: Callback<Vec<Saved>>) -> A
 
 /// On the empty Search screen, independent of the recent history and its Clear action.
 pub(super) fn saved() -> AnyView {
+    let language = use_ui_language();
     let rows = RwSignal::new(Vec::<Saved>::new());
     let error = RwSignal::new("");
     let part = route::late_part();
@@ -254,19 +257,23 @@ pub(super) fn saved() -> AnyView {
         close.run(());
     });
     view! {
-        {move || (!error.get().is_empty()).then(|| view! { <p class="error">{error.get()}</p> })}
+        {move || (!error.get().is_empty()).then(|| view! { <p class="error">{ui_text(language.get(), error.get())}</p> })}
         {move || rows.with(|list| (!list.is_empty()).then(|| {
             let items = list.iter().enumerate().map(|(i, row)| {
                 let link = match destination(&Route::parse(&row.href)) {
                     Some(href) => view! { <a href=href>{row.name.clone()}</a> }.into_any(),
-                    None => view! { <span>{row.name.clone()}" (unavailable)"</span> }.into_any(),
+                    None => view! { <span>{row.name.clone()}{ui_label(" (unavailable)")}</span> }.into_any(),
                 };
                 let row = row.clone();
+                let name = row.name.clone();
                 view! {
                     <li>
                         {link}
                         <button type="button" class="text-btn" id=format!("edit-search-{i}")
-                            aria-label=format!("Edit {}", row.name)
+                            aria-label=move || match language.get() {
+                                UiLanguage::English => format!("Edit {name}"),
+                                UiLanguage::German => format!("„{name}“ bearbeiten"),
+                            }
                             aria-expanded=move || (editing.get() == Some(i)).to_string()
                             on:click=move |_| editing.set(Some(i))>{ui_label("Edit")}</button>
                         {move || (editing.get() == Some(i)).then(|| editor(Editor::Existing(row.clone()), close, done))}
@@ -329,6 +336,7 @@ pub(super) fn actions(
     invalid: Signal<bool>,
 ) -> AnyView {
     let current = route::use_route();
+    let language = use_ui_language();
     let href = Memo::new(move |_| current.with(destination));
     let opened = RwSignal::new(None::<(Panel, String)>);
     let panel = Memo::new(move |_| {
@@ -408,7 +416,7 @@ pub(super) fn actions(
             <button type="button" class="text-btn" id="share-list"
                 aria-expanded=move || active(Panel::Share).to_string()
                 on:click=move |_| toggle(Panel::Share)>{ui_label("Share list")}</button>
-            <span role="status">{move || message.get()}</span>
+            <span role="status">{move || ui_text(language.get(), message.get())}</span>
             {content}
         </div>
         {move || parameters.get().shared.then(|| view! {

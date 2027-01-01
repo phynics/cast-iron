@@ -1991,6 +1991,19 @@ test("German discovery offline keeps English search and canonical filters and so
   expect(new URL(page.url()).hash).toBe(sharedHash);
   await expect.poll(() => hitTitles(page)).toContain("Fireball");
 
+  await page.getByRole("button", { name: "Liste teilen" }).click();
+  const link = page.getByRole("textbox", { name: "Cast-Iron-Link" });
+  await expect(link).toBeVisible();
+  expect(decodeURIComponent(new URL(await link.inputValue()).hash)).toContain("school:evocation");
+  await page.getByRole("button", { name: "Liste teilen" }).click();
+
+  await page.getByRole("button", { name: "Suche speichern" }).click();
+  const editor = page.locator(".search-editor");
+  await editor.getByRole("textbox", { name: "Name der Suche" }).fill("   ");
+  await editor.getByRole("button", { name: "Speichern", exact: true }).click();
+  await expect(editor.getByRole("alert")).toHaveText("Gib einen Namen für diese Suche ein.");
+  await editor.getByRole("button", { name: "Abbrechen", exact: true }).click();
+
   await page.goto("#/search?q=fireball&source=no-such-book");
   const missing = page.getByTestId("missing-book-hint");
   await expect(missing).toContainText("Ein Buch in diesem Link fehlt in deiner Bibliothek.");

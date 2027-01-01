@@ -39,14 +39,14 @@ fn party(choices: &Facets) -> Option<&str> {
         .map(|(_, v)| v.as_str())
 }
 
-fn summary(choices: &Facets, field: &str) -> String {
+fn summary(language: UiLanguage, choices: &Facets, field: &str) -> String {
     let values = chosen_in(choices, field);
     if field == CR {
         if let Some(top) = party(choices) {
             return if top == "spent" {
-                "No room".into()
+                ui_text(language, "No room").into()
             } else {
-                format!("Up to {top}")
+                format!("{} {top}", language.text("Up to", "Bis"))
             };
         }
         if let Some(range) = rating::range_label(&values) {
@@ -55,28 +55,34 @@ fn summary(choices: &Facets, field: &str) -> String {
     }
     let one = match values.as_slice() {
         [] => String::new(),
-        [v] => facet_label(field, v),
+        [v] => ui_facet(language, field, &facet_label(field, v)).to_owned(),
         many => format!(
             "{} {}",
             many.len(),
-            match field {
-                TYPE => "types",
-                TERRAIN => "terrains",
-                "climate" => "climates",
-                _ => "chosen",
-            }
+            ui_text(
+                language,
+                match field {
+                    TYPE => "types",
+                    TERRAIN => "terrains",
+                    "climate" => "climates",
+                    _ => "chosen",
+                }
+            )
         ),
     };
     if field != TERRAIN {
         return one;
     }
-    let climate = summary(choices, "climate");
+    let climate = summary(language, choices, "climate");
     if climate.is_empty() {
         one
     } else if one.is_empty() {
         climate
     } else {
-        format!("{climate} {}", one.to_lowercase())
+        match language {
+            UiLanguage::English => format!("{climate} {}", one.to_lowercase()),
+            UiLanguage::German => format!("{one} · {climate}"),
+        }
     }
 }
 
@@ -278,6 +284,7 @@ fn open(
     let sheets = filters.sheets;
     let controls = controls.clone();
     let filters = filters.clone();
+    let language = use_ui_language();
     let sheet = Sheet::new(move || {
         if key == MORE {
             return filter_sheet(&controls, &filters, &filters.menus, draft);
@@ -295,10 +302,14 @@ fn open(
             .into_iter()
             .filter(|(field, _)| *field != TERRAIN || terrain)
             .map(|(field, label)| {
-                let value = memo(move || draft.choices.with(|a| summary(a, field)));
+                let value = memo(move || draft.choices.with(|a| summary(language.get(), a, field)));
                 let text = derive(move || {
                     let v = value.get();
-                    if v.is_empty() { "Any".to_owned() } else { v }
+                    if v.is_empty() {
+                        ui_text(language.get(), "Any").to_owned()
+                    } else {
+                        v
+                    }
                 });
                 list_choices::field(
                     label,
@@ -320,7 +331,7 @@ fn open(
                 .update(|a| *a = without(a, tab.get_untracked()));
         });
         sheets.frame(
-            "Filter creatures".into_any(),
+            ui_label("Filter creatures").into_any(),
             ().into_any(),
             vec![tabs, panel],
             actions(&controls, draft, &filters, clear),
@@ -349,10 +360,11 @@ fn editor(
         let controls = controls.clone();
         let filters = filters.clone();
         let menus = filters.menus.clone();
+        let language = use_ui_language();
         let value = memo(move || {
             applied.with(|a| {
                 if key != MORE {
-                    return summary(a, key);
+                    return summary(language.get(), a, key);
                 }
                 let n = menus
                     .iter()
@@ -361,7 +373,6 @@ fn editor(
                 if n == 0 { String::new() } else { n.to_string() }
             })
         });
-        let language = use_ui_language();
         let label = move || {
             ui_text(
                 language.get(),
@@ -555,6 +566,7 @@ pub(in crate::views) fn empty(
     book: Option<&str>,
     scope: crate::views::stat_search::Scope,
 ) -> AnyView {
+    let language = use_ui_language().get();
     let fields = controls.fields();
     let mut ways = Vec::new();
     let mut offer = |label: &str, choices: Facets, query: &str| {
@@ -570,7 +582,7 @@ pub(in crate::views) fn empty(
         if n > 0 {
             let href = (controls.route_with)(choices, query.into(), controls.sort.get()).href();
             ways.push(
-                Row::link(label, href)
+                Row::link(ui_text(language, label), href)
                     .click(on(focus_heading_later))
                     .value(fmt::count(n))
                     .view(),
@@ -616,22 +628,30 @@ pub(in crate::views) fn empty(
         .cloned()
         .collect();
     let mut line = crate::views::live_list::empty_line(
-        use_ui_language().get(),
+        language,
         cast_iron_schema::EntryKind::Creature,
         &plain,
         name,
         book,
     );
     if party(a) == Some("spent") {
-        line = "Choose another CR limit or adjust the goal in Encounter.".into();
+        line = ui_text(
+            language,
+            "Choose another CR limit or adjust the goal in Encounter.",
+        )
+        .into();
     } else if habitat::active(a) {
-        line = format!(
-            "No matches for {} with these filters.",
-            summary(a, TERRAIN).to_lowercase()
-        );
+        let habitat = summary(language, a, TERRAIN);
+        line = match language {
+            UiLanguage::English => format!(
+                "No matches for {} with these filters.",
+                habitat.to_lowercase()
+            ),
+            UiLanguage::German => format!("{habitat}: Keine Treffer mit diesen Filtern."),
+        };
     }
     if party(a).is_some() && party(a) != Some("spent") {
-        line.push_str(" The CR limit comes from party XP.");
+        line.push_str(ui_text(language, " The CR limit comes from party XP."));
     }
     view!{
         <p>{line}</p>

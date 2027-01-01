@@ -10,6 +10,55 @@ pub(super) fn label(english: &'static str) -> impl Fn() -> &'static str + Clone 
 
 pub(super) fn translate(language: UiLanguage, english: &str) -> &str {
     let german = match english {
+        " (unavailable)" => " (nicht verfügbar)",
+        "Couldn’t read saved searches on this device." => {
+            "Gespeicherte Suchen konnten auf diesem Gerät nicht gelesen werden."
+        }
+        "Saved searches changed in another tab. Reopen Search and try again." => {
+            "Die gespeicherten Suchen wurden in einem anderen Tab geändert. Öffne die Suche erneut und versuche es noch einmal."
+        }
+        "Enter a name for this search." => "Gib einen Namen für diese Suche ein.",
+        "That name is already taken. Choose another name." => {
+            "Dieser Name ist bereits vergeben. Wähle einen anderen Namen."
+        }
+        "Couldn’t save the change on this device. Try again." => {
+            "Die Änderung konnte auf diesem Gerät nicht gespeichert werden. Versuche es erneut."
+        }
+        "Saved in Search." => "In der Suche gespeichert.",
+        "Share this entry" => "Diesen Eintrag teilen",
+        "Link to" => "Link zu",
+        "Whole entry" => "Ganzer Eintrag",
+        "Visitors see the original rule. Readers with the library installed see the version from their own active books." => {
+            "Besucher sehen die ursprüngliche Regel. In einer installierten Bibliothek erscheint die Fassung aus den jeweils aktiven Büchern."
+        }
+        "Share…" => "Teilen …",
+        "Copy Cast Iron link" => "Cast-Iron-Link kopieren",
+        "Cast Iron link" => "Cast-Iron-Link",
+        "Couldn’t share. Copy the link instead." => {
+            "Teilen fehlgeschlagen. Kopiere stattdessen den Link."
+        }
+        "Link copied." => "Link kopiert.",
+        "Select the link below and copy it." => "Markiere und kopiere den Link unten.",
+        "Include broad habitats" => "Allgemeine Lebensräume einbeziehen",
+        "Include unknown habitats" => "Unbekannte Lebensräume einbeziehen",
+        "Any type" => "Beliebige Art",
+        "Any terrain and climate" => "Beliebiges Gelände und Klima",
+        "Any CR" => "Beliebiger HG",
+        "Any size" => "Beliebige Größe",
+        "Any book" => "Beliebiges Buch",
+        "Any alignment" => "Beliebige Gesinnung",
+        "Any subtype" => "Beliebige Unterart",
+        "Monsters and NPCs" => "Monster und NSC",
+        "Clear the stat block search" => "Statblocksuche leeren",
+        "Clear the name" => "Namensfilter leeren",
+        "Filter creatures" => "Kreaturen filtern",
+        "No room" => "Kein Spielraum",
+        "CR, party XP" => "HG, Gruppen-EP",
+        "chosen" => "ausgewählt",
+        "Choose another CR limit or adjust the goal in Encounter." => {
+            "Wähle einen anderen Höchst-HG oder passe das Ziel im Begegnungswerkzeug an."
+        }
+        " The CR limit comes from party XP." => " Der Höchst-HG ergibt sich aus den Gruppen-EP.",
         "Choose more than one to list entries of any of them." => {
             "Einträge müssen nur eine der gewählten Optionen erfüllen."
         }
@@ -133,6 +182,7 @@ pub(super) fn translate(language: UiLanguage, english: &str) -> &str {
         "Find a type" => "Art suchen",
         "Find an alignment" => "Gesinnung suchen",
         "Find by name" => "Nach Namen suchen",
+        "Find in stat blocks" => "In Statblöcken suchen",
         "Group" => "Gruppe",
         "Haunts" => "Spukerscheinungen",
         "Hide inactive books" => "Inaktive Bücher ausblenden",
@@ -375,6 +425,23 @@ pub(super) fn facet<'a>(language: UiLanguage, field: &str, english: &'a str) -> 
         "Over 25,000, up to 50,000 gp" => "Über 25.000 bis 50.000 GM",
         "Over 50,000, up to 100,000 gp" => "Über 50.000 bis 100.000 GM",
         "Over 100,000 gp" => "Über 100.000 GM",
+        "Forest" => "Wald",
+        "Jungle" => "Dschungel",
+        "Mountains" => "Gebirge",
+        "Hills" => "Hügel",
+        "Plains" => "Ebenen",
+        "Desert" => "Wüste",
+        "Swamp" => "Sumpf",
+        "Coast" => "Küste",
+        "Water" => "Wasser",
+        "Underground" => "Unterirdisch",
+        "Urban" => "Stadt",
+        "Ruins" => "Ruinen",
+        "Sky" => "Himmel",
+        "Another plane" => "Andere Ebene",
+        "Cold" => "Kalt",
+        "Temperate" => "Gemäßigt",
+        "Warm" => "Warm",
         "Abjuration" => "Bannmagie",
         "Acquired" => "Erworben",
         "Alternate" => "Alternative Klassen",
