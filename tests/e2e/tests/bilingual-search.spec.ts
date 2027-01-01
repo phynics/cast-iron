@@ -100,7 +100,7 @@ function pack(locale = "de") {
   }));
 }
 
-const language = (page: Page) => page.getByRole("combobox", { name: "Rules language" });
+const language = (page: Page) => page.getByRole("combobox", { name: /^(?:Rules language|Regelsprache)$/ });
 
 test("Bilingual title lookup and list name filters use the verified pack offline", async ({ page, context }) => {
   await installLibrary(page);
@@ -134,7 +134,7 @@ test("Bilingual title lookup and list name filters use the verified pack offline
   await expect(result(spell)).toHaveCount(0);
   await expect(result(collision)).toHaveCount(0);
   await search(stale.title, "&kind=spell");
-  await expect(result(stale).getByText("English fallback", { exact: true })).toBeVisible();
+  await expect(result(stale).getByText("Englischer Originaltext", { exact: true })).toBeVisible();
   for (const blocked of [draftTitle, staleTitle]) {
     await search(blocked);
     await expect(page.locator(".results > .hit")).toHaveCount(0);

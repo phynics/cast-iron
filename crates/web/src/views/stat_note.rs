@@ -222,7 +222,7 @@ fn rows(library: &Library, terms: &[Term], page: &Route) -> Vec<Row> {
 }
 
 /// The label of `line` with its note, for the inside of a `dt`.
-pub fn label(line: Line, id: String) -> AnyView {
+pub fn label(line: Line, id: String, button_label: AnyView) -> AnyView {
     let library = use_library();
     let current = route::use_route();
     let note = NodeRef::<leptos::html::Div>::new();
@@ -318,7 +318,7 @@ pub fn label(line: Line, id: String) -> AnyView {
             .collect_view()
     };
     view! {
-        <button type="button" class="term" popovertarget=id.clone()>{label.clone()}</button>
+        <button type="button" class="term" popovertarget=id.clone()>{button_label}</button>
         <div id=id class="term-note" popover="" role="group" aria-label=label
             node_ref=note on:toggle=toggled>
             <ul role="list">{shown}</ul>
