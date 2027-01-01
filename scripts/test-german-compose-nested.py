@@ -28,7 +28,8 @@ class Composition(unittest.TestCase):
         self.addCleanup(temp.cleanup)
         self.root = Path(temp.name)
         self.args = SimpleNamespace(context=self.root / "context.jsonl", output=self.root / "output",
-                                       foundry=[], prd=[], machine=[], editorial=[], accepted=[], decisions=[])
+                                       foundry=[], prd=[], machine=[], editorial=[], accepted=[], decisions=[],
+                                       all_books=False)
         row = dict(english_sha256=ENGLISH, headings=[["glow", 1]],
                    entry=dict(id=TARGET, source_ids=["core-rulebook"], title="Paper Lantern",
                               body=[*paragraph("It lights 3 squares.", True),
@@ -81,7 +82,8 @@ class Composition(unittest.TestCase):
         COMPOSER["compose"](self.args)
         editable = self.args.output / "editable"
         sidecar = COMPOSER["decode"]((self.args.output / "lineage.json").read_bytes())
-        fields = {tuple(row["field"]): row for row in sidecar["entries"][0]["fields"]}
+        fields = {tuple(row["field"]): row for entry in sidecar["entries"]
+                  for row in entry["fields"]}
         files = list((editable / "records").glob("*"))
         if not files:
             return None, {}, fields, sidecar
@@ -160,6 +162,23 @@ class Composition(unittest.TestCase):
         self.decision(("title",), "Papierlaterne", first, "reject", name="contradiction")
         self.args.output = self.root / "conflict"
         self.assertEqual(self.compose()[2]["title",]["selection"], "conflict")
+
+    def test_all_books_admits_machine_but_keeps_prd_core_only(self):
+        context = self.args.context.read_bytes().replace(b"core-rulebook", b"independent-book")
+        self.args.context.write_bytes(context)
+        self.tree("prd", {"title": "Laterne aus Papier"})
+        self.tree("machine", {"title": "Papierlaterne"})
+        _, content, _, sidecar = self.compose()
+        self.assertFalse(content)
+        self.assertEqual(sidecar["outside_core_rulebook"], [TARGET])
+
+        self.args.all_books = True
+        self.args.output = self.root / "all-books"
+        meta, content, fields, sidecar = self.compose()
+        self.assertEqual(content, {"title": "Papierlaterne"})
+        self.assertEqual(meta["review"], "provisional")
+        self.assertEqual(sidecar["scope"], "all-books")
+        self.assertIn("prd-outside-core-rulebook", [c["status"] for c in fields["title",]["candidates"]])
 
     def test_draft_needs_exact_current_approval(self):
         draft = self.tree("editorial", {"title": "Korrigierte Laterne"})

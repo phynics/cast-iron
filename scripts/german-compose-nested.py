@@ -364,19 +364,25 @@ def compose(args):
             require(target.startswith("ref/") and target not in seen and re.fullmatch(HEX, english_sha),
                     f"invalid or duplicate English target {target}")
             seen.add(target)
-            if "core-rulebook" not in row["entry"]["source_ids"]:
+            core = "core-rulebook" in row["entry"]["source_ids"]
+            if not core and not args.all_books:
                 outside.add(target)
                 continue
             fields = english_fields(row)
             results = {}
             for field in sorted(fields.keys() | indexed.get(target, set())):
                 key = target, field
+                offered, rejected = candidates.get(key, []), excluded.get(key, [])
+                if not core:
+                    prd = [c for c in offered if c.origin["notice"] in {"prd", "mixed"}]
+                    offered = [c for c in offered if c.origin["notice"] not in {"prd", "mixed"}]
+                    rejected = rejected + [(c, "prd-outside-core-rulebook") for c in prd]
                 if field in fields:
                     results[field] = select(target, field, fields[field], english_sha,
-                                            candidates.get(key, []), excluded.get(key, []), decisions, matched)
+                                            offered, rejected, decisions, matched)
                 else:
-                    history = [candidate_history(c, "unsupported-field") for c in candidates.get(key, [])]
-                    history.extend(candidate_history(c, issue) for c, issue in excluded.get(key, []))
+                    history = [candidate_history(c, "unsupported-field") for c in offered]
+                    history.extend(candidate_history(c, issue) for c, issue in rejected)
                     results[field] = None, False, "unsupported-field", history
 
             content, selected, lineage = {}, [], []
@@ -399,7 +405,9 @@ def compose(args):
     require(seen, "empty English conversion context")
     unmatched = [dict(target=t, field=list(f), english_sha256=e, field_sha256=v, provenance_sha256=p)
                  for t, f, e, v, p in sorted(decisions.keys() - matched)]
-    sidecar = dict(format_version=1, locale="de", context=header, entries=sorted(entries, key=lambda e: e["target"]),
+    sidecar = dict(format_version=1, locale="de", context=header,
+                   scope="all-books" if args.all_books else "core-rulebook",
+                   entries=sorted(entries, key=lambda e: e["target"]),
                    unmatched_decisions=unmatched, unknown_targets=sorted(indexed.keys() - seen),
                    outside_core_rulebook=sorted(indexed.keys() & outside))
     write_output(args.output, records, notices, sidecar)
@@ -424,6 +432,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     for name in ("context", "output"):
         parser.add_argument("--" + name, type=Path, required=True)
+    parser.add_argument("--all-books", action="store_true", help="include entries outside Core Rulebook")
     for name in (*RANK, "decisions"):
         parser.add_argument("--" + name, type=Path, action="append", default=[])
     try:

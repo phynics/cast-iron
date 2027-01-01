@@ -1,7 +1,9 @@
 # Compose local German fields
 
 [#1484](https://github.com/phynics/cast-iron/issues/1484) composes a format 1 German
-[editable tree](../language-pack-format.md#editable-input) for the Core Rulebook.
+[editable tree](../language-pack-format.md#editable-input). The default scope
+is Core Rulebook. Add `--all-books` to compose Foundry, editorial and machine
+fields across the current English library. PRD remains limited to Core Rulebook.
 Use the native conversion context for the English library that will read the
 pack. Keep inputs, output and lineage in private local storage and outside Git.
 Both [German source publication holds](german-source-review.md) apply.
@@ -25,8 +27,7 @@ decision artifacts. Use `--foundry` for the validated Foundry bulk output
 Rulebook PRD fallback output. Its PRD locator names the added fields. The
 composer uses that attribution and confirms any copies of Foundry fields against
 the independent Foundry input before using their decisions. The English entry
-digest must match for every field. Other books and incompatible source editions
-stay out of this Core Rulebook pass.
+digest must match for every field. Incompatible source editions stay out of both scopes.
 
 A machine input uses `notice = "machine"`, `edition = "PF1 v1.2.10"` for the
 v1.2.10 context, `source_locator = "machine/<English ID>"`, a lowercase 64-digit
