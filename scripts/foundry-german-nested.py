@@ -68,14 +68,37 @@ def scalar(line):
     return line
 
 
-def read_base(path):
+def journal_pages(source):
+    """Read the pinned export's page list. Reject unfamiliar layouts rather than dropping pages."""
+    match = re.search(r"^pages:\n((?:  .*\n|\n)*)", source + "\n", re.M)
+    if not match:
+        if re.search(r"^pages: (?!\[\]$)", source, re.M):
+            raise ValueError("unsupported journal pages")
+        return {}
+    pages = {}
+    for block in re.split(r"^  - ", match[1], flags=re.M):
+        if not block.strip():
+            continue
+        identity = re.match(r"_id: (.+)", block)
+        titles = re.findall(r"^    name: (.+)$", block, re.M)
+        if not identity or len(titles) != 1:
+            raise ValueError("unsupported journal page")
+        page_id = scalar(identity[1])
+        if page_id in pages:
+            raise ValueError("duplicate journal page ID")
+        pages[page_id] = scalar(titles[0])
+    return pages
+
+
+def read_base(path, *, include_pages=False):
     records = {}
     with tarfile.open(path, "r|*") as archive:
         for member in archive:
             parts = PurePosixPath(member.name).parts
             if not member.isfile() or len(parts) != 4 or parts[1] != "packs" or not parts[-1].endswith(".yaml"):
                 continue
-            fields = dict(re.findall(r"^(name|type|_key): (.+)$", archive.extractfile(member).read().decode(), re.M))
+            source = archive.extractfile(member).read().decode()
+            fields = dict(re.findall(r"^(name|type|_key): (.+)$", source, re.M))
             pack = "pf1." + parts[2]
             category, record_id = scalar(fields["_key"]).strip("!").split("!")
             record = f"{pack}.{record_id}"
@@ -84,6 +107,8 @@ def read_base(path):
             records[record] = {"pack": pack, "title": scalar(fields["name"]),
                                "type": scalar(fields["type"]) if "type" in fields else "",
                                "category": category, "record": record}
+            if include_pages and pack == "pf1.rules" and category == "journal":
+                records[record]["pages"] = journal_pages(source)
     if not all(any(r["pack"] == pack for r in records.values()) for pack in KINDS.values()):
         raise ValueError("Foundry snapshot must contain the dedicated spell and feat packs")
     return records
