@@ -165,7 +165,7 @@ def printing_evidence(shared, citations, printings):
     english_printing = printings.get(book)
     products = {product for _, _, product in shared}
     foundry = [citation for citation in citations if citation["product"] in products]
-    if any(citation.get("edition") not in (None, "PF1", 1, "1") for citation in foundry):
+    if any(citation.get("edition") is not None and str(citation["edition"]) not in ("PF1", "1") for citation in foundry):
         return {"status": "edition_differs"}
     claims = {str(citation["printing"]) for citation in foundry if citation.get("printing") is not None}
     if len(claims) > 1 or any(not re.fullmatch(r"[1-9][0-9]*", claim) for claim in claims):
