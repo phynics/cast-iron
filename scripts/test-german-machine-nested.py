@@ -86,8 +86,13 @@ class Machine(unittest.TestCase):
 
     def test_no_partial_or_unchanged_overlays(self):
         paragraph = {"t": "paragraph", "content": [{"t": "text", "v": "Bell"}]}
-        for extra in [{"t": "quote"}, {"t": "stat_block"},
-                      {"t": "paragraph", "content": [{"t": "text", "v": "Missing"}]}]:
+        for extra in [{"t": "quote"}, {"t": "stat_block"}]:
+            row = {"entry": {"title": "42", "body": [paragraph, extra, paragraph]}, "headings": []}
+            result = M["fields"](row, self.cache, False, Counter(), "all")
+            self.assertEqual(set(result), {"paragraphs"})
+            self.assertEqual(set(result["paragraphs"]), {"0", "2"})
+            self.assertEqual(result["paragraphs"]["0"][0]["content"][0]["text"], "Glocke")
+        for extra in [{"t": "paragraph", "content": [{"t": "text", "v": "Missing"}]}]:
             row = {"entry": {"title": "42", "body": [paragraph, extra]}, "headings": []}
             self.assertFalse(M["fields"](row, self.cache, False, Counter(), "all"))
 

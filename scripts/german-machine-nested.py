@@ -13,6 +13,7 @@ import tomllib
 
 BULK = runpy.run_path(str(Path(__file__).with_name("german-convert-bulk-nested.py")))
 P = BULK["PILOT"]
+REVIEW = runpy.run_path(str(Path(__file__).with_name("german-review-nested.py")))
 Unsupported = BULK["Unsupported"]
 MODEL_FILES = ("model/config.json", "model/model.bin", "model/shared_vocabulary.json",
                "sentencepiece.model")
@@ -173,6 +174,14 @@ def fields(row, cache, collect, counts, scope):
         except Unsupported as error:
             counts[str(error)] += 1
     if scope != "titles":
+        for index, paragraph in REVIEW["paragraph_slots"](row["entry"]["body"]):
+            try:
+                value = blocks(paragraph, translate)
+                if not collect:
+                    BULK["compare_span"](paragraph, value)
+                    result.setdefault("paragraphs", {})[index] = value
+            except Unsupported as error:
+                counts[str(error)] += 1
         try:
             spans = P["spans"](row)
         except Unsupported as error:

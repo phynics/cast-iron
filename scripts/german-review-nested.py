@@ -78,11 +78,27 @@ def add_span(fields, field, blocks, start):
         fields[field] = span
 
 
+def paragraph_slots(blocks):
+    """Only ordinary paragraphs in spans that cannot have a whole-body overlay."""
+    start = 0
+    for end in range(len(blocks) + 1):
+        if end < len(blocks) and blocks[end]["t"] != "heading":
+            continue
+        while start < end and blocks[start]["t"] == "stat_block":
+            start += 1
+        if not all(map(replaceable, blocks[start:end])):
+            for i in range(start, end):
+                if blocks[i]["t"] == "paragraph" and not blocks[i].get("style"):
+                    yield str(i), [blocks[i]]
+        start = end + 1
+
+
 def english_fields(row):
     entry = row["entry"]
     fields = {("title",): entry["title"]}
     blocks = entry["body"]
     add_span(fields, ("body",), blocks, 0)
+    fields.update({("paragraphs", i): value for i, value in paragraph_slots(blocks)})
     for (anchor, index), block in zip(row["headings"], headings(blocks), strict=True):
         fields["sections", anchor, "title"] = PILOT["packed_text"](block["content"])
         if index is not None:
@@ -97,7 +113,8 @@ def english_fields(row):
 
 def german_fields(content):
     fields = {(key,): value for key, value in content.items() if key in {"title", "body"} and value is not None}
-    require(content.keys() <= {"title", "body", "sections", "display"}, "unknown German field")
+    require(content.keys() <= {"title", "body", "sections", "display", "paragraphs"}, "unknown German field")
+    fields.update({("paragraphs", i): value for i, value in content.get("paragraphs", {}).items()})
     fields.update({("display", key): value for key, value in content.get("display", {}).items()})
     for anchor, section in content.get("sections", {}).items():
         require(section and section.keys() <= {"title", "body"}, "invalid German section")
@@ -255,7 +272,7 @@ function download(corrections) {
     for (const {row, german, decision, note} of controls) {
       const changed = german.value !== display(row.german);
       if (corrections && changed) {
-        const body = row.field.at(-1) === "body";
+        const body = row.field.at(-1) === "body" || row.field[0] === "paragraphs";
         rows.push({...row, replacement: body ? JSON.parse(german.value) : german.value});
       }
       if (!corrections && decision.value) {
@@ -291,7 +308,10 @@ def key(row):
 
 
 def validate_value(field, value):
-    if field[-1] == "body":
+    if field[0] == "paragraphs":
+        require(isinstance(value, list) and len(value) == 1 and value[0]["type"] == "paragraph",
+                "expected one localized paragraph")
+    if field[-1] == "body" or field[0] == "paragraphs":
         require(isinstance(value, list) and value, "body correction requires a nonempty typed array")
         # The native compiler checks full node shape, per-entry link targets and anchors.
         PILOT["body_text"](value)

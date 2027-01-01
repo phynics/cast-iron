@@ -42,6 +42,7 @@ function pack(
   fail: "base" | "link" | "lookup" | "gzip" | "provisional-lookup" | null = null,
   base = servedManifest,
   provisionalTitle: string | null = null,
+  primary = spell,
 ): File[] {
   const record = (
     entry: typeof spell, label: string, review: string, digest: string,
@@ -55,7 +56,7 @@ function pack(
     content: { title: label, body, sections, display },
   });
   const records = [
-    record(spell, localized, "reviewed", englishDigest(spell), fail === "link" ? [{
+    record(primary, localized, "reviewed", englishDigest(primary), fail === "link" ? [{
       type: "paragraph", content: [{ type: "link", target: "ref/missing-fixture", anchor: null, label: "Anker" }],
     }] : null),
     record(draft, "Eigenes Entwurfswort", "draft", englishDigest(draft)),
@@ -75,17 +76,22 @@ function pack(
       provisionalTitles.push({ target: entry.id, english: entry.title, localized: label });
     }
   }
+  if (primary !== spell) {
+    Object.assign(records[0].content, { paragraphs: {
+      "0": [{ type: "paragraph", content: [{ type: "text", text: "Ein schwebendes Augenknäuel." }] }],
+    } });
+  }
   records.sort((a, b) => a.metadata.target < b.metadata.target ? -1 : 1);
   const decoded = json(records);
   const chunk = gzipSync(decoded, { level: 6 });
   if (fail === "gzip") chunk[chunk.length - 8] ^= 1;
-  const lookup = Object.fromEntries([spell.title.toLowerCase(), localized.toLowerCase()].sort()
-    .map((key) => [key, [fail === "lookup" ? draft.id : spell.id]]));
+  const lookup = Object.fromEntries([primary.title.toLowerCase(), localized.toLowerCase()].sort()
+    .map((key) => [key, [fail === "lookup" ? draft.id : primary.id]]));
   const files = [
     file("entries-000000.json.gz", chunk),
     file("lookup.json", json(lookup)),
     file("notices.json", json({ original: notice })),
-    file("titles.json", json([{ target: spell.id, english: spell.title, localized }])),
+    file("titles.json", json([{ target: primary.id, english: primary.title, localized }])),
   ];
   if (provisionalTitle) {
     const pairs = provisionalTitles.flatMap(({ target, english, localized }) =>
@@ -185,7 +191,7 @@ test("Interface language is independent of rules language and persists offline",
   }
   await page.setViewportSize(viewport);
 
-  await picker(page).setInputFiles(pack("independent-ui", title));
+  await picker(page).setInputFiles(pack("independent-ui", title, null, manifestBytes.toString()));
   await page.getByRole("button", { name: "Sprachpaket installieren", exact: true }).click();
   await expect(language(page)).toHaveValue("pack");
   await ui.selectOption("en");
@@ -426,6 +432,35 @@ test("Translated entry text, previews and saved IDs work offline", async ({ page
 
   expect(errors).toEqual([]);
   expect((await server.requests()).filter((name) => name !== "sw.js")).toEqual([]);
+});
+
+test("Mixed prose keeps creature statistics intact offline", async ({ page, context, server }) => {
+  const creature = loadCorpus().entries.get("ref/monster/aatheriexa")!;
+  const route = `#/entry/${creature.id}`;
+  const intro = page.getByText("Ein schwebendes Augenknäuel.");
+  const original = page.getByText(/A tangle of thin, tentacle-like eyestalks/);
+  const stats = page.locator(".stat-block");
+  await installLibrary(page);
+  await waitControlled(page);
+  await page.goto(route);
+  await expect(original).toBeVisible();
+  await expect(stats.first()).toBeVisible();
+  const count = await stats.count();
+  await page.goto("#/settings");
+  await context.setOffline(true);
+  await server.refuse(true);
+  await picker(page).setInputFiles(pack("mixed", "Augenprobe", null, manifestBytes.toString(), null, creature));
+  await page.getByRole("button", { name: "Install language pack", exact: true }).click();
+  await expect(language(page)).toHaveValue("pack");
+  await page.goto(route);
+  await expect(intro).toBeVisible();
+  await expect(original).toHaveCount(0);
+  await expect(stats).toHaveCount(count);
+  await expect(stats.first()).toBeVisible();
+  await page.getByRole("button", { name: /Englisches Original/ }).click();
+  await expect(original).toBeVisible();
+  await expect(intro).toHaveCount(0);
+  await expect(stats).toHaveCount(count);
 });
 
 test("Local rules packs install, switch, update, recover and remove offline", async ({ page, context, server }) => {
