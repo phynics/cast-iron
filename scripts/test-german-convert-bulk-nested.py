@@ -35,6 +35,32 @@ class ConverterTests(unittest.TestCase):
                 self.assertEqual(result, {"title": "Glocke"})
                 self.assertEqual(issues[0]["field"], "text")
 
+    def test_verified_addition_writes_only_the_title_at_the_english_anchor(self):
+        edition_context = context()
+        english_id = edition_context["entry"]["id"]
+        path = "translations/pf1.class-abilities.json"
+        value = {"name": "Silberglocke", "description": "<p>Other numbers: 33.</p>"}
+        lead = {"source_path": path, "key": "Bell", "path": "", "records": ["fixture.record"],
+                "unit_sha256": "unit", "translation_sha256": "translation",
+                "shared_citations": [["fixture", "77", "product"]]}
+        row = {"english_id": english_id, "anchor": "sec-bell", "kind": "class_option", "mapping": lead}
+        staging = {(path, "Bell"): {"value": value}}
+        overlays, details, origins = {}, [], {english_id: {}}
+        add = BULK["add_verified_titles"]
+        add([row], overlays, details, origins, {english_id: edition_context}, staging)
+        self.assertEqual(overlays, {english_id: {"sections": {"sec-bell": {"title": "Silberglocke"}}}})
+        self.assertEqual(details[0]["source_fields"], [
+            {"path": "/description", "status": "english_fallback"},
+            {"path": "/name", "status": "overlay_source"},
+        ])
+        with self.assertRaisesRegex(ValueError, "duplicate section"):
+            add([row], overlays, details, origins, {english_id: edition_context}, staging)
+        edition_context["entry"]["body"][0]["content"].append({"t": "link", "target": english_id})
+        overlays.clear()
+        add([row], overlays, details, origins, {english_id: edition_context}, staging)
+        self.assertEqual(overlays, {})
+        self.assertEqual(details[-1]["issues"][0]["field"], "name")
+
     def test_link_resolves_only_unique_verified_foundry_page(self):
         records = {"pf1.rules.journal": {
             "pack": "pf1.rules", "title": "Journal", "category": "journal",
