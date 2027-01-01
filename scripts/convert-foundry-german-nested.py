@@ -44,6 +44,7 @@ DICE_GROUP_END = re.compile(r"(?:\s*[])}])*")
 NUMBER = re.compile(r"(?<![\d.,])(?:[+\-−–]\s*)?\d+(?:(?:[.,]\d+)+|/\d+)?%?")
 METRES = {
     "feet": Fraction(3, 10), "foot": Fraction(3, 10), "ft": Fraction(3, 10),
+    "Fuß": Fraction(3, 10),
     "inch": Fraction(1, 40), "inches": Fraction(1, 40),
     "mile": 1500, "miles": 1500,
     "cm": Fraction(1, 100), "m": 1, "Meter": 1, "Metern": 1, "km": 1000,
