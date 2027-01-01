@@ -5,6 +5,7 @@ filters, mechanical values and saved data. A language pack supplies display over
 The same English rules remain readable without any pack. This format supports local conversion and
 verification for the v2 prototype. See the [delivery and provenance decision](decisions/2026-12-30-local-language-pack-overlays.md).
 The [Foundry pilot](research/foundry-german-conversion.md) documents repeatable draft conversion.
+See the [German source review](research/german-source-review.md) before considering publication.
 
 ## Editable input
 
