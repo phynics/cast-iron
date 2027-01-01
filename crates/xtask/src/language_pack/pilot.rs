@@ -32,7 +32,7 @@ pub(super) fn compile(english: &Path, source: &Path, output: &Path, provisional:
     let mut files = BTreeMap::new();
     let mut inventory = BTreeMap::new();
     let mut add_file = |path: String, payload: Vec<u8>, gzip: Option<Decoded>| -> Result {
-        if payload.len() as u64 > MAX_STORED {
+        if payload.len() as u64 > stored_limit(&path) {
             return Err(format!("{path} exceeds the pilot stored size limit"));
         }
         inventory.insert(
@@ -116,7 +116,7 @@ fn bounded_read(path: &Path, limit: u64) -> Result<Vec<u8>> {
 }
 
 fn verified_file(dir: &Path, file: &PilotFile) -> Result<Vec<u8>> {
-    if file.bytes > MAX_STORED {
+    if file.bytes > stored_limit(&file.path) {
         return Err(format!("{} exceeds the stored size limit", file.path));
     }
     let stored = bounded_read(&dir.join(&file.path), file.bytes)?;

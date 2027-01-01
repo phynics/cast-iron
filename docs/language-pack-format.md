@@ -189,7 +189,8 @@ Gzip rows additionally give decoded `bytes` and `sha256` in a `gzip` object.
 | `notices.json` | Map of notice keys to offline attribution and license text as provided by the editable pack. Every record, including drafts, references a key. |
 
 Chunks are single gzip members at level 6 with mtime zero, OS 255 and no original filename.
-Maximum stored size is 2 MiB per file, including the manifest. Maximum decoded size per chunk is
+The title and lookup files (including their provisional counterparts) can each store up to
+8 MiB. Every other file, including the manifest, retains the 2 MiB stored limit. Maximum decoded size per chunk is
 1 MiB. Oversize input fails compilation. For local measurement, installed size sums all stored
 files including the manifest and assumes gzip is retained. The largest decoded chunk is a byte
 count, independent of the runtime's parsing overhead or peak memory.

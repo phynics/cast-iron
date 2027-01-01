@@ -520,6 +520,21 @@ mod tests {
     use crate::Inline as EnglishInline;
 
     #[test]
+    fn only_library_wide_title_indexes_get_the_larger_limit() {
+        for path in [TITLES, LOOKUP, PROVISIONAL_TITLES, PROVISIONAL_LOOKUP] {
+            assert_eq!(stored_limit(path), 8 * 1024 * 1024);
+        }
+        for path in [
+            NOTICES,
+            "manifest.json",
+            "entries-000000.json.gz",
+            "other.json",
+        ] {
+            assert_eq!(stored_limit(path), 2 * 1024 * 1024);
+        }
+    }
+
+    #[test]
     fn overlays_leave_structural_blocks_in_english() {
         let english = English::new();
         let localized = [BodyBlock::Paragraph {
@@ -614,6 +629,14 @@ pub const NOTICES: &str = "notices.json";
 pub const CHUNK_RECORDS: usize = 16;
 pub const MAX_DECODED: u64 = 1024 * 1024;
 pub const MAX_STORED: u64 = 2 * MAX_DECODED;
+
+/// Title indexes cover the entire library, unlike chunks of 16 records.
+pub fn stored_limit(path: &str) -> u64 {
+    match path {
+        TITLES | LOOKUP | PROVISIONAL_TITLES | PROVISIONAL_LOOKUP => 8 * 1024 * 1024,
+        _ => MAX_STORED,
+    }
+}
 
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -801,7 +824,7 @@ impl PilotManifest {
             return Err("invalid pilot file inventory".into());
         }
         for (index, file) in self.files.iter().enumerate() {
-            if file.bytes > MAX_STORED {
+            if file.bytes > stored_limit(&file.path) {
                 return Err(format!("{} exceeds the stored size limit", file.path));
             }
             match &file.gzip {
