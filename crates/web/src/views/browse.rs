@@ -2072,6 +2072,7 @@ mod tests {
         assert_eq!(narrowed_count_line(EntryKind::Feat, 1, 1), "1 of 1 feat");
         assert_eq!(
             crate::views::live_list::empty_line(
+                UiLanguage::English,
                 EntryKind::Feat,
                 &vec![facet("feat_type", "Combat")],
                 "",
@@ -2081,6 +2082,7 @@ mod tests {
         );
         assert_eq!(
             crate::views::live_list::empty_line(
+                UiLanguage::English,
                 EntryKind::Feat,
                 &vec![facet("feat_type", "armor mastery")],
                 "",
@@ -2090,6 +2092,7 @@ mod tests {
         );
         assert_eq!(
             crate::views::live_list::empty_line(
+                UiLanguage::English,
                 EntryKind::Creature,
                 &vec![facet("creature_type", "dragon"), facet("cr", "1/8")],
                 "",
@@ -2099,6 +2102,7 @@ mod tests {
         );
         assert_eq!(
             crate::views::live_list::empty_line(
+                UiLanguage::English,
                 EntryKind::Spell,
                 &vec![facet("spell_level", "5")],
                 "",
@@ -2108,6 +2112,7 @@ mod tests {
         );
         assert_eq!(
             crate::views::live_list::empty_line(
+                UiLanguage::English,
                 EntryKind::Spell,
                 &vec![facet("spell_level", "0")],
                 "",
@@ -2322,6 +2327,7 @@ mod tests {
         assert_eq!(kind_count_line(EntryKind::Item, 8151), "8,151 items");
         assert_eq!(
             crate::views::live_list::empty_line(
+                UiLanguage::English,
                 EntryKind::Item,
                 &vec![facet("item_category", "Rods")],
                 "",
@@ -2331,6 +2337,7 @@ mod tests {
         );
         assert_eq!(
             crate::views::live_list::empty_line(
+                UiLanguage::English,
                 EntryKind::Spell,
                 &vec![facet("school", "evocation")],
                 "",
