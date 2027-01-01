@@ -23,11 +23,21 @@ const dodgeTitle = "Geprüfter Ausweichschritt";
 const sha = (bytes: Buffer) => createHash("sha256").update(bytes).digest("hex");
 const json = (value: unknown) => Buffer.from(JSON.stringify(value));
 
-function pack() {
+const greekTitle = "Ίριδα Κρυστάλλου";
+const greekStaleTitle = "Ανενεργό Φανάρι";
+const greekLink = "Προς το φανάρι";
+
+function pack(locale = "de") {
+  const greek = locale === "el";
+  const localized = greek ? greekTitle : title;
+  const staleName = greek ? greekStaleTitle : staleTitle;
+  const body = greek ? [{
+    type: "paragraph", content: [{ type: "link", target: stale.id, anchor: null, label: greekLink }],
+  }] : null;
   const manifestBytes = readFileSync(path.join(DIST, "content/manifest.json"));
   const english = JSON.parse(manifestBytes.toString());
   const catalog = loadCorpus().catalog;
-  const record = (entry: typeof spell, label: string, review: string, stale = false) => {
+  const record = (entry: typeof spell, label: string, review: string, stale = false, body: unknown = null) => {
     const stub = catalog.entries.find((row) => row.id === entry.id)!;
     const bytes = readFileSync(path.join(GENERATED, english.content_version, stub.shard));
     const serialized = json(entry);
@@ -38,27 +48,30 @@ function pack() {
         rights_basis: "original", notice: "original", review,
         english_sha256: stale ? "0".repeat(64) : sha(serialized),
       },
-      content: { title: label, body: null, sections: {}, display: {} },
+      content: { title: label, body, sections: {}, display: {} },
     };
   };
   const records = [
-    record(collision, title, "reviewed"), record(spell, title, "reviewed"),
-    record(dodgeRevision, dodgeTitle, "reviewed"),
-    record(stale, staleTitle, "reviewed", true), record(draft, draftTitle, "draft"),
+    record(collision, localized, "reviewed"), record(spell, localized, "reviewed", false, body),
+    ...(!greek ? [record(dodgeRevision, dodgeTitle, "reviewed"), record(draft, draftTitle, "draft")] : []),
+    record(stale, staleName, "reviewed", true),
   ].sort((a, b) => a.metadata.target < b.metadata.target ? -1 : 1);
   const titles = [
-    { target: dodgeRevision.id, english: dodgeRevision.title, localized: dodgeTitle },
-    ...[collision, spell].map(({ id, title: english }) => ({ target: id, english, localized: title })),
+    ...(!greek ? [{ target: dodgeRevision.id, english: dodgeRevision.title, localized: dodgeTitle }] : []),
+    ...[collision, spell].map(({ id, title: english }) => ({ target: id, english, localized })),
   ];
   const decoded = json(records);
   const chunk = gzipSync(decoded, { level: 6 });
-  const lookup = {
-    [collision.title.toLowerCase()]: [collision.id],
-    [dodgeRevision.title.toLowerCase()]: [dodgeRevision.id],
-    [spell.title.toLowerCase()]: [spell.id],
-    [dodgeTitle.toLowerCase()]: [dodgeRevision.id],
-    [title.toLowerCase()]: [collision.id, spell.id],
-  };
+  const names = new Map<string, Set<string>>();
+  for (const { target, english, localized } of titles) {
+    for (const name of [english, localized]) {
+      const key = name.trim().split(/\s+/u).map((word) => word.toLowerCase()).join(" ");
+      if (!names.has(key)) names.set(key, new Set());
+      names.get(key)!.add(target);
+    }
+  }
+  const lookup = Object.fromEntries([...names.keys()].sort()
+    .map((key) => [key, [...names.get(key)!].sort()]));
   const payloads = new Map([
     ["entries-000000.json.gz", chunk],
     ["lookup.json", json(lookup)],
@@ -66,7 +79,7 @@ function pack() {
     ["titles.json", json(titles)],
   ]);
   payloads.set("manifest.json", json({
-    format_version: 2, scope: "local-pilot", locale: "de", revision,
+    format_version: 2, scope: "local-pilot", locale, revision,
     base: {
       schema_version: english.schema_version,
       content_version: english.content_version,
@@ -74,7 +87,7 @@ function pack() {
     },
     coverage: {
       english_entries: english.entry_count, translated_entries: titles.length, titles: titles.length,
-      bodies: 0, sections: 0, display_fields: 0, stale: 1, draft: 1,
+      bodies: Number(greek), sections: 0, display_fields: 0, stale: 1, draft: Number(!greek),
     },
     record_count: records.length,
     files: [...payloads].map(([name, buffer]) => ({
@@ -189,4 +202,53 @@ test("Bilingual title lookup and list name filters use the verified pack offline
   await search(title);
   await expect(result(spell)).toHaveCount(0);
   await expect(page.locator("#inactive-matches")).toHaveCount(0);
+});
+
+test("Greek title collisions and typed links keep English IDs offline", async ({ page, context, server }) => {
+  await installLibrary(page);
+  await waitControlled(page);
+  await server.clearLog();
+  await context.setOffline(true);
+  await page.goto("#/settings");
+  await page.getByLabel("Choose language pack files").setInputFiles(pack("el"));
+  await page.getByRole("button", { name: "Install language pack", exact: true }).click();
+  await expect(language(page)).toHaveValue("pack");
+
+  const query = greekTitle.toUpperCase();
+  await page.goto(`#/search?q=${encodeURIComponent(query)}`);
+  await waitResults(page, query);
+  const result = (id: string) => page.locator(`.results a[href="#/entry/${id}"]`);
+  for (const entry of [spell, collision]) {
+    await expect(result(entry.id)).toHaveCount(1);
+    await expect(result(entry.id).locator(".hit-title > [lang=el]")).toHaveText(greekTitle);
+    await expect(result(entry.id).locator(".hit-other-name")).toHaveText(entry.title);
+  }
+  await result(spell.id).click();
+  const heading = page.getByTestId("entry-title");
+  await expect(heading.locator("[lang=el]")).toHaveText(greekTitle);
+  const link = page.getByRole("link", { name: greekLink, exact: true });
+  await expect(link).toHaveAttribute("href", `#/entry/${stale.id}`);
+  await link.click();
+  await expect(heading).toHaveText(stale.title);
+  await expect(page.getByTitle("English fallback · No translation available", { exact: true })).toBeVisible();
+
+  await page.goto(`#/search?q=${encodeURIComponent(greekStaleTitle)}`);
+  await waitResults(page, greekStaleTitle);
+  await expect(result(stale.id)).toHaveCount(0);
+
+  await page.goto("#/settings");
+  await language(page).selectOption("english");
+  await expect(page.getByText("English selected.", { exact: true })).toBeVisible();
+  await page.goto(`#/entry/${spell.id}`);
+  await expect(heading).toHaveText(spell.title);
+  await expect(link).toHaveCount(0);
+
+  await page.goto("#/settings");
+  await language(page).selectOption("pack");
+  await expect(page.getByText("Language pack selected.", { exact: true })).toBeVisible();
+  await page.goto(`#/entry/${spell.id}`);
+  await page.reload();
+  await expect(heading.locator("[lang=el]")).toHaveText(greekTitle);
+  await expect(link).toBeVisible();
+  expect((await server.requests()).filter((name) => name !== "sw.js")).toEqual([]);
 });
