@@ -428,3 +428,49 @@ fn chunked_pilot_round_trips_reviewed_titles_and_table() {
     );
     fs::remove_dir_all(&dir).unwrap();
 }
+
+#[test]
+fn greek_pilot_keeps_colliding_titles_and_typed_links() {
+    use std::collections::BTreeSet;
+
+    let dir = crate::tests::temp_tree("greek-language-pilot");
+    let base = dir.join("english");
+    english(&base);
+    let (_, _, entries) = english_base(&base).unwrap();
+    let bell = EntryId::parse("ref/bell").unwrap();
+    let digest = review_digest(&entries[&bell]).unwrap();
+    let source = dir.join("source");
+    let greek = json!({
+        "title": "Ίριδα Κρυστάλλου",
+        "body": [{"type": "paragraph", "content": [{
+            "type": "link", "target": "ref/lantern", "anchor": "glow", "label": "Προς το φανάρι"
+        }]}]
+    });
+    edit(&source, "el", &digest, "ref/bell", &greek);
+    let bell_file = source.join("records/bell.translation");
+    let bell_source = read(&bell_file).unwrap();
+    let lantern = EntryId::parse("ref/lantern").unwrap();
+    let lantern_digest = review_digest(&entries[&lantern]).unwrap();
+    edit(
+        &source,
+        "el",
+        &lantern_digest,
+        "ref/lantern",
+        &json!({"title": "Ίριδα Κρυστάλλου"}),
+    );
+    fs::rename(&bell_file, source.join("records/lantern.translation")).unwrap();
+    fs::write(bell_file, bell_source).unwrap();
+    let el = dir.join("el");
+    pilot::compile(&base, &source, &el).unwrap();
+    let lookup = pilot::check(&base, &el).unwrap();
+    assert_eq!(
+        lookup.find("  ΊΡΙΔΑ\tΚΡΥΣΤΆΛΛΟΥ  ").unwrap(),
+        &BTreeSet::from([bell.clone(), lantern.clone()])
+    );
+    assert_eq!(lookup.find("Tin Bell").unwrap(), &BTreeSet::from([bell]));
+    assert_eq!(
+        lookup.find("Paper Lantern").unwrap(),
+        &BTreeSet::from([lantern])
+    );
+    fs::remove_dir_all(&dir).unwrap();
+}
