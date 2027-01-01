@@ -17,6 +17,16 @@ REVIEW = dict(target=TARGET, page=7, decision="confirmed", row_sha256="row",
 
 
 class Expansion(unittest.TestCase):
+    def test_extension_claims_page_before_leads(self):
+        inventory = {key: dict(kind="feat", leads=[], missing=["body"]) for key in (TARGET, OTHER)}
+        base = dict(reviews=[REVIEW])
+        _, _, proposals, owners = extras["review_inputs"](inventory, base, [])
+        self.assertEqual(proposals[TARGET], {7})
+        self.assertEqual(owners["feat", 7], {TARGET})
+        lead = dict(target=OTHER, kind="feat", page=7)
+        owners = extras["review_inputs"](inventory, base, [lead])[3]
+        self.assertEqual(owners["feat", 7], {TARGET, OTHER})
+
     def test_shared_page_and_spell_leads(self):
         inventory = {
             TARGET: dict(kind="feat", missing=["body"], leads=[7]),

@@ -103,6 +103,9 @@ def review_inputs(inventory, base, leads):
     checked = defaultdict(list)
     proposals = defaultdict(set)
     owners = claim_pages(inventory)
+    for target, review in existing.items():
+        if review["decision"] == "confirmed":
+            owners[inventory[target]["kind"], review["page"]].add(target)
     for lead in leads:
         target, kind, page = (lead[key] for key in ("target", "kind", "page"))
         if kind not in KINDS or lead.get("limitation"):
