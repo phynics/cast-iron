@@ -10,10 +10,7 @@ use cast_iron_schema::language_pack::{
 use js_sys::{Array, Uint8Array};
 use leptos::{prelude::*, task::spawn_local};
 use send_wrapper::SendWrapper;
-use std::{
-    collections::{BTreeMap, BTreeSet},
-    rc::Rc,
-};
+use std::{collections::BTreeMap, rc::Rc};
 use wasm_bindgen::{JsCast, JsValue};
 use wasm_bindgen_futures::JsFuture;
 use web_sys::File;
@@ -27,7 +24,6 @@ pub struct Pack {
     pub stored_bytes: u64,
     pub(crate) origins: BTreeMap<String, Vec<Origin>>,
     overlays: BTreeMap<EntryId, Content>,
-    machine: BTreeSet<EntryId>,
     compounds: BTreeMap<String, Vec<EntryId>>,
     lookup: Lookup,
     provisional: Option<VerifiedMode>,
@@ -61,22 +57,12 @@ impl PartialEq for PackView {
     }
 }
 
-// The compiler's composed notice includes this sentence even for mixed-source entries.
-const MACHINE_NOTICE: &str =
-    "Maschinell übersetzt (Machine translation). Englisch bleibt maßgeblich.";
-
 fn compound_key(title: &str) -> String {
     title
         .chars()
         .filter(|ch| !ch.is_whitespace() && !matches!(ch, '-' | '‐' | '‑'))
         .flat_map(char::to_lowercase)
         .collect()
-}
-
-#[derive(Clone, Copy)]
-pub(crate) enum TranslationStatus {
-    Machine,
-    Provisional,
 }
 
 impl PackView {
@@ -91,15 +77,8 @@ impl PackView {
             .is_some_and(|mode| mode.usable.contains(id))
     }
 
-    /// Machine attribution takes priority over the preview status for a visible overlay.
-    pub(crate) fn translation_status(&self, id: &EntryId) -> Option<TranslationStatus> {
-        self.overlay(id)?;
-        if self.pack.machine.contains(id) {
-            Some(TranslationStatus::Machine)
-        } else {
-            self.provisional(id)
-                .then_some(TranslationStatus::Provisional)
-        }
+    pub(crate) fn shows_provisional(&self, id: &EntryId) -> bool {
+        self.preview && self.provisional(id)
     }
 
     /// An absent overlay or field means the reader should use its English value.

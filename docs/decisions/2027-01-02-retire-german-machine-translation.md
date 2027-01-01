@@ -1,8 +1,8 @@
 ---
 title: "Retire German machine translation generation and selection"
 date: 2027-01-02
-status: current
-superseded_by: []
+status: partly-superseded
+superseded_by: [2027-01-02-reject-historical-machine-translation-packs]
 issues: [1511]
 prs: [1512]
 area: content
