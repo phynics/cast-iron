@@ -194,7 +194,7 @@ test("Interface language is independent of rules language and persists offline",
   await expect(doc).toHaveAttribute("lang", "en");
   await page.goto(`#/entry/${spell.id}`);
   await expect(page.getByTestId("entry-title").locator('[lang="de"]')).toHaveText(title);
-  await expect(page.getByTestId("entry-title").locator(".original-title[lang=en]")).toHaveText(spell.title);
+  await expect(page.getByTestId("entry-title").locator('[lang="en"]')).toHaveCount(0);
   await page.getByRole("button", { name: "Englisches Original", exact: true }).click();
   await expect(page.getByTestId("entry-title")).toHaveText(spell.title);
   await page.goto("#/settings");
