@@ -21,6 +21,12 @@ fn details(pack: &Pack) -> impl IntoView + use<> {
         "{} of {} English entries have usable translations.",
         coverage.translated_entries, coverage.english_entries
     );
+    let provisional = pack.manifest.provisional_coverage.as_ref().map(|coverage| {
+        format!(
+            "{} entries available for provisional preview.",
+            coverage.translated_entries
+        )
+    });
     let notices: Vec<_> = pack
         .source
         .notices
@@ -48,6 +54,7 @@ fn details(pack: &Pack) -> impl IntoView + use<> {
     view! {
         <p>{summary}</p>
         <p>{usable}</p>
+        {provisional.map(|summary| view! { <p>{summary}</p> })}
         <details>
             <summary>"Source and notices"</summary>
             {notices}
@@ -104,7 +111,7 @@ impl Panel {
         });
     }
 
-    fn save(self, candidate: Option<Candidate>, selected: bool, done: &'static str) {
+    fn save(self, candidate: Option<Candidate>, selected: bool, preview: bool, done: &'static str) {
         if self.busy.get_untracked() || !self.language.snapshot().ready {
             return;
         }
@@ -115,7 +122,7 @@ impl Panel {
         spawn_local(async move {
             match self
                 .language
-                .save(library.clone(), candidate, selected)
+                .save(library.clone(), candidate, selected, preview)
                 .await
             {
                 Ok(()) => {
@@ -221,7 +228,7 @@ pub(super) fn RulesLanguageSettings() -> impl IntoView {
                         let state = panel.language.snapshot();
                         select.set_value(if state.selected { "pack" } else { "english" });
                         let done = if selected { "Language pack selected." } else { "English selected." };
-                        panel.save(state.installed, selected, done);
+                        panel.save(state.installed, selected, state.preview, done);
                     }>
                     <option value="english" selected=move || !selected() prop:selected=move || !selected()>"English"</option>
                     {move || {
@@ -239,14 +246,31 @@ pub(super) fn RulesLanguageSettings() -> impl IntoView {
                 let _ = shown_pack.get();
                 let state = untrack(|| panel.language.snapshot());
                 let can_remove = state.installed.is_some() || state.unreadable.is_some();
+                let can_preview = state.installed.as_ref().is_some_and(|candidate| candidate.pack.has_provisional());
                 view! {
                     {state.installed.map(|candidate| details(&candidate.pack))}
+                    {can_preview.then(|| view! {
+                        <div class="rules-language-preview">
+                            <p id="rules-language-preview-note">
+                                "Provisional translations are awaiting review against English. Preview applies to this pack only."
+                            </p>
+                            <button class="btn" type="button" aria-describedby="rules-language-preview-note"
+                                disabled=move || disabled() || !selected()
+                                aria-pressed=move || (selected() && panel.language.snapshot().preview).to_string()
+                                on:click=move |_| {
+                                    let state = panel.language.snapshot();
+                                    let preview = !state.preview;
+                                    let done = if preview { "Provisional preview enabled." } else { "Reviewed translations only." };
+                                    panel.save(state.installed, state.selected, preview, done);
+                                }>"Preview provisional translations"</button>
+                        </div>
+                    })}
                     {state.unreadable.map(|message| view! {
                         <p class="notice">"Saved pack unavailable. Using English. "{message}</p>
                     })}
                     {can_remove.then(|| view! {
                         <button class="btn" type="button" disabled=disabled on:click=move |_| {
-                            panel.save(None, false, "Language pack removed. Using English.");
+                            panel.save(None, false, false, "Language pack removed. Using English.");
                         }>"Remove language pack"</button>
                     })}
                 }
@@ -269,7 +293,7 @@ pub(super) fn RulesLanguageSettings() -> impl IntoView {
                         <button class="btn btn-primary" type="button" disabled=move || disabled() || !usable on:click=move |_| {
                             let selected = !update || panel.language.snapshot().selected;
                             let done = if update { "Language pack updated." } else { "Language pack installed." };
-                            panel.save(Some(Candidate::clone(&candidate)), selected, done);
+                            panel.save(Some(Candidate::clone(&candidate)), selected, false, done);
                         }>{if update { "Update language pack" } else { "Install language pack" }}</button>
                         <button class="btn" type="button" disabled=disabled on:click=move |_| {
                             panel.pending.set(None);

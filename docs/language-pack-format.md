@@ -209,7 +209,7 @@ count, independent of the runtime's parsing overhead or peak memory.
 
 ### Installed site and reader API
 
-In **Settings → Reading → Rules language**, select every file inside a format 2 folder together
+In **Settings → Reading → Rules language**, select every file inside a verified local pack folder together
 with **Choose language pack files**. Review the locale, revision, source notices, usable coverage
 and stored size, then confirm **Install language pack** or **Update language pack**. The app keeps
 one optional local pack. The first install selects it, and replacing it preserves the English or
@@ -277,7 +277,7 @@ limited to active provisional records and its `draft` and `stale` counts set to 
 
 The verifier reconstructs both title and lookup pairs separately from the chunks and compares the
 exact bytes. Stale and draft records contribute to neither index. Format 1 and 2 compilers and
-verifiers refuse provisional records. The existing Settings flow accepts format 2 only.
+verifiers refuse provisional records. Settings accepts verified format 2 and format 3 packs.
 
 A preview-aware installer can use `PilotManifest::validate_local` and
 `PilotManifest::verify_local_records` after verifying all file sizes and hashes as in the reader
@@ -287,3 +287,9 @@ enables preview, also expose the provisional set and merge title hits by permane
 Use membership in the provisional set to label the overlay. Continue to use the English index,
 routes, mechanics and fallback in both modes. Keep these artifacts local and outside site,
 Prepared HTML and publication inputs.
+
+In **Settings → Reading → Rules language**, select the installed pack and turn on
+**Preview provisional translations**. The preview preference survives an offline reload for this
+installation. Selecting English suspends preview. Replacing or removing the pack clears its
+preview preference. A failed replacement leaves the previously installed pack and preference
+available. Provisional entries display a label in the reader, link preview and search results.

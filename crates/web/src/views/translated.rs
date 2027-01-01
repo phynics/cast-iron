@@ -1,7 +1,7 @@
 //! Display-only rules overlays. Routes and mechanics use the English entry.
 use crate::library::Library;
 #[cfg(not(feature = "single-file"))]
-use crate::rules_language::{Pack, RulesLanguage, use_rules_language};
+use crate::rules_language::{PackView, RulesLanguage, use_rules_language};
 use cast_iron_schema::language_pack::{BodyBlock, Content, Inline as Text};
 use cast_iron_schema::{
     Block, EntryId, Inline, ParagraphStyle, Table, TableCell, TableRow, TypedFields,
@@ -10,18 +10,15 @@ use leptos::prelude::*;
 #[cfg(not(feature = "single-file"))]
 use send_wrapper::SendWrapper;
 #[cfg(not(feature = "single-file"))]
-use std::rc::Rc;
-
-#[cfg(not(feature = "single-file"))]
 pub(super) struct Snapshot {
-    pack: SendWrapper<Rc<Pack>>,
+    pack: SendWrapper<PackView>,
     id: EntryId,
 }
 
 #[cfg(not(feature = "single-file"))]
 impl PartialEq for Snapshot {
     fn eq(&self, other: &Self) -> bool {
-        self.id == other.id && Rc::ptr_eq(&self.pack, &other.pack)
+        self.id == other.id && *self.pack == *other.pack
     }
 }
 
@@ -34,7 +31,7 @@ impl Snapshot {
         #[cfg(not(feature = "single-file"))]
         {
             let pack = &self.pack;
-            Some((pack.overlay(&self.id)?, &pack.manifest.locale))
+            Some((pack.overlay(&self.id)?, pack.locale()))
         }
         #[cfg(feature = "single-file")]
         None
@@ -60,7 +57,7 @@ impl Reading {
         })
     }
 
-    fn pack(&self) -> Option<Rc<Pack>> {
+    fn pack(&self) -> Option<PackView> {
         if self.english.get() {
             return None;
         }
@@ -69,7 +66,7 @@ impl Reading {
 
     pub(super) fn content<T>(&self, read: impl FnOnce(&Content, &str) -> Option<T>) -> Option<T> {
         let pack = self.pack()?;
-        read(pack.overlay(&self.id)?, &pack.manifest.locale)
+        read(pack.overlay(&self.id)?, pack.locale())
     }
 
     fn saved_content<T>(
@@ -81,9 +78,9 @@ impl Reading {
         match library {
             Some(library) => read(
                 pack.overlay(&library.saved_printing(&self.id)?)?,
-                &pack.manifest.locale,
+                pack.locale(),
             ),
-            None => read(pack.overlay(&self.id)?, &pack.manifest.locale),
+            None => read(pack.overlay(&self.id)?, pack.locale()),
         }
     }
 
@@ -100,6 +97,11 @@ impl Reading {
         self.pack().is_some()
     }
 
+    pub(super) fn provisional(&self) -> bool {
+        self.pack()
+            .is_some_and(|pack| pack.is_provisional(&self.id))
+    }
+
     pub(super) fn control(&self) -> AnyView {
         let reading = self.clone();
         let english = self.english;
@@ -110,7 +112,9 @@ impl Reading {
                         return Some(fallback("English fallback · No translation available"));
                     };
                     let missing_title = content.title.is_none();
+                    let provisional = pack.is_provisional(&reading.id);
                     Some(view! {
+                        {move || (provisional && !english.get()).then(provisional_label)}
                         {move || (missing_title && !english.get()).then(|| fallback("English fallback · Name"))}
                         <button class="text-btn original-toggle" type="button"
                             title=move || if english.get() { "Show translation" } else { "Show English" }
@@ -160,9 +164,17 @@ impl Reading {
         false
     }
 
+    pub(super) fn provisional(&self) -> bool {
+        false
+    }
+
     pub(super) fn control(&self) -> AnyView {
         ().into_any()
     }
+}
+
+pub(super) fn provisional_label() -> impl IntoView {
+    view! { <small class="rule-language-provisional">"Provisional translation"</small> }
 }
 
 pub(super) fn saved_name(id: EntryId, english: String) -> AnyView {

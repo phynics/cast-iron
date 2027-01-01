@@ -729,7 +729,15 @@ pub(super) fn prose(content: AnyView, companion_sheet: bool, creature: bool) -> 
             hidden=move || preview.content.with(Option::is_none)
         >
             {move || preview.content.with(|content| content.as_ref().map(|note| view! {
-                <strong>{translated::name(translated::Reading::new(note.id.clone()), note.title.clone())}</strong>
+                {
+                    let reading = translated::Reading::new(note.id.clone());
+                    let status = reading.clone();
+                    view! {
+                        <strong>{translated::name(reading, note.title.clone())}</strong>
+                        {move || status.as_ref().is_some_and(translated::Reading::provisional)
+                            .then(translated::provisional_label)}
+                    }
+                }
                 <small>{note.credit.clone()}</small>
                 {preview_excerpt(note)}
                 {note.open.clone().map(|href| view! {

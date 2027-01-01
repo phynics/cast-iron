@@ -4,7 +4,9 @@ mod verify;
 use crate::library::Library;
 use crate::store::{self, ActiveLibrary, RulesLanguageWrite};
 use cast_iron_schema::EntryId;
-use cast_iron_schema::language_pack::{Content, Lookup, MAX_STORED, PilotManifest, SourcePack};
+use cast_iron_schema::language_pack::{
+    Content, Lookup, MAX_STORED, PilotManifest, SourcePack, VerifiedMode,
+};
 use js_sys::{Array, Uint8Array};
 use leptos::{prelude::*, task::spawn_local};
 use send_wrapper::SendWrapper;
@@ -23,6 +25,7 @@ pub struct Pack {
     pub(crate) origins: BTreeMap<String, Vec<Origin>>,
     overlays: BTreeMap<EntryId, Content>,
     lookup: Lookup,
+    provisional: Option<VerifiedMode>,
 }
 
 #[derive(Eq, Ord, PartialEq, PartialOrd)]
@@ -33,13 +36,58 @@ pub(crate) struct Origin {
 }
 
 impl Pack {
-    /// An absent overlay or field means the reader should use its English value.
-    pub fn overlay(&self, id: &EntryId) -> Option<&Content> {
-        self.overlays.get(id)
+    pub(crate) fn has_provisional(&self) -> bool {
+        self.provisional
+            .as_ref()
+            .is_some_and(|mode| !mode.usable.is_empty())
+    }
+}
+
+/// The verified pack and the preview preference at the time of this reactive read.
+#[derive(Clone)]
+pub(crate) struct PackView {
+    pack: Rc<Pack>,
+    preview: bool,
+}
+
+impl PartialEq for PackView {
+    fn eq(&self, other: &Self) -> bool {
+        self.preview == other.preview && Rc::ptr_eq(&self.pack, &other.pack)
+    }
+}
+
+impl PackView {
+    pub(crate) fn locale(&self) -> &str {
+        &self.pack.source.locale
     }
 
-    pub fn lookup(&self, title: &str) -> impl Iterator<Item = &EntryId> {
-        self.lookup.find(title).into_iter().flatten()
+    fn provisional(&self, id: &EntryId) -> bool {
+        self.pack
+            .provisional
+            .as_ref()
+            .is_some_and(|mode| mode.usable.contains(id))
+    }
+
+    pub(crate) fn is_provisional(&self, id: &EntryId) -> bool {
+        self.preview && self.provisional(id)
+    }
+
+    /// An absent overlay or field means the reader should use its English value.
+    pub(crate) fn overlay(&self, id: &EntryId) -> Option<&Content> {
+        if !self.preview && self.provisional(id) {
+            return None;
+        }
+        self.pack.overlays.get(id)
+    }
+
+    pub(crate) fn lookup(&self, title: &str) -> impl Iterator<Item = &EntryId> {
+        let provisional = self.pack.provisional.as_ref().filter(|_| self.preview);
+        self.pack.lookup.find(title).into_iter().flatten().chain(
+            provisional
+                .and_then(|mode| mode.lookup.find(title))
+                .into_iter()
+                .flatten(),
+        )
     }
 }
 
@@ -53,7 +101,7 @@ impl Candidate {
     pub async fn from_selection(library: &Library, selection: Vec<File>) -> Result<Self, String> {
         let chunk_count = (library.manifest().entry_count as usize)
             .div_ceil(cast_iron_schema::language_pack::CHUNK_RECORDS);
-        if selection.len() > chunk_count + 4 {
+        if selection.len() > chunk_count + 6 {
             return Err("too many files for an English library of this size".into());
         }
         let mut chosen = BTreeMap::new();
@@ -110,10 +158,10 @@ impl Candidate {
     }
 
     pub(crate) fn usable(&self) -> bool {
-        self.pack.manifest.coverage.translated_entries != 0
+        self.pack.manifest.coverage.translated_entries != 0 || self.pack.has_provisional()
     }
 
-    fn storage_value(&self, token: &str, selected: bool) -> Array {
+    fn storage_value(&self, token: &str, selected: bool, preview: bool) -> Array {
         let files = Array::new();
         for (name, bytes) in self.files.iter() {
             let file = Array::new();
@@ -125,6 +173,7 @@ impl Candidate {
         value.push(&JsValue::from_str(token));
         value.push(&JsValue::from_bool(selected));
         value.push(&files);
+        value.push(&JsValue::from_bool(preview));
         value
     }
 }
@@ -136,7 +185,7 @@ async fn read_selected(file: &File) -> Result<Uint8Array, String> {
     Ok(Uint8Array::new(&buffer))
 }
 
-fn stored_files(value: &JsValue) -> Result<(bool, Files), String> {
+fn stored_files(value: &JsValue) -> Result<(bool, Files, bool), String> {
     let damaged = "the saved language pack is unreadable";
     let value = value.dyn_ref::<Array>().ok_or(damaged)?;
     let selected = value.get(1).as_bool().ok_or(damaged)?;
@@ -150,13 +199,20 @@ fn stored_files(value: &JsValue) -> Result<(bool, Files), String> {
             return Err(damaged.into());
         }
     }
-    Ok((selected, result))
+    let preview = value.get(3);
+    let preview = if preview.is_undefined() {
+        false
+    } else {
+        preview.as_bool().ok_or(damaged)?
+    };
+    Ok((selected, result, preview))
 }
 
 #[derive(Default, Clone)]
 pub(crate) struct State {
     pub installed: Option<Candidate>,
     pub selected: bool,
+    pub preview: bool,
     pub ready: bool,
     pub unreadable: Option<String>,
     token: Option<String>,
@@ -187,27 +243,25 @@ impl RulesLanguage {
         spawn_local(language.load(library));
     }
 
-    /// Tracks the verified installation independently of the reading preference.
-    pub fn installed(self) -> Option<Rc<Pack>> {
-        self.state.with(|state| {
-            state
-                .installed
-                .as_ref()
-                .map(|candidate| candidate.pack.clone())
-        })
+    /// Search retains verified reviewed titles in English mode.
+    pub(crate) fn installed(self) -> Option<PackView> {
+        self.pack_view(false)
     }
 
     /// Tracks the current selection. Returns English fallback during startup or recovery.
-    pub fn active(self) -> Option<Rc<Pack>> {
+    pub(crate) fn active(self) -> Option<PackView> {
+        self.pack_view(true)
+    }
+
+    fn pack_view(self, require_selected: bool) -> Option<PackView> {
         self.state.with(|state| {
-            if state.selected {
-                state
-                    .installed
-                    .as_ref()
-                    .map(|candidate| candidate.pack.clone())
-            } else {
-                None
+            if require_selected && !state.selected {
+                return None;
             }
+            Some(PackView {
+                pack: state.installed.as_ref()?.pack.clone(),
+                preview: state.selected && state.preview,
+            })
         })
     }
 
@@ -232,13 +286,16 @@ impl RulesLanguage {
                     .dyn_ref::<Array>()
                     .and_then(|array| array.get(0).as_string());
                 match stored_files(&value) {
-                    Ok((selected, files)) => match Candidate::restore(&library, files).await {
-                        Ok(candidate) => {
-                            state.selected = selected && candidate.usable();
-                            state.installed = Some(candidate);
+                    Ok((selected, files, preview)) => {
+                        match Candidate::restore(&library, files).await {
+                            Ok(candidate) => {
+                                state.selected = selected && candidate.usable();
+                                state.preview = preview && candidate.pack.has_provisional();
+                                state.installed = Some(candidate);
+                            }
+                            Err(error) => state.unreadable = Some(error),
                         }
-                        Err(error) => state.unreadable = Some(error),
-                    },
+                    }
                     Err(error) => state.unreadable = Some(error),
                 }
             }
@@ -253,13 +310,24 @@ impl RulesLanguage {
         library: Library,
         candidate: Option<Candidate>,
         selected: bool,
+        preview: bool,
     ) -> Result<(), SaveError> {
         let selected = selected && candidate.as_ref().is_some_and(Candidate::usable);
-        let expected = self.state.with_untracked(|state| state.token.clone());
+        let (expected, preview) = self.state.with_untracked(|state| {
+            // Consent is tied to the verified installation. Any replacement starts off.
+            let preview = preview
+                && candidate
+                    .as_ref()
+                    .zip(state.installed.as_ref())
+                    .is_some_and(|(next, current)| {
+                        Rc::ptr_eq(&next.pack, &current.pack) && next.pack.has_provisional()
+                    });
+            (state.token.clone(), preview)
+        });
         let token = format!("{}-{}", js_sys::Date::now(), js_sys::Math::random());
         let next = candidate
             .as_ref()
-            .map(|candidate| candidate.storage_value(&token, selected));
+            .map(|candidate| candidate.storage_value(&token, selected, preview));
         match store::write_rules_language(library.active(), expected.as_deref(), next.as_ref())
             .await
             .map_err(|error| SaveError::Other(error.to_string()))?
@@ -278,6 +346,7 @@ impl RulesLanguage {
         self.state.try_set(SendWrapper::new(State {
             installed: candidate,
             selected,
+            preview,
             ready: true,
             unreadable: None,
             token: next.map(|_| token),
