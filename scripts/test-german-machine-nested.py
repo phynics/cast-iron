@@ -14,6 +14,25 @@ class Machine(unittest.TestCase):
         self.addCleanup(db.close)
         self.cache = M["Cache"](db, "fixture", {"Bell": "Glocke"})
 
+    def test_book_and_kind_selection_precedes_limit(self):
+        def row(kind, *books):
+            return {"entry": {"kind": kind, "source_ids": books, "body": []}}
+        rows = {"z": row("feat", "core-rulebook", "other"), "b": row("feat", "other"),
+                "c": row("feat", "other"), "a": row("spell", "core-rulebook")}
+        select = M["selection"]
+        self.assertEqual(select(rows, None, False, False, None), ["a", "z", "b", "c"])
+        self.assertEqual(select(rows, "feat", True, False, None), ["z"])
+        self.assertEqual(select(rows, "feat", False, True, 1), ["b"])
+        self.assertEqual(select(rows, "spell", False, True, None), [])
+
+    def test_parallel_batches_keep_cache_keys_and_values(self):
+        samples = [f"Sample {i}" for i in range(135)]
+        for source in samples:
+            self.cache.text(source, True)
+        with M["ThreadPoolExecutor"](max_workers=3) as pool:
+            self.cache.generate(lambda batch: [s.replace("Sample", "Probe") for s in batch], pool.map)
+        self.assertEqual([self.cache.text(s, False) for s in samples], [f"Probe {i}" for i in range(135)])
+
     def test_resume_and_invalidate(self):
         source = "  Ring.  Ring. "
         self.cache.text(source, True)
