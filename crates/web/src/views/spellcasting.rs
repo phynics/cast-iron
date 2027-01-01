@@ -1,6 +1,7 @@
 //! Spellcasting: the slots that are left on top, one row for each prepared slot or known spell, and
 //! what changes between the days of play below them. The worksheet is saved.
 
+use crate::ui_language::UiLanguage;
 use crate::views::tool::{ui, words};
 use std::collections::BTreeMap;
 use std::rc::Rc;
@@ -96,6 +97,14 @@ fn level_name(level: u8) -> String {
     match level {
         0 => "Cantrips".into(),
         _ => format!("{} level", ordinal(level)),
+    }
+}
+
+fn level_name_in(level: u8, language: UiLanguage) -> String {
+    match (language, level) {
+        (UiLanguage::English, _) => level_name(level),
+        (UiLanguage::German, 0) => "Zaubertricks".into(),
+        (UiLanguage::German, level) => format!("{level}. Grad"),
     }
 }
 

@@ -1,5 +1,6 @@
 //! What the page asks of a worksheet at the table: what is left, and which slot comes next.
 
+use crate::ui_language::UiLanguage;
 use cast_iron_schema::EntryId;
 
 use super::{CasterClass, ClassProgression, Row, SlotKind, Style, Worksheet};
@@ -28,6 +29,7 @@ impl Worksheet {
         class: &CasterClass,
         number: u8,
         table: Option<&ClassProgression>,
+        language: UiLanguage,
     ) -> String {
         if class.style != Style::Known {
             return String::new();
@@ -43,19 +45,24 @@ impl Worksheet {
                 ordinary += 1;
             }
         }
+        let known = language.text("known", "bekannt");
+        let of = language.text("of", "von");
         let mut line = match limit {
-            None => format!("{ordinary} known"),
+            None => format!("{ordinary} {known}"),
             Some(limit) => {
                 let state = match ordinary.cmp(&usize::from(limit)) {
                     std::cmp::Ordering::Less => "",
-                    std::cmp::Ordering::Equal => " · Full",
-                    std::cmp::Ordering::Greater => " · Over limit",
+                    std::cmp::Ordering::Equal => language.text(" · Full", " · Voll"),
+                    std::cmp::Ordering::Greater => {
+                        language.text(" · Over limit", " · Limit überschritten")
+                    }
                 };
-                format!("{ordinary} of {limit} known{state}")
+                format!("{ordinary} {of} {limit} {known}{state}")
             }
         };
         if extras > 0 {
-            line.push_str(&format!(" · {extras} extra"));
+            let extra = language.text("extra", "zusätzlich");
+            line.push_str(&format!(" · {extras} {extra}"));
         }
         line
     }
@@ -146,18 +153,23 @@ impl Worksheet {
 
     /// `Slot 3`, or `Domain slot`. The number counts the slots of the class at this level that are no
     /// domain, school or spirit slot.
-    pub fn slot_name(&self, number: u8, key: u32) -> String {
+    pub fn slot_name(&self, number: u8, key: u32, language: UiLanguage) -> String {
+        let slot = language.text("Slot", "Zauberplatz");
         let Some(row) = self.row(number, key) else {
-            return "Slot".into();
+            return slot.into();
         };
-        if row.notes.kind.is_specialty() {
-            return format!("{} slot", row.notes.kind.label());
+        match row.notes.kind {
+            SlotKind::Domain => return language.text("Domain slot", "Domänenplatz").into(),
+            SlotKind::School => return language.text("School slot", "Schulzauberplatz").into(),
+            SlotKind::Spirit => return language.text("Spirit slot", "Geisterzauberplatz").into(),
+            SlotKind::Standard | SlotKind::Bonus => (),
         }
+
         let rows = self.level(number).into_iter().flat_map(|level| &level.rows);
         let of_class =
             rows.filter(|other| other.class_id == row.class_id && !other.notes.kind.is_specialty());
         let before = of_class.take_while(|other| other.key != key).count();
-        format!("Slot {}", before + 1)
+        format!("{slot} {}", before + 1)
     }
 }
 
@@ -216,7 +228,8 @@ mod tests {
                 })
                 .unwrap();
         }
-        let line = |sheet: &Worksheet| sheet.known_line(&sheet.classes[0], 1, None);
+        let line =
+            |sheet: &Worksheet| sheet.known_line(&sheet.classes[0], 1, None, UiLanguage::English);
         assert_eq!(line(&caster), "3 known");
         let key = caster.rows_of(class_id, 1).next().unwrap().key;
         let extra = caster
@@ -319,10 +332,27 @@ mod tests {
         assert_eq!(sheet.next_open(cleric, 1, keys[2], true), Some(keys[0]));
         assert_eq!(sheet.next_open(wizard, 1, keys[4], true), Some(keys[3]));
         assert_eq!(sheet.next_open(cleric, 1, keys[2], false), None);
-        let names: Vec<String> = keys.iter().map(|&key| sheet.slot_name(1, key)).collect();
+        let names: Vec<String> = keys
+            .iter()
+            .map(|&key| sheet.slot_name(1, key, UiLanguage::English))
+            .collect();
         assert_eq!(
             names,
             ["Slot 1", "Slot 2", "Slot 3", "Slot 1", "School slot"]
+        );
+        let names: Vec<_> = keys
+            .iter()
+            .map(|&key| sheet.slot_name(1, key, UiLanguage::German))
+            .collect();
+        assert_eq!(
+            names,
+            [
+                "Zauberplatz 1",
+                "Zauberplatz 2",
+                "Zauberplatz 3",
+                "Zauberplatz 1",
+                "Schulzauberplatz"
+            ]
         );
         let filled = sheet
             .apply(Change::Assign(1, keys[1], spell("bless")))

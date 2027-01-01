@@ -168,11 +168,22 @@ impl Page {
         })
     }
 
-    pub(super) fn known(self, sheet: &Worksheet, class_id: u32, number: u8) -> String {
+    pub(super) fn known(
+        self,
+        sheet: &Worksheet,
+        class_id: u32,
+        number: u8,
+        language: UiLanguage,
+    ) -> String {
         let Some(class) = sheet.class(class_id) else {
             return String::new();
         };
-        sheet.known_line(class, number, self.table(&class.list).progression())
+        sheet.known_line(
+            class,
+            number,
+            self.table(&class.list).progression(),
+            language,
+        )
     }
 }
 

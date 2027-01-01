@@ -156,6 +156,7 @@ fn sheet(page: Page, purpose: Purpose) -> AnyView {
 impl Picker {
     fn title(self) -> Signal<String> {
         let page = self.page;
+        let language = use_ui_language();
         let record = move_ui("Record spells", "Zauber eintragen");
         let choose = move_ui("Choose a spell", "Zauber auswählen");
         page.of(move |sheet| match self.purpose.get_value() {
@@ -164,20 +165,25 @@ impl Picker {
             purpose => {
                 let class = purpose.class(sheet).filter(|_| sheet.is_multiclass());
                 let class = class.map(|class| class.name.clone()).unwrap_or_default();
-                dots([level_name(purpose.level().unwrap_or_default()), class])
+                dots([
+                    level_name_in(purpose.level().unwrap_or_default(), language.get()),
+                    class,
+                ])
             }
         })
     }
 
     fn result(self) -> Signal<String> {
+        let language = use_ui_language();
         self.page.of(move |sheet| match self.purpose.get_value() {
             Purpose::Slot(slot) => {
                 let slot = slot.get();
-                let name = sheet.slot_name(slot.number, slot.key);
+                let name = sheet.slot_name(slot.number, slot.key, language.get());
                 let slots = sheet.slots(slot.class_id, slot.number).unwrap_or_default();
                 match sheet.row(slot.number, slot.key) {
                     Some(row) if !row.notes.kind.is_specialty() => {
-                        format!("{name} of {}", slots.total)
+                        let of = language.get().text("of", "von");
+                        format!("{name} {of} {}", slots.total)
                     }
                     _ => name,
                 }
@@ -185,12 +191,16 @@ impl Picker {
             Purpose::One { .. } => String::new(),
             purpose => {
                 if let Purpose::Known { class_id, number } = purpose {
-                    let known = self.page.known(sheet, class_id, number);
+                    let known = self.page.known(sheet, class_id, number, language.get());
                     if !known.is_empty() {
                         return known;
                     }
                 }
-                crate::fmt::pluralize(self.taken.with(BTreeSet::len), "spell", "spells")
+                let count = self.taken.with(BTreeSet::len);
+                match language.get() {
+                    UiLanguage::English => crate::fmt::pluralize(count, "spell", "spells"),
+                    UiLanguage::German => format!("{count} Zauber"),
+                }
             }
         })
     }
@@ -508,10 +518,11 @@ impl Picker {
             key,
             ..
         } = target;
+        let language = use_ui_language().get_untracked();
         let (name, was_open) = session
             .with(|sheet| {
                 let open = sheet.row(number, key).is_some_and(|row| row.is_open());
-                (sheet.slot_name(number, key), open)
+                (sheet.slot_name(number, key, language), open)
             })
             .unwrap_or_default();
         let message = format!("{name}: {title}");

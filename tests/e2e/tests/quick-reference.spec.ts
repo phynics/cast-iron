@@ -797,6 +797,8 @@ test("German Tools keeps saved calculator values when switching offline", async 
   await addClass(page, "Fighter", 2);
   await expectTotals(page, ["+2", "+3", "+0", "+0"]);
 
+  await page.goto("#/quick/spellcasting");
+  await setUpCleric(page);
   await page.goto("#/settings");
   await page.locator("#ui-language").selectOption("de");
   await expect(page.locator("html")).toHaveAttribute("lang", "de");
@@ -811,6 +813,15 @@ test("German Tools keeps saved calculator values when switching offline", async 
   expect(await page.locator("main").evaluate((main) => main.scrollWidth)).toBeLessThanOrEqual(
     await page.locator("main").evaluate((main) => main.clientWidth),
   );
+
+  await page.goto("#/quick/spellcasting");
+  const spellLevel = page.getByRole("region", { name: "1. Grad", exact: true });
+  await expect(spellLevel.getByRole("button", { name: /^Domänenplatz/ })).toBeVisible();
+  await spellLevel.getByRole("button", { name: /^Zauberplatz 1/ }).click();
+  const picker = page.getByRole("dialog");
+  await expect(picker.getByRole("heading", { name: "1. Grad", exact: true })).toBeVisible();
+  await expect(picker.getByRole("status")).toHaveText(/Zauberplatz 1 von [1-9]/);
+  await picker.getByRole("button", { name: "Fertig", exact: true }).click();
 
   await page.goto("#/quick/attack-routine");
   await page.getByRole("button", { name: "Waffe hinzufügen", exact: true }).click();

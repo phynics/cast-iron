@@ -38,7 +38,8 @@ fn level_sheet(page: Page, class_id: u32, number: u8) -> AnyView {
     let own_slots = page.of(move |sheet| sheet.class_is_individual(class_id, number));
     let keys = page.row_keys(class_id, number);
     let label = page.class_label(class_id);
-    let title = derive(move || dots([level_name(number), label.get()]));
+    let language = use_ui_language();
+    let title = derive(move || dots([level_name_in(number, language.get()), label.get()]));
     let result = page.of(move |sheet| match sheet.slots(class_id, number) {
         Some(found) => slots(found.total),
         None => String::new(),
@@ -84,7 +85,7 @@ fn level_sheet(page: Page, class_id: u32, number: u8) -> AnyView {
         how_many,
     ])];
     let summary = page.of(move |sheet| {
-        let known = page.known(sheet, class_id, number);
+        let known = page.known(sheet, class_id, number, language.get());
         if known.is_empty() {
             result.get()
         } else {
@@ -111,9 +112,9 @@ pub(super) fn choose(page: Page, class_id: u32, number: u8) -> AnyView {
 fn slot_row(page: Page, target: Target) -> AnyView {
     let Target { number, key, .. } = target;
     let own_slot = page.of(move |sheet| sheet.class_is_individual(target.class_id, number));
-    let name = page.of(move |sheet| sheet.slot_name(number, key));
-    let spell = page.title_of(target);
     let language = use_ui_language();
+    let name = page.of(move |sheet| sheet.slot_name(number, key, language.get()));
+    let spell = page.title_of(target);
     let note = page.of(move |sheet| {
         let language = language.get();
         let row = sheet.row(number, key);
@@ -182,7 +183,6 @@ fn slot_row(page: Page, target: Target) -> AnyView {
 pub(super) struct SlotForm {
     open: bool,
     target: Target,
-    title: String,
     start: SlotNotes,
     notes: SlotNotes,
     /// The class that the row moves to. Only a cantrip can.
@@ -195,7 +195,6 @@ impl SlotForm {
         Some(Self {
             open: false,
             target,
-            title: sheet.slot_name(target.number, target.key),
             start: row.notes.clone(),
             notes: row.notes.clone(),
             class_id: row.class_id,
@@ -251,7 +250,7 @@ impl Form for SlotForm {
 fn slot_form(page: Page) -> AnyView {
     let form = page.forms.slot;
     let session = page.session;
-    let SlotForm { target, title, .. } = form.get_untracked();
+    let SlotForm { target, .. } = form.get_untracked();
     let Target {
         class_id,
         number,
@@ -262,7 +261,12 @@ fn slot_form(page: Page) -> AnyView {
         untrack(|| session.with(|sheet| sheet.class(class_id).map(|class| class.style))).flatten();
     let own_slot = number > 0 && style == Some(Style::Individual);
     let spell = page.title_of(target);
-    let title = if own_slot { words(title) } else { words(spell) };
+    let language = use_ui_language();
+    let title = if own_slot {
+        words(page.of(move |sheet| sheet.slot_name(number, key, language.get())))
+    } else {
+        words(spell)
+    };
     let note = entry(
         ui("Note", "Notiz"),
         ui("None", "Keine"),
@@ -406,7 +410,7 @@ fn slot_form(page: Page) -> AnyView {
     let result = if own_slot {
         spell
     } else {
-        derive(move || level_name(number))
+        derive(move || level_name_in(number, language.get()))
     };
     (page.sheets).form(
         title,

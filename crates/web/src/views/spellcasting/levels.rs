@@ -28,20 +28,12 @@ fn classes_at(page: Page, number: u8) -> Signal<Vec<u32>> {
     })
 }
 
-fn heading(number: u8, language: UiLanguage) -> String {
-    match (language, number) {
-        (UiLanguage::English, _) => level_name(number),
-        (UiLanguage::German, 0) => "Zaubertricks".into(),
-        (UiLanguage::German, number) => format!("{number}. Grad"),
-    }
-}
-
 fn level(page: Page, number: u8) -> AnyView {
     let several = page.of(Worksheet::is_multiclass);
     let language = use_ui_language();
     view! {
         <section class="cast-level" aria-labelledby=level_id(number) data-several=move || several.get().then_some("")>
-            <h2 id=level_id(number) tabindex="-1">{move || heading(number, language.get())}</h2>
+            <h2 id=level_id(number) tabindex="-1">{move || level_name_in(number, language.get())}</h2>
             {keyed(classes_at(page, number), move |class_id| group(page, class_id, number))}
         </section>
     }
@@ -60,7 +52,7 @@ fn group(page: Page, class_id: u32, number: u8) -> AnyView {
         } else {
             format!("{class}, ")
         };
-        format!("{class}{}", heading(number, language.get()))
+        format!("{class}{}", level_name_in(number, language.get()))
     };
     // Share the slot summary type with the numbers at the top of the worksheet.
     let pool = page.of(move |sheet| {
@@ -95,7 +87,7 @@ fn group(page: Page, class_id: u32, number: u8) -> AnyView {
         prepare::open_level(page, class_id, number, pressed(&event));
     };
     let keys = page.row_keys(class_id, number);
-    let known = page.of(move |sheet| page.known(sheet, class_id, number));
+    let known = page.of(move |sheet| page.known(sheet, class_id, number, language.get()));
     let swaps = page.of(move |sheet| {
         let swaps = sheet.replacements(class_id, number);
         swaps.iter().map(|swap| swap.key).collect::<Vec<_>>()
