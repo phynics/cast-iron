@@ -1135,6 +1135,9 @@ pub fn Search() -> impl IntoView {
                             names.extend(ordinals);
                         }
                     }
+                    // Each mode yields IDs in order, but their ordinals can interleave.
+                    cast_iron_sort::sort(&mut names);
+                    names.dedup();
                     (names, promote)
                 };
                 let options = Options {

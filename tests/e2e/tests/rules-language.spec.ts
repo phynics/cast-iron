@@ -490,7 +490,7 @@ test("Provisional preview is opt-in, stays offline and resets on pack replacemen
   await server.clearLog();
   await context.setOffline(true);
 
-  const localized = "Prüfflammenhand";
+  const localized = title;
   const replacement = "Zweite Prüfflammenhand";
   const burning = "#/entry/ref/spell/burning-hands";
   const actions = "#/entry/ref/rule/actions-in-combat";
@@ -499,7 +499,9 @@ test("Provisional preview is opt-in, stays offline and resets on pack replacemen
   const choose = (revision: string, label: string, fail: "provisional-lookup" | null = null) =>
     picker(page).setInputFiles(pack(revision, title, fail, servedManifest, label));
   const search = (name: string) => page.goto(`#/search?q=${encodeURIComponent(name)}&kind=spell`);
+  // The reviewed Fireball ID sorts after the provisional Burning Hands ID.
   const result = page.locator(`.results a[href="${burning}"]`);
+  const reviewedResult = page.locator(`.results a[href="#/entry/${spell.id}"]`);
   const settings = async () => { await page.goto("#/settings"); await expect(language(page)).toHaveValue("pack"); };
 
   await page.goto("#/settings");
@@ -511,6 +513,7 @@ test("Provisional preview is opt-in, stays offline and resets on pack replacemen
   await expect(heading).toHaveText("Burning Hands");
   await search(localized);
   await waitResults(page, localized);
+  await expect(reviewedResult).toHaveCount(1);
   await expect(result).toHaveCount(0);
 
   await settings();
@@ -520,6 +523,8 @@ test("Provisional preview is opt-in, stays offline and resets on pack replacemen
   await expect(toggle).toHaveAttribute("aria-pressed", "true");
   await search(localized);
   await waitResults(page, localized);
+  await expect(reviewedResult).toHaveCount(1);
+  await expect(reviewedResult).not.toContainText("Provisional translation");
   await expect(result).toHaveCount(1);
   await expect(result).toContainText("Provisional translation");
   await result.click();
@@ -534,8 +539,8 @@ test("Provisional preview is opt-in, stays offline and resets on pack replacemen
   await page.locator(".bookmark-toggle").click();
   await expect(page.locator(".bookmark-toggle")).toHaveAttribute("aria-pressed", "true");
   await page.goto("#/");
-  await expect(page.getByRole("region", { name: "Starred" }).getByRole("link", { name: /Prüfflammenhand.*Burning Hands/ }))
-    .toHaveAttribute("href", burning);
+  const saved = page.getByRole("region", { name: "Starred" }).locator(`a[href="${burning}"]`);
+  await expect(saved.locator('[lang="de"]')).toHaveText(localized);
   await page.goto(actions);
   await expect(page.locator('#h-sec-action-types [lang="de"]')).toHaveText("Arten von Übungsschritten");
   await page.goto(`#/entry/${draft.id}`);
