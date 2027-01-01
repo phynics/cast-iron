@@ -35,7 +35,7 @@ class Progress(unittest.TestCase):
             self.assertEqual(info["after"]["bodies"], 0)
             self.assertEqual(info["after"]["any_prose"], 1)
             self.assertEqual(info["before"]["title_only"], 1)
-        self.assertEqual(result["core_gaps"][0]["missing"], [("sections", "sec-tone", "title"), ("title",)])
+        self.assertEqual(result["core_gaps"][0]["missing"], [("paragraphs", "0"), ("sections", "sec-tone", "title"), ("title",)])
 
     def test_stale_unknown_unsupported_duplicate(self):
         for rows, records in [([ROW], tree(sha="b"*64, title="Glocke")),

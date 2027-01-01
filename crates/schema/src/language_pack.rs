@@ -103,6 +103,9 @@ enum Review {
 pub struct Content {
     pub title: Option<String>,
     pub body: Option<Vec<BodyBlock>>,
+    /// Zero-based top-level English block addresses in otherwise protected spans.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub paragraphs: BTreeMap<String, [BodyBlock; 1]>,
     #[serde(default)]
     pub sections: BTreeMap<String, Section>,
     #[serde(default)]
@@ -278,6 +281,7 @@ impl Record {
         }
         if content.title.is_none()
             && content.body.is_none()
+            && content.paragraphs.is_empty()
             && content.sections.is_empty()
             && content.display.is_empty()
         {
@@ -288,6 +292,9 @@ impl Record {
         }
         if let Some(body) = &content.body {
             validate_span(&entry.body, body, english)?;
+        }
+        for (key, paragraph) in &content.paragraphs {
+            validate_paragraph(&entry.body, key, paragraph, english)?;
         }
         let headings = keyed_headings(&entry.body);
         for (anchor, section) in &content.sections {
@@ -343,6 +350,76 @@ fn nonempty(text: &str) -> Result {
         return Err("empty text field".into());
     }
     Ok(())
+}
+
+fn validate_paragraph(
+    body: &[Block],
+    key: &str,
+    paragraph: &[BodyBlock; 1],
+    english: &English,
+) -> Result {
+    use crate::Inline as Original;
+    fn original_links<'a>(nodes: &'a [Original], out: &mut Vec<(&'a EntryId, Option<&'a str>)>) {
+        for node in nodes {
+            match node {
+                Original::Link { target, anchor, .. } => out.push((target, anchor.as_deref())),
+                Original::Em { c }
+                | Original::Strong { c }
+                | Original::Sub { c }
+                | Original::Sup { c } => original_links(c, out),
+                _ => {}
+            }
+        }
+    }
+    fn localized_links<'a>(nodes: &'a [Inline], out: &mut Vec<(&'a EntryId, Option<&'a str>)>) {
+        for node in nodes {
+            match node {
+                Inline::Link { target, anchor, .. } => out.push((target, anchor.as_deref())),
+                Inline::Emphasis { content } | Inline::Strong { content } => {
+                    localized_links(content, out)
+                }
+                _ => {}
+            }
+        }
+    }
+    let index = key
+        .parse::<usize>()
+        .map_err(|_| "invalid paragraph address")?;
+    let Some(Block::Paragraph {
+        style: crate::ParagraphStyle::Normal,
+        content,
+    }) = body.get(index)
+    else {
+        return Err("expected an ordinary English paragraph".into());
+    };
+    let heading = |block: &Block| matches!(block, Block::Heading { .. });
+    let start = body[..index].iter().rposition(heading).map_or(0, |i| i + 1);
+    // Whole-body and paragraph addresses must be disjoint even across source trees.
+    if index.to_string() != key
+        || body[start..]
+            .iter()
+            .take_while(|b| !heading(b))
+            .skip_while(|b| matches!(b, Block::StatBlock { .. }))
+            .all(replaceable)
+    {
+        return Err("use the whole span for replaceable prose".into());
+    }
+    let [
+        BodyBlock::Paragraph {
+            content: translated,
+        },
+    ] = paragraph
+    else {
+        return Err("expected exactly one localized paragraph".into());
+    };
+    let mut before = Vec::new();
+    let mut after = Vec::new();
+    original_links(content, &mut before);
+    localized_links(translated, &mut after);
+    if before != after {
+        return Err("paragraph link targets or anchors changed".into());
+    }
+    validate_text(translated, english)
 }
 
 fn validate_span(english_span: &[Block], body: &[BodyBlock], english: &English) -> Result {
@@ -458,6 +535,23 @@ mod tests {
             style: Default::default(),
             content: vec![EnglishInline::text("Sound")],
         };
+        let mixed = [prose.clone(), stats.clone()];
+        assert!(validate_paragraph(&mixed, "0", &localized, &english).is_ok());
+        let linked = Block::Paragraph {
+            style: Default::default(),
+            content: vec![EnglishInline::Link {
+                target: EntryId::parse("ref/rule/sound").unwrap(),
+                anchor: Some("tone".into()),
+                c: vec![EnglishInline::text("Sound")],
+            }],
+        };
+        assert!(validate_paragraph(&[linked, stats.clone()], "0", &localized, &english).is_err());
+        for key in ["1", "2", "00", "-1"] {
+            assert!(validate_paragraph(&mixed, key, &localized, &english).is_err());
+        }
+        assert!(
+            validate_paragraph(&[stats.clone(), prose.clone()], "1", &localized, &english).is_err()
+        );
         let heading = Block::Heading {
             level: 2,
             anchor: None,
@@ -842,6 +936,9 @@ impl Record {
             }
         }
         ids.insert(&self.metadata.target);
+        for paragraph in self.content.paragraphs.values() {
+            blocks(paragraph, ids);
+        }
         for body in self.content.body.iter().chain(
             self.content
                 .sections

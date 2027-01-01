@@ -233,10 +233,13 @@ def decision_rows(paths):
 
 def compatible(field, english, candidate):
     value = candidate.value
-    if field[-1] == "body":
+    if field[-1] == "body" or field[0] == "paragraphs":
         if not isinstance(value, list) or not value:
             return False
         try:
+            if field[0] == "paragraphs" and (len(value) != 1 or value[0]["type"] != "paragraph"
+                    or list(PILOT["links"](value)) != list(PILOT["links"](english))):
+                return False
             source, translated = PILOT["body_text"](english, True), PILOT["body_text"](value)
             if candidate.source == "accepted":
                 return bool(translated.strip())
