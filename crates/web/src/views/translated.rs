@@ -2,7 +2,7 @@
 use super::rules_labels::{german, mechanic, text};
 use crate::library::Library;
 #[cfg(not(feature = "single-file"))]
-use crate::rules_language::{PackView, RulesLanguage, use_rules_language};
+use crate::rules_language::{PackView, RulesLanguage, TranslationStatus, use_rules_language};
 use cast_iron_schema::language_pack::{BodyBlock, Content, Inline as Text};
 use cast_iron_schema::{
     Block, EntryId, Inline, ParagraphStyle, Table, TableCell, TableRow, TypedFields,
@@ -102,9 +102,9 @@ impl Reading {
         self.pack().is_some()
     }
 
-    pub(super) fn provisional(&self) -> bool {
-        self.pack()
-            .is_some_and(|pack| pack.is_provisional(&self.id))
+    pub(super) fn status_label(&self) -> Option<AnyView> {
+        let status = self.pack()?.translation_status(&self.id)?;
+        Some(translation_status_label(status).into_any())
     }
 
     pub(super) fn control(&self) -> AnyView {
@@ -118,16 +118,22 @@ impl Reading {
                     };
                     let german = pack.locale() == "de";
                     let missing_title = content.title.is_none();
-                    let provisional = pack.is_provisional(&reading.id);
+                    let status = pack.translation_status(&reading.id);
+                    let action = move || if english.get() {
+                        text(german, "Show translation", "Übersetzung")
+                    } else {
+                        text(german, "Show English original", "Englisches Original")
+                    };
                     Some(view! {
-                        {move || (provisional && !english.get()).then(provisional_label)}
+                        {move || (!english.get()).then_some(status).flatten().map(translation_status_label)}
                         {move || (missing_title && !english.get()).then(|| fallback("English fallback · Name"))}
                         <button class="text-btn original-toggle" type="button"
                             lang=text(german, "en", "de")
-                            title=move || if english.get() { "Show translation" } else { "Show English" }
+                            title=action
+                            aria-label=action
+                            class:showing-original=move || english.get()
                             on:click=move |_| english.update(|value| *value = !*value)>
                             {super::icons::original_text()}
-                            {move || if english.get() { text(german, "Translation", "Übersetzung") } else { text(german, "Original", "Englisches Original") }}
                         </button>
                     }.into_any())
                 } else {
@@ -175,8 +181,8 @@ impl Reading {
         false
     }
 
-    pub(super) fn provisional(&self) -> bool {
-        false
+    pub(super) fn status_label(&self) -> Option<AnyView> {
+        None
     }
 
     pub(super) fn control(&self) -> AnyView {
@@ -184,18 +190,28 @@ impl Reading {
     }
 }
 
-pub(super) fn provisional_label() -> impl IntoView {
+#[cfg(not(feature = "single-file"))]
+pub(super) fn translation_status_label(status: TranslationStatus) -> impl IntoView {
     let german = german();
+    let (english, deutsch) = match status {
+        TranslationStatus::Machine => ("Machine translation", "Maschinell übersetzt"),
+        TranslationStatus::Provisional => ("Provisional translation", "Vorläufige Übersetzung"),
+    };
     view! {
-        <small class="rule-language-provisional" lang=text(german, "en", "de")
-            title=german.then_some("Provisional translation")>
-            {text(german, "Provisional translation", "Vorläufige Übersetzung")}
+        <small class="rule-language-provisional" lang=text(german, "en", "de")>
+            {text(german, english, deutsch)}
         </small>
     }
 }
 
 pub(super) fn saved_name(id: EntryId, english: String) -> AnyView {
-    bilingual(Reading::new(id), english, None, use_context::<Library>())
+    bilingual(
+        Reading::new(id),
+        english,
+        None,
+        use_context::<Library>(),
+        true,
+    )
 }
 
 pub(super) fn saved_heading(id: EntryId, anchor: String, english: String) -> AnyView {
@@ -204,11 +220,12 @@ pub(super) fn saved_heading(id: EntryId, anchor: String, english: String) -> Any
         english,
         Some(anchor),
         use_context::<Library>(),
+        true,
     )
 }
 
 pub(super) fn name(reading: Option<Reading>, english: String) -> AnyView {
-    bilingual(reading, english, None, None)
+    bilingual(reading, english, None, None, false)
 }
 
 fn bilingual(
@@ -216,6 +233,7 @@ fn bilingual(
     english: String,
     anchor: Option<String>,
     library: Option<Library>,
+    show_both: bool,
 ) -> AnyView {
     view! {
         {move || {
@@ -228,9 +246,9 @@ fn bilingual(
             })) {
                 Some((title, locale)) if title != english => view! {
                     <span lang=locale>{title}</span>
-                    <span class="original-title" lang="en">{english.clone()}</span>
+                    {show_both.then(|| view! { <span class="original-title" lang="en">{english.clone()}</span> })}
                 }.into_any(),
-                _ => english.clone().into_any(),
+                _ => view! { <span lang="en">{english.clone()}</span> }.into_any(),
             }
         }}
     }

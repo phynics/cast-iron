@@ -10,7 +10,10 @@ use cast_iron_schema::language_pack::{
 use js_sys::{Array, Uint8Array};
 use leptos::{prelude::*, task::spawn_local};
 use send_wrapper::SendWrapper;
-use std::{collections::BTreeMap, rc::Rc};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    rc::Rc,
+};
 use wasm_bindgen::{JsCast, JsValue};
 use wasm_bindgen_futures::JsFuture;
 use web_sys::File;
@@ -24,6 +27,8 @@ pub struct Pack {
     pub stored_bytes: u64,
     pub(crate) origins: BTreeMap<String, Vec<Origin>>,
     overlays: BTreeMap<EntryId, Content>,
+    machine: BTreeSet<EntryId>,
+    compounds: BTreeMap<String, Vec<EntryId>>,
     lookup: Lookup,
     provisional: Option<VerifiedMode>,
 }
@@ -56,6 +61,24 @@ impl PartialEq for PackView {
     }
 }
 
+// The compiler's composed notice includes this sentence even for mixed-source entries.
+const MACHINE_NOTICE: &str =
+    "Maschinell übersetzt (Machine translation). Englisch bleibt maßgeblich.";
+
+fn compound_key(title: &str) -> String {
+    title
+        .chars()
+        .filter(|ch| !ch.is_whitespace() && !matches!(ch, '-' | '‐' | '‑'))
+        .flat_map(char::to_lowercase)
+        .collect()
+}
+
+#[derive(Clone, Copy)]
+pub(crate) enum TranslationStatus {
+    Machine,
+    Provisional,
+}
+
 impl PackView {
     pub(crate) fn locale(&self) -> &str {
         &self.pack.source.locale
@@ -68,8 +91,15 @@ impl PackView {
             .is_some_and(|mode| mode.usable.contains(id))
     }
 
-    pub(crate) fn is_provisional(&self, id: &EntryId) -> bool {
-        self.preview && self.provisional(id)
+    /// Machine attribution takes priority over the preview status for a visible overlay.
+    pub(crate) fn translation_status(&self, id: &EntryId) -> Option<TranslationStatus> {
+        self.overlay(id)?;
+        if self.pack.machine.contains(id) {
+            Some(TranslationStatus::Machine)
+        } else {
+            self.provisional(id)
+                .then_some(TranslationStatus::Provisional)
+        }
     }
 
     /// An absent overlay or field means the reader should use its English value.
@@ -81,13 +111,25 @@ impl PackView {
     }
 
     pub(crate) fn lookup(&self, title: &str) -> impl Iterator<Item = &EntryId> {
-        let provisional = self.pack.provisional.as_ref().filter(|_| self.preview);
-        self.pack.lookup.find(title).into_iter().flatten().chain(
-            provisional
-                .and_then(|mode| mode.lookup.find(title))
-                .into_iter()
-                .flatten(),
-        )
+        let reviewed = self.pack.lookup.find(title);
+        let provisional = self
+            .pack
+            .provisional
+            .as_ref()
+            .filter(|_| self.preview)
+            .and_then(|mode| mode.lookup.find(title));
+        let compounds = (self.locale() == "de")
+            .then(|| self.pack.compounds.get(&compound_key(title)))
+            .flatten();
+        reviewed
+            .into_iter()
+            .flatten()
+            .chain(provisional.into_iter().flatten())
+            .chain(compounds.into_iter().flatten().filter(move |id| {
+                self.overlay(id).is_some()
+                    && !reviewed.is_some_and(|ids| ids.contains(*id))
+                    && !provisional.is_some_and(|ids| ids.contains(*id))
+            }))
     }
 }
 
