@@ -279,6 +279,7 @@ pub fn ArchetypeList(
 
     // The buttons.
     let keep_text = {
+        let language = crate::ui_language::use_ui_language();
         let features = features.clone();
         Signal::derive(move || {
             let labels: Vec<String> = keep.with(|chosen| {
@@ -292,7 +293,7 @@ pub fn ArchetypeList(
                     })
                     .collect()
             });
-            Some(multi_trigger_text(&KEEP, &labels))
+            Some(multi_trigger_text(language.get(), &KEEP, &labels))
         })
     };
     let with_text = {

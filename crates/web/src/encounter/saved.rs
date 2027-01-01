@@ -7,6 +7,7 @@ use serde::{Deserialize, Serialize};
 use super::{Apl, Budget, Cr, Difficulty, Level, ToGoal, share, to_goal, total_xp};
 use crate::fmt::{count, pluralize};
 use crate::rating::SCALE;
+use crate::ui_language::UiLanguage;
 
 /// A new field needs a new version when an older app must not read the record. Without one it needs
 /// a default, and an older app then refuses the record instead of dropping the field.
@@ -490,6 +491,28 @@ impl Outcome {
         match to_goal(self.total, self.apl?.budget(self.goal?)) {
             ToGoal::Left(left) => Cr::of_xp(left),
             ToGoal::Over(_) => None,
+        }
+    }
+
+    /// The budget line in a creature rating filter with a party goal.
+    pub(crate) fn toward_in(&self, language: UiLanguage) -> String {
+        if language == UiLanguage::English {
+            return self.toward();
+        }
+        let (Some(apl), Some(goal)) = (self.apl, self.goal) else {
+            return String::new();
+        };
+        let name = match goal {
+            Budget::Easy => "Leicht",
+            Budget::Average => "Durchschnittlich",
+            Budget::Challenging => "Herausfordernd",
+            Budget::Hard => "Schwer",
+            Budget::Epic => "Episch",
+        };
+        match to_goal(self.total, apl.budget(goal)) {
+            ToGoal::Left(0) => format!("Genau „{name}“"),
+            ToGoal::Left(left) => format!("{} EP bis „{name}“", count(left)),
+            ToGoal::Over(over) => format!("{} EP über „{name}“", count(over)),
         }
     }
 

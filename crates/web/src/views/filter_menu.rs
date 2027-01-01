@@ -11,6 +11,9 @@
 //! history. A casting keeps its choices in the sheet so Back still closes one sheet.
 
 use crate::fmt;
+use crate::ui_language::{UiLanguage, use_ui_language};
+use crate::views::discovery_language::label as ui_label;
+use crate::views::discovery_language::{facet as ui_facet, facet_matches, translate as ui_text};
 use crate::views::icons;
 use crate::views::util::scroll_nearest;
 use cast_iron_search::normalize;
@@ -65,26 +68,35 @@ pub fn current_option<'a>(
 }
 
 /// The options whose label contains `query`, folded as the search folds text, in their given order.
-pub fn matching<'a>(options: &'a [MenuOption], query: &str) -> Vec<&'a MenuOption> {
+fn matching<'a>(
+    language: UiLanguage,
+    field: &str,
+    options: &'a [MenuOption],
+    query: &str,
+) -> Vec<&'a MenuOption> {
     let query = normalize(query);
     options
         .iter()
-        .filter(|option| normalize(&option.label).contains(&query))
+        .filter(|option| facet_matches(language, field, &option.label, &query))
         .collect()
 }
 
 /// The find field's status line: `38 types`, or what to do when nothing matches.
-pub fn find_status(spec: &MenuSpec, shown: usize, query: &str) -> String {
+pub fn find_status(language: UiLanguage, spec: &MenuSpec, shown: usize, query: &str) -> String {
     if shown == 0 {
-        format!("No {} match \"{}\".", spec.plural, query.trim())
+        let query = query.trim();
+        match language {
+            UiLanguage::English => format!("No {} match \"{query}\".", spec.plural),
+            UiLanguage::German => format!("Keine Treffer für „{query}“."),
+        }
     } else {
         format!(
             "{} {}",
             fmt::count(shown),
             if shown == 1 {
-                spec.singular
+                ui_text(language, spec.singular)
             } else {
-                spec.plural
+                ui_text(language, spec.plural)
             }
         )
     }
@@ -100,31 +112,43 @@ pub struct MultiOption {
 
 /// The button's text of a multi-select menu: `School: All schools`, `School: Evocation` for one
 /// choice, `School: 2 chosen` for more. `labels` are the labels of the chosen rows.
-pub fn multi_trigger_text(spec: &MenuSpec, labels: &[String]) -> String {
+pub fn multi_trigger_text(language: UiLanguage, spec: &MenuSpec, labels: &[String]) -> String {
+    let group = ui_text(language, spec.group);
     // A run of ratings is a range, which says more than how many were ticked.
     if spec.field == "cr"
         && let Some(range) = crate::rating::range_label(labels)
     {
-        return format!("{}: {range}", spec.group);
+        return format!("{group}: {range}");
     }
     match labels {
-        [] => format!("{}: {}", spec.group, spec.all_label),
-        [one] => format!("{}: {one}", spec.group),
-        many => format!("{}: {} chosen", spec.group, fmt::count(many.len())),
+        [] => format!("{group}: {}", ui_text(language, spec.all_label)),
+        [one] => format!("{group}: {}", ui_facet(language, spec.field, one)),
+        many => format!(
+            "{group}: {} {}",
+            fmt::count(many.len()),
+            language.text("chosen", "ausgewählt")
+        ),
     }
 }
 
 /// A row's accessible name: the group, the label, and the count when there is one: `CR 10, 4
 /// creatures`, `School Evocation, 12 spells`. The group comes first so a reader of a screen reader
 /// hears which menu a bare value such as `10` belongs to. `count` is `None` while counts load.
-pub fn row_name(spec: &MenuSpec, label: &str, count: Option<usize>, noun: (&str, &str)) -> String {
+pub fn row_name(
+    language: UiLanguage,
+    spec: &MenuSpec,
+    label: &str,
+    count: Option<usize>,
+    noun: (&str, &str),
+) -> String {
+    let group = ui_text(language, spec.group);
+    let label = ui_facet(language, spec.field, label);
     match count {
         Some(n) => format!(
-            "{} {label}, {}",
-            spec.group,
-            fmt::pluralize(n, noun.0, noun.1)
+            "{group} {label}, {}",
+            fmt::pluralize(n, ui_text(language, noun.0), ui_text(language, noun.1))
         ),
-        None => format!("{} {label}", spec.group),
+        None => format!("{group} {label}"),
     }
 }
 
@@ -294,11 +318,14 @@ fn split_label(text: &str) -> (String, String, bool) {
         return (String::new(), text.to_string(), false);
     };
     let value = colon + 2;
-    let number = text[value..].strip_suffix(" chosen").filter(|number| {
-        number
-            .chars()
-            .all(|digit| digit.is_ascii_digit() || digit == ',')
-    });
+    let number = text[value..]
+        .strip_suffix(" chosen")
+        .or_else(|| text[value..].strip_suffix(" ausgewählt"))
+        .filter(|number| {
+            number
+                .chars()
+                .all(|digit| digit.is_ascii_digit() || digit == ',')
+        });
     let at = number.map_or(value, |number| value + number.len());
     (text[..at].into(), text[at..].into(), number.is_some())
 }
@@ -331,15 +358,21 @@ pub fn FilterMenuButton(
             }
         });
     }
-    let label = Memo::new(move |_| {
-        let whole = text.get();
-        if short && !narrowed.get() {
-            // `Choose several` names no group.
-            let words = whole.filter(|text| !text.starts_with(spec.group));
-            return split_label(words.as_deref().unwrap_or(spec.group));
-        }
-        split_label(&whole.unwrap_or_else(|| format!("{}: Loading…", spec.group)))
-    });
+    let language = use_ui_language();
+    let label =
+        Memo::new(move |_| {
+            let language = language.get();
+            let group = ui_text(language, spec.group);
+            let whole = text.get();
+            if short && !narrowed.get() {
+                // `Choose several` names no group.
+                let words = whole.filter(|text| !text.starts_with(group));
+                return split_label(words.as_deref().unwrap_or(group));
+            }
+            split_label(&whole.unwrap_or_else(|| {
+                format!("{group}: {}", language.text("Loading…", "Wird geladen …"))
+            }))
+        });
     view! {
         <button
             id=button_id(&spec)
@@ -416,6 +449,7 @@ pub fn FilterMenuPanel(
     /// The unfiltered list.
     all_href: String,
 ) -> impl IntoView {
+    let language = use_ui_language();
     let find = needs_find(options.len());
     let current_value = current
         .as_deref()
@@ -442,7 +476,8 @@ pub fn FilterMenuPanel(
         let current_value = current_value.clone();
         move |option: &MenuOption| {
             let is_current = current_value.as_deref() == Some(option.value.as_str());
-            let name = format!("{}, {}", option.label, fmt::count(option.count));
+            let label = ui_facet(language.get(), spec.field, &option.label).to_owned();
+            let name = format!("{label}, {}", fmt::count(option.count));
             view! {
                 <li>
                     <a
@@ -453,7 +488,7 @@ pub fn FilterMenuPanel(
                         aria-label=name
                         on:click=move |event| choose(event, is_current, state, &spec)
                     >
-                        <span class="choice-label">{option.label.clone()}</span>
+                        <span class="choice-label">{label}</span>
                         <span class="choice-count">{fmt::count(option.count)}</span>
                         {is_current.then(check)}
                     </a>
@@ -465,7 +500,7 @@ pub fn FilterMenuPanel(
         let options = options.clone();
         move || {
             let query = state.query.get();
-            let shown = matching(&options, &query);
+            let shown = matching(language.get(), spec.field, &options, &query);
             shown.into_iter().map(&row).collect_view()
         }
     };
@@ -473,12 +508,17 @@ pub fn FilterMenuPanel(
         let options = options.clone();
         move || {
             let query = state.query.get();
-            find_status(&spec, matching(&options, &query).len(), &query)
+            find_status(
+                language.get(),
+                &spec,
+                matching(language.get(), spec.field, &options, &query).len(),
+                &query,
+            )
         }
     };
     let none_match = {
         let options = options.clone();
-        move || matching(&options, &state.query.get()).is_empty()
+        move || matching(language.get(), spec.field, &options, &state.query.get()).is_empty()
     };
     let all_row = move || {
         state.query.with(|query| query.trim().is_empty()).then(|| {
@@ -492,7 +532,7 @@ pub fn FilterMenuPanel(
                         aria-current=all_current.then_some("true")
                         on:click=move |event| choose(event, all_current, state, &spec)
                     >
-                        <span class="choice-label">{spec.all_label}</span>
+                        <span class="choice-label">{ui_label(spec.all_label)}</span>
                         {all_current.then(check)}
                     </a>
                 </li>
@@ -554,8 +594,8 @@ fn panel_shell(
                         id=find_id(&spec)
                         type="search"
                         class="filter-find-input"
-                        placeholder=spec.find_label
-                        aria-label=spec.find_label
+                        placeholder=ui_label(spec.find_label)
+                        aria-label=ui_label(spec.find_label)
                         autocomplete="off"
                         autocapitalize="off"
                         spellcheck="false"
@@ -569,15 +609,15 @@ fn panel_shell(
                             on:click=move |_| {
                                 state.query.set(String::new());
                                 focus_without_scroll(&find_id(&spec));
-                            }>"Clear"</button>
+                            }>{ui_label("Clear")}</button>
                     })}
                 </div>
                 }
             })}
             {(!hint.is_empty()).then(|| view! {
-                <p class="hint filter-panel-hint" id=hint_id.clone()>{hint}</p>
+                <p class="hint filter-panel-hint" id=hint_id.clone()>{ui_label(hint)}</p>
             })}
-            <ul class="choice-list" aria-label=spec.list_label
+            <ul class="choice-list" aria-label=ui_label(spec.list_label)
                 aria-describedby=(!hint.is_empty()).then_some(hint_id)>{items}</ul>
         </div>
     }
@@ -616,6 +656,7 @@ pub fn MultiFilterMenuPanel(
     #[prop(optional_no_strip)]
     lead: Option<AnyView>,
 ) -> impl IntoView {
+    let language = use_ui_language();
     let all_id = format!("{}-all", panel_id(&spec));
     // Above ten options the panel has a find field, as a single-choice menu does.
     let find = needs_find(options.len()) && lead.is_none();
@@ -649,9 +690,10 @@ pub fn MultiFilterMenuPanel(
         let options = options.clone();
         move || -> Vec<MultiOption> {
             let query = normalize(&state.query.get());
+            let language = language.get();
             options
                 .iter()
-                .filter(|option| normalize(&option.label).contains(&query))
+                .filter(|option| facet_matches(language, spec.field, &option.label, &query))
                 .cloned()
                 .collect()
         }
@@ -673,7 +715,7 @@ pub fn MultiFilterMenuPanel(
                     });
                     let name = {
                         let label = label.clone();
-                        move || row_name(&spec, &label, count.get(), count_noun)
+                        move || row_name(language.get(), &spec, &label, count.get(), count_noun)
                     };
                     view! {
                         <li>
@@ -686,7 +728,7 @@ pub fn MultiFilterMenuPanel(
                                     }
                                     on:change=move |_| on_change.run(toggled_choice(&chosen.get_untracked(), &value))
                                 />
-                                <span class="choice-label">{label}</span>
+                                <span class="choice-label">{ui_facet(language.get(), spec.field, &label).to_owned()}</span>
                                 <span class="choice-count">{move || count.get().map(fmt::count)}</span>
                             </label>
                         </li>
@@ -697,7 +739,7 @@ pub fn MultiFilterMenuPanel(
     };
     let status = {
         let matches = matches.clone();
-        move || find_status(&spec, matches().len(), &state.query.get())
+        move || find_status(language.get(), &spec, matches().len(), &state.query.get())
     };
     let none_match = move || matches().is_empty();
     let none_chosen = move || chosen.with(Vec::is_empty);
@@ -709,7 +751,7 @@ pub fn MultiFilterMenuPanel(
         <span class="choice-box" aria-hidden="true">
             {move || none_chosen().then(icons::choice_check)}
         </span>
-        <span class="choice-label">{spec.all_label}</span>
+        <span class="choice-label">{ui_label(spec.all_label)}</span>
     };
     let all = if let Some(href) = all_href {
         view! {
@@ -826,7 +868,7 @@ mod tests {
     fn typing_narrows_the_options_by_label_and_keeps_their_order() {
         let options = options();
         let labels = |query: &str| -> Vec<&str> {
-            matching(&options, query)
+            matching(UiLanguage::English, "feat_type", &options, query)
                 .into_iter()
                 .map(|o| o.label.as_str())
                 .collect()
@@ -836,7 +878,10 @@ mod tests {
         assert_eq!(labels("  CRIT "), ["Critical"]);
         assert_eq!(labels("ral"), ["General"]);
         let creed = [option("Hunter's Creed", 3)];
-        assert_eq!(matching(&creed, "hunter\u{2019}s").len(), 1);
+        assert_eq!(
+            matching(UiLanguage::English, "feat_type", &creed, "hunter\u{2019}s").len(),
+            1
+        );
         assert!(labels("xyz").is_empty());
     }
 
@@ -852,13 +897,19 @@ mod tests {
             plural: "schools",
         };
         let one = |label: &str| vec![label.to_string()];
-        assert_eq!(multi_trigger_text(&schools, &[]), "School: All schools");
         assert_eq!(
-            multi_trigger_text(&schools, &one("Evocation")),
+            multi_trigger_text(UiLanguage::English, &schools, &[]),
+            "School: All schools"
+        );
+        assert_eq!(
+            multi_trigger_text(UiLanguage::English, &schools, &one("Evocation")),
             "School: Evocation"
         );
         let two = ["Evocation".to_string(), "Illusion".to_string()];
-        assert_eq!(multi_trigger_text(&schools, &two), "School: 2 chosen");
+        assert_eq!(
+            multi_trigger_text(UiLanguage::English, &schools, &two),
+            "School: 2 chosen"
+        );
         for (text, head, tail, first) in [
             ("School: 2 chosen", "School: 2", " chosen", true),
             ("School: All schools", "School: ", "All schools", false),
@@ -874,8 +925,14 @@ mod tests {
             ..schools
         };
         let of = |values: &[&str]| values.iter().map(|v| v.to_string()).collect::<Vec<_>>();
-        assert_eq!(multi_trigger_text(&cr, &of(&["6", "5"])), "CR: 5 to 6");
-        assert_eq!(multi_trigger_text(&cr, &of(&["5", "7"])), "CR: 2 chosen");
+        assert_eq!(
+            multi_trigger_text(UiLanguage::English, &cr, &of(&["6", "5"])),
+            "CR: 5 to 6"
+        );
+        assert_eq!(
+            multi_trigger_text(UiLanguage::English, &cr, &of(&["5", "7"])),
+            "CR: 2 chosen"
+        );
     }
 
     #[test]
@@ -906,22 +963,40 @@ mod tests {
             plural: "ratings",
         };
         let noun = ("creature", "creatures");
-        assert_eq!(row_name(&cr, "10", Some(4), noun), "CR 10, 4 creatures");
-        assert_eq!(row_name(&cr, "1/2", Some(1), noun), "CR 1/2, 1 creature");
         assert_eq!(
-            row_name(&cr, "10", Some(1234), noun),
+            row_name(UiLanguage::English, &cr, "10", Some(4), noun),
+            "CR 10, 4 creatures"
+        );
+        assert_eq!(
+            row_name(UiLanguage::English, &cr, "1/2", Some(1), noun),
+            "CR 1/2, 1 creature"
+        );
+        assert_eq!(
+            row_name(UiLanguage::English, &cr, "10", Some(1234), noun),
             "CR 10, 1,234 creatures"
         );
-        assert_eq!(row_name(&cr, "10", Some(0), noun), "CR 10, 0 creatures");
+        assert_eq!(
+            row_name(UiLanguage::English, &cr, "10", Some(0), noun),
+            "CR 10, 0 creatures"
+        );
         // While counts load the row has a name and no count.
-        assert_eq!(row_name(&cr, "10", None, noun), "CR 10");
+        assert_eq!(
+            row_name(UiLanguage::English, &cr, "10", None, noun),
+            "CR 10"
+        );
     }
 
     #[test]
     fn the_status_counts_the_choices_or_says_none_match() {
-        assert_eq!(find_status(&TYPE, 38, ""), "38 types");
-        assert_eq!(find_status(&TYPE, 1, "crit"), "1 type");
-        assert_eq!(find_status(&TYPE, 1234, ""), "1,234 types");
-        assert_eq!(find_status(&TYPE, 0, " xyz "), "No types match \"xyz\".");
+        assert_eq!(find_status(UiLanguage::English, &TYPE, 38, ""), "38 types");
+        assert_eq!(find_status(UiLanguage::English, &TYPE, 1, "crit"), "1 type");
+        assert_eq!(
+            find_status(UiLanguage::English, &TYPE, 1234, ""),
+            "1,234 types"
+        );
+        assert_eq!(
+            find_status(UiLanguage::English, &TYPE, 0, " xyz "),
+            "No types match \"xyz\"."
+        );
     }
 }

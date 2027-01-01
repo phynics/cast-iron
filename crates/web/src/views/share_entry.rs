@@ -5,6 +5,8 @@ use super::{entry_contents, icons, saved_searches, share_set::page_address, util
 use crate::js;
 use crate::route::{self, Route};
 use crate::single_file::WEBSITE;
+use crate::ui_language::{UiLanguage, use_ui_language};
+use crate::views::discovery_language::{label as ui_label, translate as ui_text};
 use cast_iron_schema::{EntryId, RuleEntry};
 use leptos::prelude::*;
 use leptos::task::spawn_local;
@@ -19,13 +21,19 @@ pub(super) fn control(
     revised: bool,
     headings: Shared<Vec<entry_contents::Heading>>,
 ) -> impl IntoView + use<> {
+    let language = use_ui_language();
+    let title = entry.title.clone();
     let id = entry.id.clone();
     let current = route::use_route();
     let open = RwSignal::new(false);
     let button = NodeRef::<leptos::html::Button>::new();
     view! {
         <button class="btn share-entry" type="button" node_ref=button
-            aria-label=format!("Share {}", entry.title) title="Share this entry"
+            aria-label=move || match language.get() {
+                UiLanguage::English => format!("Share {title}"),
+                UiLanguage::German => format!("„{title}“ teilen"),
+            }
+            title=ui_label("Share this entry")
             aria-expanded=move || open.get().to_string()
             on:click=move |_| open.update(|value| *value = !*value)>
             {icons::install_share()}
@@ -43,12 +51,12 @@ pub(super) fn control(
             let id = id.clone();
             let url = Memo::new(move |_| address(&base, &id, &heading.get()));
             let pick = (!headings.is_empty()).then(|| view! {
-                <label>"Link to"
+                <label>{ui_label("Link to")}
                     <select on:change=move |event| {
                         heading.set(event_target_value(&event));
                         message.set("");
                     }>
-                        <option value="">"Whole entry"</option>
+                        <option value="">{ui_label("Whole entry")}</option>
                         {headings.iter().zip(entry_contents::share_labels(&headings)).map(|(h, label)| view! {
                             <option value=h.anchor.clone() selected=h.anchor == selected prop:selected=h.anchor == selected>{label}</option>
                         }).collect_view()}
@@ -63,7 +71,7 @@ pub(super) fn control(
                     }
                 }>
                     {revised.then(|| view! {
-                        <p>"Visitors see the original rule. Readers with the library installed see the version from their own active books."</p>
+                        <p>{ui_label("Visitors see the original rule. Readers with the library installed see the version from their own active books.")}</p>
                     })}
                     {pick}
                     {link_actions(url, message)}
@@ -75,6 +83,7 @@ pub(super) fn control(
 
 /// The same share sheet, clipboard and selectable fallback serve rules and lists.
 pub(super) fn link_actions(url: Memo<String>, message: RwSignal<&'static str>) -> AnyView {
+    let language = use_ui_language();
     let native = js::can_share_link(&url.get_untracked()).unwrap_or(false);
     view! {
         <div class="actions">
@@ -88,7 +97,7 @@ pub(super) fn link_actions(url: Memo<String>, message: RwSignal<&'static str>) -
                             message.try_set("Couldn’t share. Copy the link instead.");
                         }
                     });
-                }>"Share…"</button>
+                }>{ui_label("Share…")}</button>
             })}
             <button class="btn" type="button" on:click=move |_| {
                 let link = url.get_untracked();
@@ -100,10 +109,10 @@ pub(super) fn link_actions(url: Memo<String>, message: RwSignal<&'static str>) -
                             else { "Select the link below and copy it." });
                     }
                 });
-            }>"Copy Cast Iron link"</button>
-            <span role="status">{move || message.get()}</span>
+            }>{ui_label("Copy Cast Iron link")}</button>
+            <span role="status">{move || ui_text(language.get(), message.get())}</span>
         </div>
-        <input type="text" readonly aria-label="Cast Iron link"
+        <input type="text" readonly aria-label=ui_label("Cast Iron link")
             prop:value=move || url.get() on:click=move |ev| {
                 event_target::<web_sys::HtmlInputElement>(&ev).select();
             } />

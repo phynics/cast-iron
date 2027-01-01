@@ -24,6 +24,7 @@ pub mod crumbs;
 pub mod diagnostics;
 mod dialog_entries;
 pub(crate) mod dice;
+mod discovery_language;
 pub(crate) mod encounter;
 pub mod entry;
 pub mod entry_contents;

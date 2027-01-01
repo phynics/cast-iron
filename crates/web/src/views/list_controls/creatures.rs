@@ -3,7 +3,9 @@
 use super::*;
 use crate::focus_guard::{FocusTicket, Verdict};
 use crate::habitat::{self, FIELDS, PARTY, TERRAINS, has};
+use crate::ui_language::use_ui_language;
 use crate::views::browse::focus_heading_later;
+use crate::views::discovery_language::{label as ui_label, translate as ui_text};
 use crate::views::encounter::{Adding, limit};
 use crate::views::tool::{derive, live, memo};
 use cast_iron_search::HABITAT_FACET;
@@ -37,44 +39,53 @@ fn party(choices: &Facets) -> Option<&str> {
         .map(|(_, v)| v.as_str())
 }
 
-fn summary(choices: &Facets, field: &str) -> String {
+fn summary(language: UiLanguage, choices: &Facets, field: &str) -> String {
     let values = chosen_in(choices, field);
     if field == CR {
         if let Some(top) = party(choices) {
             return if top == "spent" {
-                "No room".into()
+                ui_text(language, "No room").into()
             } else {
-                format!("Up to {top}")
+                format!("{} {top}", language.text("Up to", "Bis"))
             };
         }
-        if let Some(range) = rating::range_label(&values) {
-            return range;
+        if let Some((low, high)) = rating::range_of(&values)
+            && low < high
+        {
+            let join = language.text("to", "bis");
+            return format!("{} {join} {}", rating::SCALE[low], rating::SCALE[high]);
         }
     }
     let one = match values.as_slice() {
         [] => String::new(),
-        [v] => facet_label(field, v),
+        [v] => ui_facet(language, field, &facet_label(field, v)).to_owned(),
         many => format!(
             "{} {}",
             many.len(),
-            match field {
-                TYPE => "types",
-                TERRAIN => "terrains",
-                "climate" => "climates",
-                _ => "chosen",
-            }
+            ui_text(
+                language,
+                match field {
+                    TYPE => "types",
+                    TERRAIN => "terrains",
+                    "climate" => "climates",
+                    _ => "chosen",
+                }
+            )
         ),
     };
     if field != TERRAIN {
         return one;
     }
-    let climate = summary(choices, "climate");
+    let climate = summary(language, choices, "climate");
     if climate.is_empty() {
         one
     } else if one.is_empty() {
         climate
     } else {
-        format!("{climate} {}", one.to_lowercase())
+        match language {
+            UiLanguage::English => format!("{climate} {}", one.to_lowercase()),
+            UiLanguage::German => format!("{one} · {climate}"),
+        }
     }
 }
 
@@ -109,8 +120,10 @@ impl Edit {
             let other = without(&choices.get_untracked(), CR);
             self.change.run(with_choices(&other, CR, &values));
         });
+        let language = use_ui_language();
         let cap = adding.map(|adding| {
             live(move || {
+                let language = language.get();
                 let result = adding.result();
                 if result.goal.is_none() || result.apl.is_none() {
                     return ().into_any();
@@ -121,8 +134,12 @@ impl Edit {
                 let label = room.map_or("spent", |top| top.label());
                 let picked = self.picked(PARTY, label.into());
                 let note = match room {
-                    Some(_) => format!("{} · up to CR {label}", result.toward()),
-                    None => "No creature fits the remaining XP.".into(),
+                    Some(_) => format!(
+                        "{} · {} {label}",
+                        result.toward_in(language),
+                        language.text("up to CR", "bis HG"),
+                    ),
+                    None => ui_text(language, "No creature fits the remaining XP.").into(),
                 };
                 let toggle = on(move |yes| {
                     let mut next = without(&choices.get_untracked(), CR);
@@ -132,7 +149,7 @@ impl Edit {
                     self.change.run(next);
                 });
                 rows(vec![
-                    Row::switch("Limit to party XP", picked, toggle)
+                    Row::switch(ui_text(language, "Limit to party XP"), picked, toggle)
                         .note(note)
                         .view(),
                 ])
@@ -140,7 +157,7 @@ impl Edit {
         });
         view! {
             {cap}
-            <p class="tool-note">"Choose the first and last ratings to include everything between them."</p>
+            <p class="tool-note">{ui_label("Choose the first and last ratings to include everything between them.")}</p>
             {cr_grid(chosen,counts,set,noun)}
         }.into_any()
     }
@@ -197,13 +214,14 @@ impl Edit {
     }
 
     fn terrain(self, controls: &Controls) -> AnyView {
+        let language = use_ui_language();
         let climate = chip_group(
-            "Climate",
+            ui_text(language.get(), "Climate"),
             habitat::CLIMATES
                 .into_iter()
                 .map(|v| {
                     chip(
-                        facet_label("climate", v),
+                        ui_facet(language.get(), "climate", &facet_label("climate", v)).to_owned(),
                         self.picked("climate", v.into()),
                         on(move |()| self.toggle("climate", v)),
                     )
@@ -223,20 +241,27 @@ impl Edit {
                     )
                 };
                 Row::switch(
-                    title,
+                    ui_text(language.get(), title),
                     self.picked("include", key.into()),
                     on(move |_| self.toggle("include", key)),
                 )
                 .note(derive(move || {
                     let n = self.choices.with(|a| extra(&controls, a, key));
-                    format!("{note} · {}", fmt::pluralize(n, "creature", "creatures"))
+                    let language = language.get();
+                    let note = ui_text(language, note);
+                    let count = fmt::pluralize(
+                        n,
+                        ui_text(language, "creature"),
+                        ui_text(language, "creatures"),
+                    );
+                    format!("{note} · {count}")
                 }))
                 .view()
             })
             .collect();
         view! {
             {climate}
-            <p class="sheet-group-title">"Terrain"</p>
+            <p class="sheet-group-title">{ui_label("Terrain")}</p>
             {self.options(controls,TERRAIN)}
             <div hidden=move || !self.choices.with(|a| habitat::active(a))>{rows(switches)}</div>
         }
@@ -254,7 +279,7 @@ fn extra(controls: &Controls, choices: &Facets, key: &str) -> usize {
 fn body(key: &'static str, controls: &Controls, edit: Edit, adding: Option<Adding>) -> AnyView {
     match key {
         TYPE => view! {
-            <p class="tool-note">"A creature can match any selected type."</p>
+            <p class="tool-note">{ui_label("A creature can match any selected type.")}</p>
             {edit.options(controls, TYPE)}
         }
         .into_any(),
@@ -276,6 +301,7 @@ fn open(
     let sheets = filters.sheets;
     let controls = controls.clone();
     let filters = filters.clone();
+    let language = use_ui_language();
     let sheet = Sheet::new(move || {
         if key == MORE {
             return filter_sheet(&controls, &filters, &filters.menus, draft);
@@ -293,10 +319,14 @@ fn open(
             .into_iter()
             .filter(|(field, _)| *field != TERRAIN || terrain)
             .map(|(field, label)| {
-                let value = memo(move || draft.choices.with(|a| summary(a, field)));
+                let value = memo(move || draft.choices.with(|a| summary(language.get(), a, field)));
                 let text = derive(move || {
                     let v = value.get();
-                    if v.is_empty() { "Any".to_owned() } else { v }
+                    if v.is_empty() {
+                        ui_text(language.get(), "Any").to_owned()
+                    } else {
+                        v
+                    }
                 });
                 list_choices::field(
                     label,
@@ -318,7 +348,7 @@ fn open(
                 .update(|a| *a = without(a, tab.get_untracked()));
         });
         sheets.frame(
-            "Filter creatures".into_any(),
+            ui_label("Filter creatures").into_any(),
             ().into_any(),
             vec![tabs, panel],
             actions(&controls, draft, &filters, clear),
@@ -347,10 +377,11 @@ fn editor(
         let controls = controls.clone();
         let filters = filters.clone();
         let menus = filters.menus.clone();
+        let language = use_ui_language();
         let value = memo(move || {
             applied.with(|a| {
                 if key != MORE {
-                    return summary(a, key);
+                    return summary(language.get(), a, key);
                 }
                 let n = menus
                     .iter()
@@ -359,23 +390,32 @@ fn editor(
                 if n == 0 { String::new() } else { n.to_string() }
             })
         });
-        let label = move || match key {
-            TYPE => "Type",
-            TERRAIN => "Terrain",
-            MORE => "More filters",
-            _ if applied.with(|a| party(a).is_some()) => "CR, party XP",
-            _ => "CR",
+        let label = move || {
+            ui_text(
+                language.get(),
+                match key {
+                    TYPE => "Type",
+                    TERRAIN => "Terrain",
+                    MORE => "More filters",
+                    _ if applied.with(|a| party(a).is_some()) => "CR, party XP",
+                    _ => "CR",
+                },
+            )
         };
         let text = move || {
             if value.with(String::is_empty) {
-                "Any".into()
+                ui_text(language.get(), "Any").into()
             } else {
                 value.get()
             }
         };
         let accessible = move || match (key, value.get()) {
             (MORE, v) if v.is_empty() => label().to_owned(),
-            (MORE, v) => format!("More filters, {v} in use"),
+            (MORE, v) => format!(
+                "{}, {v} {}",
+                label(),
+                language.get().text("in use", "aktiv")
+            ),
             _ => format!("{}: {}", label(), text()),
         };
         let contents = if key == MORE {
@@ -443,7 +483,7 @@ fn editor(
                 };
                 view! {
                     {body(key, &controls, edit, adding)}
-                    <button type="button" class="text-btn" on:click=clear>"Clear"</button>
+                    <button type="button" class="text-btn" on:click=clear>{ui_label("Clear")}</button>
                 }.into_any()
             };
             let ticket = FocusTicket::take();
@@ -470,7 +510,7 @@ fn editor(
                 close();
             }
         }>
-            <div class="creature-bar" role="group" aria-label="Filters">{cells}</div>
+            <div class="creature-bar" role="group" aria-label=ui_label("Filters")>{cells}</div>
             {parts}
         </div>
     }.into_any()
@@ -492,38 +532,67 @@ pub(in crate::views) fn bar(
         live(move || editor(&controls, &filters, adding, draft, wide.get()))
     };
     let controls = controls.clone();
+    let language = use_ui_language();
     let note = move || {
+        let language = language.get();
         let a = controls.applied.get();
         let mut lines = Vec::new();
         if let [first, second] = chosen_in(&a, TYPE).as_slice() {
+            let first = facet_label(TYPE, first);
+            let second = facet_label(TYPE, second);
             lines.push(format!(
-                "{} or {}",
-                facet_label(TYPE, first),
-                facet_label(TYPE, second)
+                "{} {} {}",
+                ui_facet(language, TYPE, &first),
+                language.text("or", "oder"),
+                ui_facet(language, TYPE, &second),
             ));
         }
         // The live budget belongs in the footer and the CR picker. A new
         // line here would move the quantity controls under the GM's finger.
         if party(&a) == Some("spent") {
-            lines
-                .push("No creature fits the remaining XP. Adding one will exceed the goal.".into());
+            lines.push(
+                ui_text(
+                    language,
+                    "No creature fits the remaining XP. Adding one will exceed the goal.",
+                )
+                .into(),
+            );
         }
         controls.facets.with(|loaded| match loaded {
-            Some(Err(_)) => lines.push("The filters could not be loaded.".into()),
+            Some(Err(_)) => {
+                lines.push(ui_text(language, "The filters could not be loaded.").into())
+            }
             Some(Ok(f)) if f.values(HABITAT_FACET).is_empty() => {
-                lines.push("Terrain needs a newer rules library.".into())
+                lines.push(ui_text(language, "Terrain needs a newer rules library.").into())
             }
             Some(Ok(_)) if habitat::active(&a) => {
                 for key in habitat::INCLUDES {
                     let n = extra(&controls, &a, key);
                     let included = has(&a, "include", key);
                     if n != 0 || included {
-                        lines.push(format!(
-                            "{} {key} {} {}",
-                            fmt::count(n),
-                            if n == 1 { "habitat" } else { "habitats" },
-                            if included { "included" } else { "left out" }
-                        ));
+                        let note = match language {
+                            UiLanguage::English => format!(
+                                "{} {key} {} {}",
+                                fmt::count(n),
+                                if n == 1 { "habitat" } else { "habitats" },
+                                if included { "included" } else { "left out" },
+                            ),
+                            UiLanguage::German => {
+                                let (one, many) = if key == "broad" {
+                                    ("allgemeiner Lebensraum", "allgemeine Lebensräume")
+                                } else {
+                                    ("unbekannter Lebensraum", "unbekannte Lebensräume")
+                                };
+                                let count = fmt::pluralize(n, one, many);
+                                let state = if included {
+                                    "einbezogen"
+                                } else {
+                                    "ausgeschlossen"
+                                };
+                                format!("{count} {state}")
+                            }
+                        };
+                        lines.push(note);
                     }
                 }
             }
@@ -543,6 +612,7 @@ pub(in crate::views) fn empty(
     book: Option<&str>,
     scope: crate::views::stat_search::Scope,
 ) -> AnyView {
+    let language = use_ui_language().get();
     let fields = controls.fields();
     let mut ways = Vec::new();
     let mut offer = |label: &str, choices: Facets, query: &str| {
@@ -558,7 +628,7 @@ pub(in crate::views) fn empty(
         if n > 0 {
             let href = (controls.route_with)(choices, query.into(), controls.sort.get()).href();
             ways.push(
-                Row::link(label, href)
+                Row::link(ui_text(language, label), href)
                     .click(on(focus_heading_later))
                     .value(fmt::count(n))
                     .view(),
@@ -604,26 +674,35 @@ pub(in crate::views) fn empty(
         .cloned()
         .collect();
     let mut line = crate::views::live_list::empty_line(
+        language,
         cast_iron_schema::EntryKind::Creature,
         &plain,
         name,
         book,
     );
     if party(a) == Some("spent") {
-        line = "Choose another CR limit or adjust the goal in Encounter.".into();
+        line = ui_text(
+            language,
+            "Choose another CR limit or adjust the goal in Encounter.",
+        )
+        .into();
     } else if habitat::active(a) {
-        line = format!(
-            "No matches for {} with these filters.",
-            summary(a, TERRAIN).to_lowercase()
-        );
+        let habitat = summary(language, a, TERRAIN);
+        line = match language {
+            UiLanguage::English => format!(
+                "No matches for {} with these filters.",
+                habitat.to_lowercase()
+            ),
+            UiLanguage::German => format!("{habitat}: Keine Treffer mit diesen Filtern."),
+        };
     }
     if party(a).is_some() && party(a) != Some("spent") {
-        line.push_str(" The CR limit comes from party XP.");
+        line.push_str(ui_text(language, " The CR limit comes from party XP."));
     }
     view!{
         <p>{line}</p>
         {scope.suggestion()}
         {(!ways.is_empty()).then(||rows(ways))}
-        <p class="empty-actions"><a class="count-action" href=Route::books_manage().href()>"Manage books"</a></p>
+        <p class="empty-actions"><a class="count-action" href=Route::books_manage().href()>{ui_label("Manage books")}</a></p>
     }.into_any()
 }
