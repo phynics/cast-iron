@@ -302,7 +302,6 @@ fn join(names: &[String]) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::ui_language::{UiLanguage, use_ui_language};
 
     #[test]
     fn the_line_of_cantrips_names_two() {
