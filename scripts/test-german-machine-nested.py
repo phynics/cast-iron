@@ -33,6 +33,21 @@ class Machine(unittest.TestCase):
             self.assertFalse(M["valid"]("1d6 plus 2", result))
         self.assertTrue(M["valid"]("1d6 plus 2", "1d6 und 2"))
 
+        self.assertFalse(M["valid"]("Weight .5 lb", "Gewicht .9 lb"))
+
+    def test_keyless_heading_keeps_title_and_emphasis_survives(self):
+        row = {"entry": {"title": "Bell", "body": [{"t": "heading", "level": 1}]},
+               "headings": []}
+        for collect in (True, False):
+            counts = Counter()
+            self.assertEqual(M["fields"](row, self.cache, collect, counts, "all"), {"title": "Glocke"})
+            self.assertEqual(counts["English heading has no canonical key"], 1)
+        row["entry"]["body"] = [{"t": "paragraph", "content": [
+            {"t": "em", "c": [{"t": "text", "v": "Bell"}]}]}]
+        body = M["fields"](row, self.cache, False, Counter(), "all")["body"]
+        self.assertEqual(body[0]["content"], [
+            {"type": "emphasis", "content": [{"type": "text", "text": "Glocke"}]}])
+
     def test_terminology_and_dice(self):
         cache = M["Cache"](self.cache.db, "fixture", {}, {"feat": "Talent"})
         cache.text("Choose a feat.", True)

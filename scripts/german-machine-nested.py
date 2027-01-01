@@ -55,6 +55,7 @@ DICE = re.compile(r"(?<!\w)\d*[dDwW](?:%|\d+)(?:\s*[+−-]\s*\d+)?(?!\w)")
 def valid(source, result):
     return (result and any(c.isalpha() for c in result)
             and not re.search(r"[<>\x00-\x1f]|https?://|(\b\w+\s+)\1{4}", result)
+            and re.findall(r"\d+", source) == re.findall(r"\d+", result)
             and DICE.findall(source) == DICE.findall(result)
             and P["number_tokens"](source) == P["number_tokens"](result)
             and P["NUMBER"].findall(source) == P["NUMBER"].findall(result))
@@ -119,7 +120,8 @@ def inline(nodes, translate):
         item = {"type": kind}
         if kind == "text":
             item["text"] = translate(node["v"])
-        elif kind in ("strong", "emphasis"):
+        elif kind in ("strong", "em"):
+            item["type"] = "emphasis" if kind == "em" else "strong"
             item["content"] = inline(node["c"], translate)
         elif kind == "link":
             if any(child["t"] != "text" for child in node["c"]):
@@ -168,7 +170,12 @@ def fields(row, cache, collect, counts, scope):
         except Unsupported as error:
             counts[str(error)] += 1
     if scope != "titles":
-        for anchor, (_, source) in P["spans"](row).items():
+        try:
+            spans = P["spans"](row)
+        except Unsupported as error:
+            counts[str(error)] += 1
+            return result
+        for anchor, (_, source) in spans.items():
             while source and source[0]["t"] == "stat_block":
                 source = source[1:]
             if not source:
