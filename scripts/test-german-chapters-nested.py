@@ -122,7 +122,7 @@ class ChapterTests(unittest.TestCase):
         section["passage"] = section["passage"].replace("Bogen", '<a href="/Grundregelwerk">Bogen</a>')
         for dispositions, reason in [
             ({}, "explicit disposition"),
-            ({"/Grundregelwerk": {"target": "ref/rule/elsewhere"}}, "links differ"),
+            ({"/Grundregelwerk": {"target": "ref/rule/elsewhere"}}, "canonical link destinations, counts or order differ"),
         ]:
             with self.subTest(dispositions=dispositions):
                 ledger, additions = chapters["stage"](self.entries, {}, self.pages,

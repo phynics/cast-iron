@@ -118,3 +118,49 @@ log entry was a refused service worker check.
 The site size check passed. The compiled English and site manifests matched
 byte for byte. The English library occupied 39,621,499 bytes and the WASM
 6,095,382 bytes. This run did not test the standalone HTML or mobile import.
+
+## Milestone G source-only replay on v1.2.10
+
+The baseline was the private #1511 pack with 6,046 titles and 1,257
+complete initial descriptions. The replay used the
+[GitHub identity comparison](german-indexed-sources.md),
+[nonspell evidence](german-prd-extras.md), [spell snapshots](german-prd-inventory.md)
+and [Core chapters](german-chapters.md). Replaying the identity and nonspell
+evidence produced identical files. Comparing the final editable records to
+the baseline found 817 added fields, zero changes and zero losses.
+
+| Kind | Additional titles | Additional complete descriptions |
+| --- | ---: | ---: |
+| Feat | 567 | 19 |
+| Rule | 62 | 13 |
+| Item | 34 | 0 |
+| Trait | 29 | 0 |
+| Skill | 26 | 0 |
+| Creature | 2 | 0 |
+| Spell | 0 | 65 |
+| Total | 720 | 97 |
+
+The native verifier counted 6,883 of 32,349 IDs with provisional German
+content, including 6,766 titles, 1,354 descriptions, 238 sections and
+958 display fields. No fields counted as reviewed. The 2,589,467-byte
+installation retains compressed chunks. The shortfalls are 2,234 titles and
+2,646 descriptions, including 587 spell descriptions. Of the spell snapshots
+held back, 276 had unresolved links, 236 failed the combined comparison
+of numbers, structure, prose units and links, and 101 lacked replaceable
+prose or contained protected blocks. Existing English fallback remains.
+
+The private report groups gains by every cited publication. The largest
+title gains were Ultimate Combat (149), Advanced Race Guide (138), Core
+Rulebook (101) and Advanced Player’s Guide (98). Core gained 40 descriptions.
+The chapter inventory distinguishes observed pages from unvisited links.
+An entry citing several books does not prove a translation exists for each
+printing.
+
+A temporary Chromium test installed the English library, disconnected the
+browser and refused server requests. The local pack installed offline.
+English and German search found the same ID, the original toggle worked,
+and a corrupt replacement left the working pack available after reload.
+Disabling previews restored English. The only recorded request was a
+refused service worker update. The separate historical machine pack test
+in #1522 passed in Chromium and WebKit. Neither source is cleared for
+publication.
