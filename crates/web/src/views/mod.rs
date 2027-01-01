@@ -33,6 +33,7 @@ pub mod footnotes;
 pub(crate) mod forms;
 pub(crate) mod fractional_bonuses;
 pub mod fresh;
+mod german_stats;
 pub mod header_action;
 pub mod home;
 pub mod icons;

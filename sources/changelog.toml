@@ -24,6 +24,7 @@ version = "1.9.0"
 corpus = "v1.2.10"
 app = [
   "Install and manage a local rules language pack offline from Reading settings.",
+  "Read common spell statistics and distance units in German when German rules are selected.",
   "Preview provisional translations from a local pack with an optional switch in Reading settings.",
   "Reading settings show whether provisional translation previews are on or off, including on narrow screens.",
   "Select Deutsch to read common rule labels, language settings, and translation controls in German.",
