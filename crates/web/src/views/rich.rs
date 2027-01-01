@@ -1700,16 +1700,35 @@ impl Renderer {
     }
 
     fn stat_value(&mut self, pair: &Pair) -> AnyView {
-        let Some(key) = self.spell_key(pair) else {
-            return self.marked_inlines(&pair.value, false).into_any();
-        };
-        if let Some(value) = self.spell_display.get(key)
+        let key = self.spell_key(pair);
+        if let Some(value) = key.and_then(|key| self.spell_display.get(key))
             && let Some(overlay) = &self.overlay
         {
             return view! { <span lang=overlay.locale.clone()>{value.clone()}</span> }.into_any();
         }
+        let label = if pair.label.is_empty()
+            && pair
+                .rows
+                .iter()
+                .any(|row| row.eq_ignore_ascii_case("Range"))
+        {
+            "Range"
+        } else {
+            &pair.label
+        };
+        if self.german_labels
+            && let Some(value) = super::german_stats::localize(pair, label)
+        {
+            let original = cast_iron_schema::headings::plain_text(&pair.value);
+            let shown = self.marked_inlines(&value, false);
+            return view! { <span lang="de" title=original>{shown}</span> }.into_any();
+        }
         let original = self.marked_inlines(&pair.value, false);
-        view! { <span lang="en">{original}</span>" "{translated::field_fallback()} }.into_any()
+        if key.is_some() {
+            view! { <span lang="en">{original}</span>" "{translated::field_fallback()} }.into_any()
+        } else {
+            original.into_any()
+        }
     }
 
     fn stat_line(&mut self, line: &Line) -> AnyView {

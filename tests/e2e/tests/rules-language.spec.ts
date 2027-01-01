@@ -46,12 +46,13 @@ function pack(
   const record = (
     entry: typeof spell, label: string, review: string, digest: string,
     body: unknown = null, sections: Record<string, { title: string }> = {},
+    display: Record<string, string> = {},
   ) => ({
     metadata: {
       target: entry.id, source_locator: "original/test", source_revision: revision, edition: "fixture",
       rights_basis: "original", notice: "original", review, english_sha256: digest,
     },
-    content: { title: label, body, sections, display: {} },
+    content: { title: label, body, sections, display },
   });
   const records = [
     record(spell, localized, "reviewed", englishDigest(spell), fail === "link" ? [{
@@ -66,7 +67,7 @@ function pack(
     const actions = loadCorpus().entries.get("ref/rule/actions-in-combat")!;
     records.push(record(burning, provisionalTitle, "provisional", englishDigest(burning), [{
       type: "paragraph", content: [{ type: "text", text: "Eine feurige Probe leuchtet kurz." }],
-    }]));
+    }], {}, { spell_resistance: "Ja, Zauberresistenz gilt." }));
     records.push(record(actions, "Übungsregel im Kampf", "provisional", englishDigest(actions), null, {
       "sec-action-types": { title: "Arten von Übungsschritten" },
     }));
@@ -108,7 +109,7 @@ function pack(
     },
     ...(provisionalTitle && { provisional_coverage: {
       english_entries: english.entry_count, translated_entries: 2, titles: 2,
-      bodies: 1, sections: 1, display_fields: 0, stale: 0, draft: 0,
+      bodies: 1, sections: 1, display_fields: 1, stale: 0, draft: 0,
     } }),
     record_count: records.length,
     files: files.map(({ name, buffer }) => ({
@@ -159,7 +160,7 @@ test("Translated entry text, previews and saved IDs work offline", async ({ page
     const size = (element: Element) => parseFloat(getComputedStyle(element).fontSize);
     return size(node.querySelector('[lang="en"]')!) < size(node.querySelector('[lang="de"]')!);
   })).toBe(true);
-  await expect(page.locator(".stat-block .rule-language-fallback")).toHaveCount(4);
+  await expect(page.locator(".stat-block .rule-language-fallback")).toHaveCount(1);
   await expect(page.locator(".stat-row .rule-language-fallback")).toHaveCSS("text-indent", "0px");
   await expect(page.locator(".stat-block").getByTitle("Englischer Regelwert").first()).toBeVisible();
   await expect(page.locator(".translated-fields")).toHaveCount(0);
@@ -553,6 +554,8 @@ test("Provisional preview is opt-in, stays offline and resets on pack replacemen
   await expectNarrowPreview("Aus");
   await page.goto(burning);
   await expect(heading).toHaveText("Burning Hands");
+  await expect(page.locator(".stat-block").getByText("15 Fuß", { exact: true })).toBeVisible();
+  await expect(page.getByTitle("Englischer Text · Keine Übersetzung verfügbar", { exact: true })).toBeVisible();
   await search(localized);
   await waitResults(page, localized);
   await expect(reviewedResult).toHaveCount(1);
@@ -574,6 +577,16 @@ test("Provisional preview is opt-in, stays offline and resets on pack replacemen
   await expect(heading.locator('[lang="de"]')).toHaveText(localized);
   await expect(heading.locator('[lang="en"]')).toHaveText("Burning Hands");
   await expect(page.locator("article.entry .rule-language-provisional")).toHaveCount(1);
+  const stats = page.locator(".stat-block");
+  await expect(stats.getByText("Hervorrufung [Feuer]", { exact: true })).toHaveAttribute("lang", "de");
+  await expect(stats.getByText(/Hexenmeister, Hexe, Magier/)).toBeVisible();
+  await expect(stats.getByText("1 Standardaktion", { exact: true })).toHaveCount(1);
+  await expect(stats.getByText("15 Fuß", { exact: true })).toHaveAttribute("title", "15 ft.");
+  await expect(stats.getByText("Augenblicklich", { exact: true })).toBeVisible();
+  await expect(stats.getByText("Reflex, halbiert", { exact: true })).toBeVisible();
+  await expect(stats.getByText("Ja, Zauberresistenz gilt.", { exact: true })).toHaveCount(1);
+  await expect(stats.getByText("Ja", { exact: true })).toHaveCount(0);
+  await expect(stats.getByTitle("Englischer Regelwert", { exact: true })).toHaveCount(1);
   const casting = page.locator(".stat-block").getByText("Zeitaufwand", { exact: true });
   await expect(casting).toHaveCount(1);
   await expect(casting).toHaveAttribute("title", "Casting time");
@@ -594,6 +607,8 @@ test("Provisional preview is opt-in, stays offline and resets on pack replacemen
   await page.getByRole("button", { name: "Englisches Original", exact: true }).click();
   await expect(heading).toHaveText("Burning Hands");
   await expect(page.locator("article.entry .rule-language-provisional")).toHaveCount(0);
+  await expect(stats.getByText("15 ft.", { exact: true })).toBeVisible();
+  await expect(stats.getByText("15 Fuß", { exact: true })).toHaveCount(0);
   await expect(page.locator(".stat-block").getByText("Casting time", { exact: true })).toBeVisible();
   await page.getByRole("button", { name: "Übersetzung", exact: true }).click();
   await page.locator(".bookmark-toggle").click();
