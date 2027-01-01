@@ -2759,7 +2759,7 @@ struct Rows {
     chosen: Vec<String>,
     notes: Option<RwSignal<RuleNotes>>,
     #[cfg(not(feature = "single-file"))]
-    installed: Option<Rc<crate::rules_language::Pack>>,
+    installed: Option<crate::rules_language::PackView>,
     #[cfg(not(feature = "single-file"))]
     index: Option<Rc<SearchIndex>>,
     #[cfg(not(feature = "single-file"))]
@@ -2772,17 +2772,21 @@ impl Rows {
         let english = marked(&hit.title, &hit.title_matches);
         #[cfg(not(feature = "single-file"))]
         if let Some(pack) = &self.installed {
-            let localized = self
+            let printing = self
                 .index
                 .as_deref()
-                .and_then(|index| crate::search_run::printing_id(index, hit))
-                .and_then(|id| pack.overlay(&id))
+                .and_then(|index| crate::search_run::printing_id(index, hit));
+            let localized = printing
+                .as_ref()
+                .and_then(|id| pack.overlay(id))
                 .and_then(|overlay| overlay.title.clone());
-            let locale = &pack.source.locale;
+            let provisional = printing.as_ref().is_some_and(|id| pack.is_provisional(id));
+            let locale = pack.locale().to_owned();
             return match (self.prefer_localized, localized) {
                 (true, Some(title)) => view! {
                     <span lang=locale.clone()>{title}</span>
                     <small class="hit-other-name" lang="en">{english}</small>
+                    {provisional.then(super::translated::provisional_label)}
                 }
                 .into_any(),
                 (false, Some(title)) => view! {
@@ -2793,6 +2797,7 @@ impl Rows {
                 (true, None) => view! {
                     <span lang="en">{english}</span>
                     {super::translated::fallback("English fallback")}
+                    {provisional.then(super::translated::provisional_label)}
                 }
                 .into_any(),
                 (false, None) => english.into_any(),

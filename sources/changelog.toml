@@ -24,6 +24,7 @@ version = "1.9.0"
 corpus = "v1.2.10"
 app = [
   "Install and manage a local rules language pack offline from Reading settings.",
+  "Preview provisional translations from a local pack with an optional switch in Reading settings.",
   "Translated spells show each statistic once. EN marks English fallback, and the book button opens the original.",
   "Read translated rules and previews offline, see when English fills a gap, and switch individual entries to English.",
   "Find rules by either name offline with an installed German pack.",

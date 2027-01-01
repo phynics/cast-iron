@@ -39,23 +39,42 @@ function englishDigest(entry: typeof spell) {
 function pack(
   revision: string,
   localized: string,
-  fail: "base" | "link" | "lookup" | "gzip" | null = null,
+  fail: "base" | "link" | "lookup" | "gzip" | "provisional-lookup" | null = null,
   base = servedManifest,
+  provisionalTitle: string | null = null,
 ): File[] {
-  const record = (entry: typeof spell, label: string, review: string, digest: string, body: unknown = null) => ({
+  const record = (
+    entry: typeof spell, label: string, review: string, digest: string,
+    body: unknown = null, sections: Record<string, { title: string }> = {},
+  ) => ({
     metadata: {
       target: entry.id, source_locator: "original/test", source_revision: revision, edition: "fixture",
       rights_basis: "original", notice: "original", review, english_sha256: digest,
     },
-    content: { title: label, body, sections: {}, display: {} },
+    content: { title: label, body, sections, display: {} },
   });
   const records = [
     record(spell, localized, "reviewed", englishDigest(spell), fail === "link" ? [{
       type: "paragraph", content: [{ type: "link", target: "ref/missing-fixture", anchor: null, label: "Anker" }],
     }] : null),
     record(draft, "Eigenes Entwurfswort", "draft", englishDigest(draft)),
-    record(stale, "Eigenes veraltetes Wort", "reviewed", "0".repeat(64)),
-  ].sort((a, b) => a.metadata.target < b.metadata.target ? -1 : 1);
+    record(stale, "Eigenes veraltetes Wort", provisionalTitle ? "provisional" : "reviewed", "0".repeat(64)),
+  ];
+  const provisionalTitles: { target: string; english: string; localized: string }[] = [];
+  if (provisionalTitle) {
+    const burning = corpusEntry("spell", "Burning Hands");
+    const actions = loadCorpus().entries.get("ref/rule/actions-in-combat")!;
+    records.push(record(burning, provisionalTitle, "provisional", englishDigest(burning), [{
+      type: "paragraph", content: [{ type: "text", text: "Eine feurige Probe leuchtet kurz." }],
+    }]));
+    records.push(record(actions, "Übungsregel im Kampf", "provisional", englishDigest(actions), null, {
+      "sec-action-types": { title: "Arten von Übungsschritten" },
+    }));
+    for (const [entry, label] of [[actions, "Übungsregel im Kampf"], [burning, provisionalTitle]] as const) {
+      provisionalTitles.push({ target: entry.id, english: entry.title, localized: label });
+    }
+  }
+  records.sort((a, b) => a.metadata.target < b.metadata.target ? -1 : 1);
   const decoded = json(records);
   const chunk = gzipSync(decoded, { level: 6 });
   if (fail === "gzip") chunk[chunk.length - 8] ^= 1;
@@ -67,8 +86,18 @@ function pack(
     file("notices.json", json({ original: notice })),
     file("titles.json", json([{ target: spell.id, english: spell.title, localized }])),
   ];
+  if (provisionalTitle) {
+    const pairs = provisionalTitles.flatMap(({ target, english, localized }) =>
+      [english, localized].map((name) => [name.toLowerCase(), [target]] as const),
+    ).sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0);
+    files.splice(3, 0,
+      file("provisional-lookup.json", json(fail === "provisional-lookup" ? lookup : Object.fromEntries(pairs))),
+      file("provisional-titles.json", json(provisionalTitles)),
+    );
+  }
   files.push(file("manifest.json", json({
-    format_version: 2, scope: "local-pilot", locale: "de", revision,
+    format_version: provisionalTitle ? 3 : 2,
+    scope: provisionalTitle ? "local-provisional" : "local-pilot", locale: "de", revision,
     base: {
       schema_version: english.schema_version, content_version: english.content_version,
       manifest_sha256: fail === "base" ? "0".repeat(64) : sha(base),
@@ -77,6 +106,10 @@ function pack(
       english_entries: english.entry_count, translated_entries: 1, titles: 1,
       bodies: Number(fail === "link"), sections: 0, display_fields: 0, stale: 1, draft: 1,
     },
+    ...(provisionalTitle && { provisional_coverage: {
+      english_entries: english.entry_count, translated_entries: 2, titles: 2,
+      bodies: 1, sections: 1, display_fields: 0, stale: 0, draft: 0,
+    } }),
     record_count: records.length,
     files: files.map(({ name, buffer }) => ({
       path: name, bytes: buffer.length, sha256: sha(buffer),
@@ -443,6 +476,139 @@ test("Local rules packs install, switch, update, recover and remove offline", as
   await page.goto(`#/entry/${spell.id}`);
   await waitReady(page);
   await expect(page.getByRole("heading", { name: spell.title, level: 1 })).toBeVisible();
+  await expect(page.locator(".bookmark-toggle")).toHaveAttribute("aria-pressed", "true");
+  expect((await server.requests()).filter((name) => name !== "sw.js")).toEqual([]);
+});
+
+test("Provisional preview is opt-in, stays offline and resets on pack replacement", async ({ page, context, server }) => {
+  test.setTimeout(180_000);
+  await server.hook("content/manifest.json", "rewrite", {
+    from: '"schema_version":', to: '"schema_version": ',
+  });
+  await installLibrary(page);
+  await waitControlled(page);
+  await server.clearLog();
+  await context.setOffline(true);
+
+  const localized = "Prüfflammenhand";
+  const replacement = "Zweite Prüfflammenhand";
+  const burning = "#/entry/ref/spell/burning-hands";
+  const actions = "#/entry/ref/rule/actions-in-combat";
+  const heading = page.getByTestId("entry-title");
+  const toggle = page.getByRole("button", { name: "Preview provisional translations" });
+  const choose = (revision: string, label: string, fail: "provisional-lookup" | null = null) =>
+    picker(page).setInputFiles(pack(revision, title, fail, servedManifest, label));
+  const search = (name: string) => page.goto(`#/search?q=${encodeURIComponent(name)}&kind=spell`);
+  const result = page.locator(`.results a[href="${burning}"]`);
+  const settings = async () => { await page.goto("#/settings"); await expect(language(page)).toHaveValue("pack"); };
+
+  await page.goto("#/settings");
+  await choose("provisional-1", localized);
+  await expect(preview(page)).toContainText("2 entries available for provisional preview.");
+  await page.getByRole("button", { name: "Install language pack", exact: true }).click();
+  await expect(toggle).toHaveAttribute("aria-pressed", "false");
+  await page.goto(burning);
+  await expect(heading).toHaveText("Burning Hands");
+  await search(localized);
+  await waitResults(page, localized);
+  await expect(result).toHaveCount(0);
+
+  await settings();
+  await toggle.click();
+  await expect(toggle).toHaveAttribute("aria-pressed", "true");
+  await page.reload();
+  await expect(toggle).toHaveAttribute("aria-pressed", "true");
+  await search(localized);
+  await waitResults(page, localized);
+  await expect(result).toHaveCount(1);
+  await expect(result).toContainText("Provisional translation");
+  await result.click();
+  await expect(heading.locator('[lang="de"]')).toHaveText(localized);
+  await expect(heading.locator('[lang="en"]')).toHaveText("Burning Hands");
+  await expect(page.locator("article.entry .rule-language-provisional")).toHaveCount(1);
+  await expect(page.locator("article.entry > .rich > p[lang=de]")).toHaveText("Eine feurige Probe leuchtet kurz.");
+  await page.getByRole("button", { name: "Original", exact: true }).click();
+  await expect(heading).toHaveText("Burning Hands");
+  await expect(page.locator("article.entry .rule-language-provisional")).toHaveCount(0);
+  await page.getByRole("button", { name: "Translation", exact: true }).click();
+  await page.locator(".bookmark-toggle").click();
+  await expect(page.locator(".bookmark-toggle")).toHaveAttribute("aria-pressed", "true");
+  await page.goto("#/");
+  await expect(page.getByRole("region", { name: "Starred" }).getByRole("link", { name: /Prüfflammenhand.*Burning Hands/ }))
+    .toHaveAttribute("href", burning);
+  await page.goto(actions);
+  await expect(page.locator('#h-sec-action-types [lang="de"]')).toHaveText("Arten von Übungsschritten");
+  await page.goto(`#/entry/${draft.id}`);
+  await expect(heading).toHaveText(draft.title);
+  await page.goto(`#/entry/${stale.id}`);
+  await expect(heading).toHaveText(stale.title);
+  await page.goto("#/entry/ref/eq-reagent/alchemists-fire");
+  const link = page.locator(".rich").getByRole("link", { name: "Burning Hands", exact: true });
+  await link.hover();
+  await expect(page.locator("#rule-link-preview")).toContainText(localized);
+  await expect(page.locator("#rule-link-preview")).toContainText("Provisional translation");
+
+  await settings();
+  await toggle.click();
+  await expect(toggle).toHaveAttribute("aria-pressed", "false");
+  await page.goto(`#/entry/${spell.id}`);
+  await expect(heading.locator('[lang="de"]')).toHaveText(title);
+  await page.goto(burning);
+  await expect(heading).toHaveText("Burning Hands");
+
+  await settings();
+  await toggle.click();
+  await expect(toggle).toHaveAttribute("aria-pressed", "true");
+  await language(page).selectOption("english");
+  await expect(toggle).toBeDisabled();
+  await search(localized);
+  await waitResults(page, localized);
+  await expect(result).toHaveCount(0);
+  await page.goto("#/settings");
+  await language(page).selectOption("pack");
+  await expect(toggle).toHaveAttribute("aria-pressed", "true");
+
+  await choose("corrupt", replacement, "provisional-lookup");
+  await expect(alert(page)).toContainText("do not match eligible records");
+  await expect(toggle).toHaveAttribute("aria-pressed", "true");
+  await choose("provisional-2", replacement);
+  await expect(preview(page)).toContainText("provisional-2");
+  await page.evaluate(() => {
+    const put = IDBObjectStore.prototype.put;
+    IDBObjectStore.prototype.put = function (value: unknown, key?: IDBValidKey) {
+      if (key === "rules_language") {
+        IDBObjectStore.prototype.put = put;
+        throw new DOMException("Test storage pressure", "QuotaExceededError");
+      }
+      return put.call(this, value, key);
+    };
+  });
+  const update = page.getByRole("button", { name: "Update language pack", exact: true });
+  await update.click();
+  await expect(alert(page)).toContainText("Couldn’t save");
+  await page.reload();
+  await expect(toggle).toHaveAttribute("aria-pressed", "true");
+  await page.goto(burning);
+  await expect(heading.locator('[lang="de"]')).toHaveText(localized);
+  await settings();
+  await choose("provisional-2", replacement);
+  await update.click();
+  await expect(page.getByText("Language pack updated.", { exact: true })).toBeVisible();
+  await expect(toggle).toHaveAttribute("aria-pressed", "false");
+  await page.goto(burning);
+  await expect(heading).toHaveText("Burning Hands");
+  await settings();
+  await toggle.click();
+  await expect(toggle).toHaveAttribute("aria-pressed", "true");
+  await page.goto(burning);
+  await expect(heading.locator('[lang="de"]')).toHaveText(replacement);
+  await settings();
+  await page.getByRole("button", { name: "Remove language pack", exact: true }).click();
+  await expect(toggle).toHaveCount(0);
+  await page.reload();
+  await expect(language(page)).toHaveValue("english");
+  await page.goto(burning);
+  await expect(heading).toHaveText("Burning Hands");
   await expect(page.locator(".bookmark-toggle")).toHaveAttribute("aria-pressed", "true");
   expect((await server.requests()).filter((name) => name !== "sw.js")).toEqual([]);
 });

@@ -14625,6 +14625,16 @@ button.cast-cell:enabled {
   white-space: nowrap;
 }
 
+.rule-language-provisional {
+  color: var(--ink-muted);
+  font: 600 .75rem/1.35 var(--font-text);
+}
+
+.entry-meta .rule-language-provisional,
+.hit-title .rule-language-provisional {
+  margin-inline-start: var(--space-1);
+}
+
 .hit-title .rule-language-fallback,
 #preview-text .rule-language-fallback {
   margin-inline-start: var(--space-1);

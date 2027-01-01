@@ -2,7 +2,8 @@ use super::{Files, Origin, Pack};
 use crate::{gunzip, js, library::Library};
 use cast_iron_schema::EntryId;
 use cast_iron_schema::language_pack::{
-    English, LOOKUP, MAX_STORED, NOTICES, PilotManifest, PilotSidecars, TITLES,
+    English, LOOKUP, MAX_STORED, NOTICES, PROVISIONAL_LOOKUP, PROVISIONAL_TITLES, PilotManifest,
+    PilotSidecars, TITLES, TitleSidecars,
 };
 use js_sys::Uint8Array;
 use serde_json::value::RawValue;
@@ -30,7 +31,7 @@ pub(super) async fn manifest(
     if library.catalog().entries.len() != count {
         return Err("the English catalog does not match its manifest".into());
     }
-    manifest.validate(&library.language_base().await?, count)?;
+    manifest.validate_local(&library.language_base().await?, count)?;
     Ok(manifest)
 }
 
@@ -74,12 +75,21 @@ pub(super) async fn verify(
         record.referenced_ids(&mut ids);
     }
     let (english, digests) = english_entries(library, ids).await?;
-    let (source, usable, lookup) = manifest.verify_records(
+    let provisional_bytes = manifest.provisional_coverage.as_ref().map(|_| {
+        (
+            files[PROVISIONAL_TITLES].to_vec(),
+            files[PROVISIONAL_LOOKUP].to_vec(),
+        )
+    });
+    let verified = manifest.verify_local_records(
         PilotSidecars {
             notices: &files[NOTICES].to_vec(),
             titles: &files[TITLES].to_vec(),
             lookup: &files[LOOKUP].to_vec(),
         },
+        provisional_bytes
+            .as_ref()
+            .map(|(titles, lookup)| TitleSidecars { titles, lookup }),
         &english,
         library.manifest().entry_count as usize,
         &records,
@@ -94,7 +104,12 @@ pub(super) async fn verify(
     let mut origins: BTreeMap<String, BTreeSet<Origin>> = BTreeMap::new();
     let overlays = cast_iron_sort::map_of(records.into_iter().filter_map(|record| {
         let metadata = record.metadata;
-        if !usable.contains(&metadata.target) {
+        if !verified.reviewed.usable.contains(&metadata.target)
+            && !verified
+                .provisional
+                .as_ref()
+                .is_some_and(|mode| mode.usable.contains(&metadata.target))
+        {
             return None;
         }
         origins.entry(metadata.notice).or_default().insert(Origin {
@@ -111,11 +126,12 @@ pub(super) async fn verify(
     );
     Ok(Pack {
         manifest,
-        source,
+        source: verified.source,
         stored_bytes,
         origins,
         overlays,
-        lookup,
+        lookup: verified.reviewed.lookup,
+        provisional: verified.provisional,
     })
 }
 
