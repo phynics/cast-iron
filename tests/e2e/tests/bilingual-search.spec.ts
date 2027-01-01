@@ -263,6 +263,10 @@ test("German reader switches to the original and labels machine text offline", a
   for (const width of [390, 1280]) {
     await page.setViewportSize({ width, height: 844 });
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+    const badges = await page.locator("article.entry .rule-language-fallback")
+      .evaluateAll((elements) => elements.map((badge) => badge.getBoundingClientRect().width));
+    expect(badges.length).toBeGreaterThan(0);
+    expect(Math.max(...badges)).toBeLessThan(44);
     for (const colorScheme of ["light", "dark"] as const) {
       await page.emulateMedia({ colorScheme });
       await page.screenshot({ path: testInfo.outputPath(`machine-reader-${width}-${colorScheme}.png`) });
