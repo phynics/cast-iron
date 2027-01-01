@@ -18,6 +18,7 @@ use crate::report;
 use crate::route::{self, Route};
 use crate::single_file::{APP_NAME, SINGLE_FILE, storage_off};
 use crate::theme::{self, Theme};
+use crate::ui_language::{LanguageChoice, UiLanguage, label, use_ui_language, words as ui_words};
 use crate::updates::use_updates;
 use crate::views::backup::Backup;
 use crate::views::fresh::IntoFresh;
@@ -33,6 +34,12 @@ pub const ABOUT: &str = if SINGLE_FILE {
     "About Prepared Cast Iron"
 } else {
     "About Cast Iron"
+};
+
+pub const ABOUT_DE: &str = if SINGLE_FILE {
+    "Über Prepared Cast Iron"
+} else {
+    "Über Cast Iron"
 };
 
 /// The title of the page, which takes the focus when what opened a sheet has gone.
@@ -101,19 +108,19 @@ pub fn Settings() -> impl IntoView {
     let pending = use_library().migration_refused().then(|| {
         view! {
             <p class="notice" role="status" data-testid="migration-notice">
-                "Saved items will be converted when storage is available."
+                {label("Saved items will be converted when storage is available.", "Gespeicherte Einträge werden konvertiert, sobald Speicher verfügbar ist.")}
             </p>
         }
     });
     view! {
         <div class="wide settings-page" class:is-asking=move || !ready.get()>
-            <h1 id=TITLE tabindex="-1">"Settings"</h1>
-            <section class="settings-first" id=route::UPDATES_SECTION_ID tabindex="-1" aria-label="Version and updates">
+            <h1 id=TITLE tabindex="-1">{label("Settings", "Einstellungen")}</h1>
+            <section class="settings-first" id=route::UPDATES_SECTION_ID tabindex="-1" aria-label=label("Version and updates", "Version und Updates")>
                 {first_rows(sheets)}
             </section>
             <div class="settings-columns">
-                <div>{section("set-reading", "Reading", reading_rows())}</div>
-                <div>{data}{pending}{section("set-help", "Help", help_rows())}</div>
+                <div>{section("set-reading", ui_words("Reading", "Lesen"), reading_rows())}</div>
+                <div>{data}{pending}{section("set-help", ui_words("Help", "Hilfe"), help_rows())}</div>
             </div>
             {sheets.dialog(|| false)}
         </div>
@@ -129,8 +136,16 @@ fn first_rows(sheets: Sheets) -> AnyView {
     }
     let (app, updates) = (use_app(), use_updates());
     let waits = updates::waits();
-    let state = memo(move || updates::standing(app, updates).short());
-    let name = derive(move || if waits.get() { ABOUT } else { APP_NAME }.to_string());
+    let language = use_ui_language();
+    let state = memo(move || updates::standing(app, updates).short(language.get()));
+    let name = derive(move || {
+        if waits.get() {
+            language.get().text(ABOUT, ABOUT_DE)
+        } else {
+            APP_NAME
+        }
+        .to_string()
+    });
     let value = derive(move || {
         if waits.get() {
             String::new()
@@ -160,24 +175,61 @@ fn reading_rows() -> AnyView {
     });
     let library = use_library();
     let revision = library.selection_revision();
+    let ui = use_ui_language();
     let books = derive(move || {
         revision.get();
         let sources = library.sources();
         let active = (sources.iter()).filter(|source| library.book_active(&source.id));
-        format!("{} of {}", active.count(), sources.len())
+        format!(
+            "{} {} {}",
+            active.count(),
+            ui.get().text("of", "von"),
+            sources.len()
+        )
     });
-    let themes = Theme::ALL.map(Theme::label);
-    let densities = Density::ALL.map(Density::label);
+    let themes = Theme::ALL.map(|theme| {
+        ui_words(
+            theme.label(),
+            match theme {
+                Theme::System => "System",
+                Theme::Light => "Hell",
+                Theme::Dark => "Dunkel",
+            },
+        )
+    });
+    let densities = Density::ALL.map(|density| {
+        ui_words(
+            density.label(),
+            match density {
+                Density::Compact => "Kompakt",
+                Density::Expanded => "Ausführlich",
+            },
+        )
+    });
     #[cfg(not(feature = "single-file"))]
     let language = view! { <rules_language::RulesLanguageSettings /> }.into_any();
     #[cfg(feature = "single-file")]
     let language = ().into_any();
     rows(vec![
-        segments_noted("Theme", "", true, &themes, theme, set_theme),
-        segments_noted("Spell rows", "", true, &densities, density, set_density),
-        view! { <crate::ui_language::LanguageChoice /> }.into_any(),
+        segments_noted(
+            ui_words("Theme", "Farbschema"),
+            "",
+            true,
+            &themes,
+            theme,
+            set_theme,
+        ),
+        segments_noted(
+            ui_words("Spell rows", "Zauberzeilen"),
+            "",
+            true,
+            &densities,
+            density,
+            set_density,
+        ),
+        view! { <LanguageChoice /> }.into_any(),
         language,
-        Row::link(crate::ui_language::words("Books", "Bücher"), Route::books_manage().href())
+        Row::link(ui_words("Books", "Bücher"), Route::books_manage().href())
             .value(books)
             .view(),
     ])
@@ -204,18 +256,31 @@ fn help_rows() -> AnyView {
         )
     });
     let href = derive(move || report.get().url);
-    let label = derive(move || report.get().label);
+    let language = use_ui_language();
+    let label = derive(move || match language.get() {
+        UiLanguage::English => report.get().label,
+        UiLanguage::German => "Ein Problem melden (öffnet GitHub in einem neuen Tab)".into(),
+    });
     rows(vec![
-        outside("Report a problem", "", href.into(), Some(label)),
-        Row::link("Legal and attribution", Route::Legal.href()).view(),
+        outside(
+            ui_words("Report a problem", "Ein Problem melden"),
+            "",
+            href.into(),
+            Some(label),
+        ),
+        Row::link(
+            ui_words("Legal and attribution", "Rechtliches und Quellenangaben"),
+            Route::Legal.href(),
+        )
+        .view(),
     ])
 }
 
 /// A box of rows under its name.
-fn section(id: &'static str, title: &'static str, content: AnyView) -> AnyView {
+fn section(id: &'static str, title: impl Into<Words>, content: AnyView) -> AnyView {
     view! {
         <section class="settings-section" aria-labelledby=id>
-            <h2 id=id>{title}</h2>
+            <h2 id=id>{words(title)}</h2>
             {content}
         </section>
     }
@@ -224,30 +289,35 @@ fn section(id: &'static str, title: &'static str, content: AnyView) -> AnyView {
 
 /// The rows of a reader's data, for `Backup`.
 pub(super) fn data_section(content: AnyView) -> AnyView {
-    section("set-backup", "Your data", content)
+    section("set-backup", ui_words("Your data", "Deine Daten"), content)
 }
 
 /// The way to the page above, at the top.
-pub(super) fn way_back(to: Route, name: &'static str) -> AnyView {
+pub(super) fn way_back(to: Route, name: impl Into<Words>) -> AnyView {
     view! {
-        <p class="way-back"><a href=to.href()>{icons::chevron_right("way-back-icon")}{name}</a></p>
+        <p class="way-back"><a href=to.href()>{icons::chevron_right("way-back-icon")}{words(name)}</a></p>
     }
     .into_fresh()
 }
 
 /// A row that leaves the app. `label` replaces the words that a screen reader gets.
-fn outside(name: &'static str, note: &str, href: Words, label: Option<Signal<String>>) -> AnyView {
+fn outside(
+    name: impl Into<Words>,
+    note: impl Into<Words>,
+    href: Words,
+    label: Option<Signal<String>>,
+) -> AnyView {
     let href = move || match &href {
         Words::Fixed(href) => href.clone(),
         Words::Live(href) => href.get(),
     };
     let opens = label
         .is_none()
-        .then(|| view! { <span class="sr-only">" (opens in a new tab)"</span> });
+        .then(|| view! { <span class="sr-only">{label(" (opens in a new tab)", " (öffnet in einem neuen Tab)")}</span> });
     view! {
         <a class="tool-row" href=href target="_blank" rel="noopener noreferrer"
             aria-label=move || label.map(|label| label.get())>
-            <span class="tool-row-name">{name}<small>{note.to_string()}</small></span>
+            <span class="tool-row-name">{words(name)}<small>{words(note)}</small></span>
             {opens}
             <span class="tool-row-chevron">{icons::external_link()}</span>
         </a>
@@ -259,7 +329,7 @@ fn outside(name: &'static str, note: &str, href: Words, label: Option<Signal<Str
 /// `busy` it keeps the focus and ignores a press (#983).
 pub(super) fn act(
     id: &'static str,
-    name: &'static str,
+    name: impl Into<Words>,
     note: Signal<String>,
     value: Signal<String>,
     busy: Signal<bool>,
@@ -267,8 +337,9 @@ pub(super) fn act(
 ) -> AnyView {
     let (note_id, value_id) = (format!("{id}-note"), format!("{id}-value"));
     let described = format!("{value_id} {note_id}");
+    let named = format!("{id}-name");
     view! {
-        <button type="button" class="tool-row" id=id aria-label=name
+        <button type="button" class="tool-row" id=id aria-labelledby=named.clone()
             aria-describedby=described
             aria-disabled=move || busy.get().then_some("true")
             on:click=move |_| {
@@ -276,7 +347,7 @@ pub(super) fn act(
                     press.run(());
                 }
             }>
-            <span class="tool-row-name"><span data-calls="">{name}</span><small id=note_id>{words(note)}</small></span>
+            <span class="tool-row-name"><span id=named data-calls="">{words(name)}</span><small id=note_id>{words(note)}</small></span>
             <span class="tool-row-value" id=value_id>{words(value)}</span>
         </button>
     }
@@ -286,7 +357,7 @@ pub(super) fn act(
 /// The cross at the head of a sheet.
 pub(super) fn close_button(sheets: Sheets) -> AnyView {
     view! {
-        <button type="button" class="sheet-close" aria-label="Close" on:click=move |_| sheets.close(Close::Done)>
+        <button type="button" class="sheet-close" aria-label=label("Close", "Schließen") on:click=move |_| sheets.close(Close::Done)>
             {icons::close()}
         </button>
     }

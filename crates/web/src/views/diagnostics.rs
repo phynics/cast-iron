@@ -7,6 +7,7 @@ use crate::fmt;
 use crate::js;
 use crate::library::{Library, use_library};
 use crate::route::Route;
+use crate::ui_language::label;
 use crate::views::settings::{ABOUT, iso_date, way_back};
 use crate::views::tool::focus_id;
 use leptos::prelude::*;
@@ -150,25 +151,25 @@ pub fn Diagnostics() -> impl IntoView {
 
     view! {
         <div class="wide settings-page diagnostics-page">
-            {way_back(Route::About, ABOUT)}
-            <h1>"Diagnostics"</h1>
+            {way_back(Route::About, crate::ui_language::words(ABOUT, crate::views::settings::ABOUT_DE))}
+            <h1>{label("Diagnostics", "Diagnose")}</h1>
             <p class="diagnostics-actions">
                 <button class="btn btn-primary" type="button" on:click=copy
                     prop:disabled=move || report.get().is_none()>
-                    "Copy results"
+                    {label("Copy results", "Ergebnisse kopieren")}
                 </button>
-                <button class="btn" type="button" on:click=move |_| refresh()>"Refresh"</button>
-                <button class="btn" type="button" on:click=clear>"Clear"</button>
+                <button class="btn" type="button" on:click=move |_| refresh()>{label("Refresh", "Aktualisieren")}</button>
+                <button class="btn" type="button" on:click=clear>{label("Clear", "Löschen")}</button>
             </p>
-            <p class="muted">"Nothing here is sent anywhere."</p>
+            <p class="muted">{label("Nothing here is sent anywhere.", "Diese Daten werden nicht übertragen.")}</p>
             <p class="undo-line diagnostics-status" class:has-status=move || !status.get().is_empty()>
                 <span id=STATUS tabindex="-1" role="status" data-testid=STATUS>{move || status.get()}</span>
                 {move || cleared.with(Option::is_some).then(|| view! {
-                    <button type="button" class="text-btn" on:click=undo.clone()>"Undo"</button>
+                    <button type="button" class="text-btn" on:click=undo.clone()>{label("Undo", "Rückgängig")}</button>
                 })}
             </p>
             {move || match report.get() {
-                None => view! { <p class="muted" role="status">"Collecting…"</p> }.into_any(),
+                None => view! { <p class="muted" role="status">{label("Collecting…", "Daten werden erfasst…")}</p> }.into_any(),
                 Some(report) => report
                     .sections
                     .into_iter()

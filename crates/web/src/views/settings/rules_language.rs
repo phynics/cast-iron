@@ -250,14 +250,9 @@ pub(super) fn RulesLanguageSettings() -> impl IntoView {
         status: RwSignal::new(if reopened { CHOOSE_AGAIN } else { EMPTY }),
         error: RwSignal::new(None),
     };
-    let german = Memo::new(move |_| {
-        panel
-            .language
-            .active()
-            .is_some_and(|pack| pack.locale() == "de")
-    });
-    let label =
-        move |english: &'static str, deutsch: &'static str| text(german.get(), english, deutsch);
+    let ui = crate::ui_language::use_ui_language();
+    let german = Memo::new(move |_| ui.get() == crate::ui_language::UiLanguage::German);
+    let label = move |english: &'static str, deutsch: &'static str| ui.get().text(english, deutsch);
     let ready = move || panel.language.snapshot().ready;
     let disabled = move || panel.busy.get() || !ready();
     let selected = move || panel.language.snapshot().selected;
@@ -331,7 +326,7 @@ pub(super) fn RulesLanguageSettings() -> impl IntoView {
                         </div>
                     })}
                     {state.unreadable.map(|message| view! {
-                        <p class="notice">"Saved pack unavailable. Using English. "{message}</p>
+                        <p class="notice">{move || label("Saved pack unavailable. Using English. ", "Das gespeicherte Sprachpaket ist nicht verfügbar. Die Regelsprache ist Englisch. ")}<span lang="en">{message}</span></p>
                     })}
                     {can_remove.then(|| view! {
                         <button class="btn" type="button" disabled=disabled on:click=move |_| {

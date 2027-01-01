@@ -448,7 +448,7 @@ fn EntryInner(id: EntryId, anchor: Option<String>, book: Option<String>) -> impl
     if let Some(reason) = retired_reason {
         set_title("Not in this library");
         return view! {
-            <article class="entry">
+            <article class="entry" lang="en">
                 <h1 data-testid="entry-title">"Not in this library"</h1>
                 <p class="notice">
                     {format!("This saved entry is not part of the current library ({}).", retirement_reason_label(reason))}
@@ -631,7 +631,7 @@ fn EntryInner(id: EntryId, anchor: Option<String>, book: Option<String>) -> impl
     });
     let shown_id = id.clone();
     view! {
-        <article class="entry">
+        <article class="entry" lang="en">
             {super::spellcasting::back_link()}
             {move || entry.with(|state| match state {
                 None => view! {

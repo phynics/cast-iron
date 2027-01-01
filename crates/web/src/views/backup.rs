@@ -7,6 +7,7 @@ use crate::density;
 use crate::js::{self, Saved};
 use crate::library::{Library, use_library};
 use crate::single_file::SINGLE_FILE;
+use crate::ui_language::{UiLanguage, label, use_ui_language, words as ui_words};
 use crate::updates::{UpdateCtx, use_updates};
 use crate::views::saved_searches::BACKUP_NOTE;
 use crate::views::settings::{act, close_button, data_section, iso_date};
@@ -50,6 +51,7 @@ struct Panel {
     question: RwSignal<Option<Question>>,
     sheets: Sheets,
     busy: RwSignal<bool>,
+    ui: ReadSignal<UiLanguage>,
 }
 
 /// The changes that a file makes here.
@@ -94,13 +96,20 @@ impl Panel {
     }
 
     fn save(self) {
+        let ui = self.ui.get_untracked();
         self.shown.set(Shown::Last);
         let library = self.library.clone();
         self.run(async move {
             let device = match store::backup_device().await {
                 Ok(device) => device,
                 Err(error) => {
-                    return Some(Shown::Error(format!("The backup was not saved. {error}")));
+                    return Some(Shown::Error(format!(
+                        "{} {error}",
+                        ui.text(
+                            "The backup was not saved.",
+                            "Die Sicherung wurde nicht gespeichert."
+                        )
+                    )));
                 }
             };
             let date = iso_date(js::now_ms());
@@ -108,25 +117,46 @@ impl Panel {
             let text = backup::write(&device, &here, env!("CARGO_PKG_VERSION"), &date);
             let name = backup::file_name(&date);
             Some(match js::save_file(&name, &text, pwa::detect_ios()).await {
-                Ok(Saved::Downloaded) => Shown::Status(format!("Saved as {name}.")),
-                Ok(Saved::Shared) => Shown::Status("Backup saved.".into()),
-                Ok(Saved::Stopped) => Shown::Status("The backup was not saved.".into()),
-                Err(error) => Shown::Error(format!("The backup was not saved. {error}")),
+                Ok(Saved::Downloaded) => Shown::Status(format!(
+                    "{} {name}.",
+                    ui.text("Saved as", "Gespeichert als")
+                )),
+                Ok(Saved::Shared) => {
+                    Shown::Status(ui.text("Backup saved.", "Sicherung gespeichert.").into())
+                }
+                Ok(Saved::Stopped) => Shown::Status(
+                    ui.text(
+                        "The backup was not saved.",
+                        "Die Sicherung wurde nicht gespeichert.",
+                    )
+                    .into(),
+                ),
+                Err(error) => Shown::Error(format!(
+                    "{} {error}",
+                    ui.text(
+                        "The backup was not saved.",
+                        "Die Sicherung wurde nicht gespeichert."
+                    )
+                )),
             })
         });
     }
 
     fn open(self, file: web_sys::File) {
+        let ui = self.ui.get_untracked();
         self.shown.set(Shown::Last);
         let library = self.library.clone();
         self.clone().run(async move {
-            let shown = match read_file(&file).await {
+            let shown = match read_file(&file, ui).await {
                 Err(message) => Shown::Error(message),
                 Ok(backup) => {
                     // Without the aliases a star keeps its old id, which every page still resolves.
                     let _ = library.ensure_aliases().await;
                     match store::backup_device().await {
-                        Err(error) => Shown::Error(format!("Nothing was changed. {error}")),
+                        Err(error) => Shown::Error(format!(
+                            "{} {error}",
+                            ui.text("Nothing was changed.", "Es wurde nichts geändert.")
+                        )),
                         Ok(device) => {
                             let plan = plan_for(&library, &backup, &device);
                             self.ask(Question {
@@ -168,12 +198,16 @@ impl Panel {
             return;
         };
         let panel = self.clone();
+        let ui = self.ui.get_untracked();
         self.run(async move {
             let planned = |device: &Device| plan_for(&panel.library, &backup, device);
             match store::restore(&planned, &plan).await {
                 Err(error) => {
                     panel.sheets.close_all(Close::Done);
-                    Some(Shown::Error(format!("Nothing was changed. {error}")))
+                    Some(Shown::Error(format!(
+                        "{} {error}",
+                        ui.text("Nothing was changed.", "Es wurde nichts geändert.")
+                    )))
                 }
                 Ok(Err(plan)) => {
                     let again = true;
@@ -197,9 +231,10 @@ impl Panel {
 
     fn undo(self, undo: Undo) {
         let panel = self.clone();
+        let ui = self.ui.get_untracked();
         self.run(async move {
             Some(match store::undo_restore(&undo).await {
-                Err(error) => Shown::Error(format!("Nothing was changed. {error}")),
+                Err(error) => Shown::Error(format!("{} {error}", ui.text("Nothing was changed.", "Es wurde nichts geändert."))),
                 Ok(stay) => {
                     panel.app.restored.set(None);
                     panel.follow().await;
@@ -207,9 +242,10 @@ impl Panel {
                         focus_id(STATUS);
                     });
                     Shown::Status(match stay.is_empty() {
-                        true => "Your earlier data is back.".into(),
+                        true => ui.text("Your earlier data is back.", "Deine früheren Daten wurden wiederhergestellt.").into(),
                         false => format!(
-                            "Your earlier data is back. Changed since, so it stays: {}.",
+                            "{} {}.",
+                            ui.text("Your earlier data is back. Changed since, so it stays:", "Deine früheren Daten wurden wiederhergestellt. Spätere Änderungen bleiben erhalten:"),
                             stay.join(", ")
                         ),
                     })
@@ -231,24 +267,47 @@ impl Panel {
     }
 }
 
-async fn read_file(file: &web_sys::File) -> Result<backup::Backup, String> {
+async fn read_file(file: &web_sys::File, ui: UiLanguage) -> Result<backup::Backup, String> {
     if file.size() > MAX_BYTES as f64 {
-        return Err(Refusal::TooLarge.message().into());
+        return Err(refusal(Refusal::TooLarge, ui).into());
     }
     let text = wasm_bindgen_futures::JsFuture::from(file.text())
         .await
-        .map_err(|_| "This file can’t be read. Nothing was changed.")?;
-    backup::read(&text.as_string().unwrap_or_default()).map_err(|error| error.message().into())
+        .map_err(|_| {
+            ui.text(
+                "This file can’t be read. Nothing was changed.",
+                "Die Datei kann nicht gelesen werden. Es wurde nichts geändert.",
+            )
+        })?;
+    backup::read(&text.as_string().unwrap_or_default()).map_err(|error| refusal(error, ui).into())
+}
+
+fn refusal(error: Refusal, ui: UiLanguage) -> &'static str {
+    let german = match error {
+        Refusal::Empty => "Die Datei ist leer. Es wurde nichts geändert.",
+        Refusal::TooLarge => "Die Datei ist zu groß für eine Sicherung. Es wurde nichts geändert.",
+        Refusal::NotABackup => "Die Datei ist keine Cast-Iron-Sicherung. Es wurde nichts geändert.",
+        Refusal::Damaged => "Die Sicherung ist beschädigt. Es wurde nichts geändert.",
+        Refusal::Newer => {
+            "Die Sicherung stammt aus einer neueren Version von Cast Iron. Aktualisiere die App, bevor du die Sicherung wiederherstellst. Es wurde nichts geändert."
+        }
+    };
+    ui.text(error.message(), german)
 }
 
 fn question_view(panel: Panel) -> AnyView {
     let (question, sheets) = (panel.question, panel.sheets);
+    let language = use_ui_language();
     let is_empty = move || {
         question.with(|question| (question.as_ref()).is_none_or(|q| q.plan.lines.is_empty()))
     };
     let title = move || match is_empty() {
-        true => "Nothing to restore",
-        false => "Restore this backup?",
+        true => language
+            .get()
+            .text("Nothing to restore", "Nichts wiederherzustellen"),
+        false => language
+            .get()
+            .text("Restore this backup?", "Diese Sicherung wiederherstellen?"),
     };
     let body = move || {
         let Some(Question {
@@ -260,8 +319,14 @@ fn question_view(panel: Panel) -> AnyView {
             return ().into_any();
         };
         let note = match (plan.lines.is_empty(), again) {
-            (true, _) => Some("Everything in this file is already here."),
-            (_, true) => Some("Your data has changed meanwhile. This is the new list."),
+            (true, _) => Some(language.get().text(
+                "Everything in this file is already here.",
+                "Alle Daten aus dieser Datei sind bereits vorhanden.",
+            )),
+            (_, true) => Some(language.get().text(
+                "Your data has changed meanwhile. This is the new list.",
+                "Deine Daten haben sich inzwischen geändert. Hier ist die aktualisierte Liste.",
+            )),
             _ => None,
         };
         let left_out = (!plan.left_out.is_empty()).then(|| {
@@ -271,7 +336,7 @@ fn question_view(panel: Panel) -> AnyView {
             )
         });
         let saved = fmt::day_month_year(&backup.date).map(|date| Line {
-            label: "Saved".into(),
+            label: language.get().text("Saved", "Gespeichert").into(),
             text: date,
         });
         let facts = saved.into_iter().chain(plan.lines);
@@ -289,14 +354,14 @@ fn question_view(panel: Panel) -> AnyView {
     let foot = move || {
         let close = on(move |_| sheets.close(Close::Done));
         if is_empty() {
-            return button("btn", "Close", close);
+            return button("btn", ui_words("Close", "Schließen"), close);
         }
         let (busy, restore) = (panel.busy, restore.clone());
         view! {
-            {button("btn", "Cancel", close)}
+            {button("btn", ui_words("Cancel", "Abbrechen"), close)}
             <button type="button" class="btn btn-primary tool-sheet-end"
                 aria-disabled=move || busy.get().then_some("true")
-                on:click=move |_| restore.clone().restore()>"Restore"</button>
+                on:click=move |_| restore.clone().restore()>{label("Restore", "Wiederherstellen")}</button>
         }
         .into_any()
     };
@@ -311,6 +376,7 @@ fn question_view(panel: Panel) -> AnyView {
 #[component]
 pub fn Backup(sheets: Sheets) -> impl IntoView {
     let app = use_app();
+    let language = use_ui_language();
     let panel = Panel {
         app,
         library: use_library(),
@@ -319,6 +385,7 @@ pub fn Backup(sheets: Sheets) -> impl IntoView {
         question: RwSignal::new(None),
         sheets,
         busy: RwSignal::new(false),
+        ui: language,
     };
     let file = NodeRef::<leptos::html::Input>::new();
     let (save, open, undo) = (panel.clone(), panel.clone(), panel.clone());
@@ -340,23 +407,29 @@ pub fn Backup(sheets: Sheets) -> impl IntoView {
         move || (app.restored.get()).filter(|_| shown.with(|shown| matches!(shown, Shown::Last)));
     let status = move || match shown.get() {
         Shown::Status(text) => text,
-        _ if last().is_some() => "Backup restored.".into(),
+        _ if last().is_some() => language
+            .get()
+            .text("Backup restored.", "Sicherung wiederhergestellt.")
+            .into(),
         _ => String::new(),
     };
     let undo = move || {
         let last = last()?;
         let undo = undo.clone();
         Some(view! {
-            <button type="button" class="text-btn" on:click=move |_| undo.clone().undo(last.clone())>"Undo"</button>
+            <button type="button" class="text-btn" on:click=move |_| undo.clone().undo(last.clone())>{label("Undo", "Rückgängig")}</button>
         })
     };
     let busy = derive(move || panel.busy.get());
     let none = derive(String::new);
-    let note = derive(|| {
+    let note = derive(move || {
+        let ui = language.get();
+        let backup = ui.text(BACKUP_NOTE, "Gespeicherte Suchen bleiben in diesem Browserprofil. Sie sind in Sicherungen nicht enthalten.");
         if SINGLE_FILE {
-            format!("{FILE_NOTE} {BACKUP_NOTE}")
+            let file = ui.text(FILE_NOTE, "Wenn du die Datei verschiebst oder umbenennst, kann der Browser deine Favoriten, Bücher und Werkzeuge vergessen.");
+            format!("{file} {backup}")
         } else {
-            BACKUP_NOTE.to_string()
+            backup.to_owned()
         }
     });
     let pick = on(move |()| {
@@ -366,13 +439,27 @@ pub fn Backup(sheets: Sheets) -> impl IntoView {
     });
     let save = on(move |()| save.clone().save());
     let list = rows(vec![
-        act("backup-save", "Save a backup", note, none, busy, save),
-        act(RESTORE, "Restore a backup", none, none, busy, pick),
+        act(
+            "backup-save",
+            ui_words("Save a backup", "Sicherung speichern"),
+            note,
+            none,
+            busy,
+            save,
+        ),
+        act(
+            RESTORE,
+            ui_words("Restore a backup", "Sicherung wiederherstellen"),
+            none,
+            none,
+            busy,
+            pick,
+        ),
     ]);
     data_section(
         view! {
             {list}
-            <input type="file" hidden accept=".json,application/json" aria-label="Backup file"
+            <input type="file" hidden accept=".json,application/json" aria-label=label("Backup file", "Sicherungsdatei")
                 node_ref=file on:change=chosen />
             <p class="undo-line share-status" role="status" id=STATUS tabindex="-1"
                 class:has-status=move || !status().is_empty()>

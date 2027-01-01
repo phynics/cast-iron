@@ -504,8 +504,8 @@ impl Step {
 
 /// Two to four short choices in one bar, under their name.
 pub(crate) fn segments(
-    name: impl Into<String>,
-    choices: &[&str],
+    name: impl Into<Words>,
+    choices: &[impl Clone + Into<Words>],
     value: Signal<usize>,
     set: Callback<usize>,
 ) -> AnyView {
@@ -516,10 +516,10 @@ pub(crate) fn segments(
 /// `segments` with a note below the name. `beside` puts the bar at the end of the line where there is
 /// room, for two short choices.
 pub(crate) fn segments_noted(
-    name: impl Into<String>,
+    name: impl Into<Words>,
     note: impl Into<Words>,
     beside: bool,
-    choices: &[&str],
+    choices: &[impl Clone + Into<Words>],
     value: Signal<usize>,
     set: Callback<usize>,
 ) -> AnyView {
@@ -533,31 +533,33 @@ pub(crate) fn segments_noted(
 
 fn segments_view(
     class: &'static str,
-    name: String,
+    name: Words,
     note: Words,
-    choices: &[&str],
+    choices: &[impl Clone + Into<Words>],
     value: Signal<usize>,
     set: Callback<usize>,
 ) -> AnyView {
     let group = own_id();
     let choices: Vec<_> = choices
         .iter()
+        .cloned()
         .enumerate()
         .map(|(index, choice)| {
             view! {
                 <label>
                     <input type="radio" name=group.clone() prop:checked=move || value.get() == index
                         on:change=move |_| set.run(index) />
-                    <span>{choice.to_string()}</span>
+                    <span>{words(choice)}</span>
                 </label>
             }
         })
         .collect();
     let id = own_id();
+    let spoken = name.clone();
     view! {
         // The note describes the choices and is no part of their name.
-        <fieldset class=class aria-label=name aria-describedby=id>
-            <legend>{name.clone()}<small id=id.clone()>{words(note)}</small></legend>
+        <fieldset class=class aria-label=move || spoken.get() aria-describedby=id>
+            <legend>{words(name)}<small id=id.clone()>{words(note)}</small></legend>
             <div>{choices}</div>
         </fieldset>
     }
