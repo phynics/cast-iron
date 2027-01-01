@@ -423,7 +423,7 @@ stops the job, and the previous site stays live.
 
    ```sh
    git diff --stat v1.8.8 FULL_MAIN_SHA -- crates/web crates/schema crates/search crates/sort web \
-     crates/xtask/src/single_file.rs Trunk.toml Cargo.toml Cargo.lock rust-toolchain.toml .cargo ':!crates/*/tests'
+     crates/xtask/src/single_file.rs Trunk.toml Cargo.toml Cargo.lock rust-toolchain.toml .cargo ':!crates/*/tests/*'
    ```
 
    When it lists a file, or when `prepared` says that files differ, do not use the file of CI: copy

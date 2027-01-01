@@ -8,17 +8,18 @@ Only the pull request that records a release edits this page ([releasing.md](rel
 
 | | |
 |---|---|
-| Version | [`v1.8.8`](https://github.com/phynics/cast-iron/releases/tag/v1.8.8), published 2027-01-01 |
-| Commit | `74e5464f61e51bfc6b599b58821c16f75772358b`, the tip of `release` |
-| Corpus | `phynics/cast-iron-data` tag `v1.2.9`, corpus format 4 |
-| Content version | `v7911f0dbc4507f5b` |
-| Library | 32,349 entries, 445 publications, 445 books |
+| App | [`v1.8.8`](https://github.com/phynics/cast-iron/releases/tag/v1.8.8), published 2027-01-01 from `74e5464f61e51bfc6b599b58821c16f75772358b` |
+| Library | [`library-v1.2.10`](https://github.com/phynics/cast-iron/releases/tag/library-v1.2.10), published 2027-01-01 |
+| Commit | `25ac4e20433de2fa3c9f3234bd2da544b0d34510`, the tip of `release` |
+| Corpus | `phynics/cast-iron-data` tag `v1.2.10`, corpus format 4 |
+| Content version | `v79a287bc5d3577e5` |
+| Contents | 32,349 entries, 445 publications, 445 books |
 | Formats | `SCHEMA_VERSION` 11, `INDEX_FORMAT_VERSION` 3 |
-| Checks | [Release entry](status/2027-01-01-release-1-8-8.md) covers CI, Pages, upgrade and live checks |
+| Checks | The entries of the [library release](status/2027-01-01-library-release-v1-2-10.md) and the [app release](status/2027-01-01-release-1-8-8.md) cover CI, Pages, upgrade and live checks |
 
-In Settings, open **About Cast Iron**, choose **Check now**, then **Reload app**.
-If the library is older than v1.2.9, choose **Check now** again and **Download library update**. Check
-that the app shows 1.8.8 and the library shows v1.2.9.
+In Settings, open **About Cast Iron**, choose **Check now**, then **Reload app** if it is offered.
+If the library is older than v1.2.10, choose **Check now** again and **Download library update**. Check
+that the app shows 1.8.8 and the library shows v1.2.10.
 
 The [feature freeze](decisions/2026-12-29-feature-freeze.md) is in effect.
 Only fixes and small improvements land while we prepare for the Golden Release.
