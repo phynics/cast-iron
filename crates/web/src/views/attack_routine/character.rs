@@ -2,6 +2,7 @@
 
 use super::*;
 use crate::attack_routine::signed;
+use crate::ui_language::use_ui_language;
 use crate::views::tool::ui;
 
 /// `BAB +6 · STR +4 · DEX +2`, with the monk level before it.
@@ -20,6 +21,7 @@ pub(super) fn values_line(sheet: &Worksheet) -> String {
 
 /// The rows of the values. They also stand on the page until the reader has entered them.
 pub(super) fn values(page: Page) -> AnyView {
+    let language = use_ui_language();
     let sheet = page.session.sheet;
     let monk = read(sheet, |s| s.who.flurry != Flurry::None);
     let other = read(sheet, |s| s.who.flurry == Flurry::None);
@@ -75,12 +77,20 @@ pub(super) fn values(page: Page) -> AnyView {
         )
         .view(),
         Row::open(ui("Size", "Größe"), page.opens(size_sheet))
-            .value(read(sheet, |s| s.who.size.label().to_string()))
+            .value(derive(move || {
+                sheet.with(|s| {
+                    language
+                        .get()
+                        .text(s.who.size.label(), german_size(s.who.size))
+                        .to_owned()
+                })
+            }))
             .view(),
     ])
 }
 
 pub(super) fn character_sheet(page: Page) -> AnyView {
+    let language = use_ui_language();
     let sheet = page.session.sheet;
     // The list is seen now, also when nothing gets a tick.
     if !sheet.with_untracked(|s| s.who.has.seen) {
@@ -127,7 +137,14 @@ pub(super) fn character_sheet(page: Page) -> AnyView {
             ui("Two-weapon feats", "Talente für den Kampf mit zwei Waffen"),
             page.opens(fighting_sheet),
         )
-        .value(read(sheet, |s| s.who.fighting.label().to_string()))
+        .value(derive(move || {
+            sheet.with(|s| {
+                language
+                    .get()
+                    .text(s.who.fighting.label(), german_fighting(s.who.fighting))
+                    .to_owned()
+            })
+        }))
         .view(),
         Row::switch(
             ui("3+ ranks in Acrobatics", "Mindestens 3 Ränge in Akrobatik"),
@@ -150,7 +167,14 @@ pub(super) fn character_sheet(page: Page) -> AnyView {
             ui("Flurry of blows", "Schlaghagel"),
             page.opens(flurry_sheet),
         )
-        .value(read(sheet, |s| s.who.flurry.label().to_string()))
+        .value(derive(move || {
+            sheet.with(|s| {
+                language
+                    .get()
+                    .text(s.who.flurry.label(), german_flurry(s.who.flurry))
+                    .to_owned()
+            })
+        }))
         .view(),
         Row::switch(
             ui("Spell Combat", "Zauberkampf"),
@@ -197,6 +221,14 @@ fn german_fighting(fighting: Fighting) -> &'static str {
         Fighting::Basic => "Kampf mit zwei Waffen",
         Fighting::Improved => "Verbesserter Kampf mit zwei Waffen",
         Fighting::Greater => "Mächtiger Kampf mit zwei Waffen",
+    }
+}
+
+fn german_flurry(flurry: Flurry) -> &'static str {
+    match flurry {
+        Flurry::None => "Kein Schlaghagel",
+        Flurry::Original => "Mönch",
+        Flurry::Unchained => "Entfesselter Mönch",
     }
 }
 
@@ -293,11 +325,7 @@ pub(super) fn flurry_sheet(page: Page) -> AnyView {
     let classes = Choices {
         all: Flurry::ALL,
         name: Flurry::label,
-        german: |flurry| match flurry {
-            Flurry::None => "Kein Schlaghagel",
-            Flurry::Original => "Mönch",
-            Flurry::Unchained => "Entfesselter Mönch",
-        },
+        german: german_flurry,
         note: |_| String::new(),
         get: |s| s.who.flurry,
         set: |s, flurry| {

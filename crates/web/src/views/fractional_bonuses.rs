@@ -313,11 +313,20 @@ fn class_row(page: Page, id: u32) -> AnyView {
     let session = page.session;
     let name = session.of(id, |row| row.shown_name().to_string());
     let counted = session.of(id, |row| row.counted().is_some());
+    let reading = move_ui("Reading the class table…", "Klassentabelle wird geladen …");
+    let failed = move_ui(
+        "Couldn’t read the class table. Choose how it advances.",
+        "Klassentabelle konnte nicht gelesen werden. Wähle die Steigerung aus.",
+    );
+    let excluded = move_ui(
+        "Not counted: choose how it advances",
+        "Nicht eingerechnet: Wähle die Steigerung aus",
+    );
     let note = derive(move || match (counted.get(), session.read_of(id)) {
         (true, _) => "",
-        (false, Some(false)) => "Reading the class table…",
-        (false, Some(true)) => "Couldn’t read the class table. Choose how it advances.",
-        (false, None) => "Not counted: choose how it advances",
+        (false, Some(false)) => reading(),
+        (false, Some(true)) => failed(),
+        (false, None) => excluded(),
     });
     let is_below = derive(move || page.wide.get() && session.below.get() == Some(id));
     let press = move |event: web_sys::MouseEvent| {

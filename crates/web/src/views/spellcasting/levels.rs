@@ -4,6 +4,7 @@
 use super::numbers::level_id;
 use super::spell::Act;
 use super::*;
+use crate::ui_language::{UiLanguage, use_ui_language};
 use crate::views::tool::{ui, words};
 
 pub(super) fn levels(page: Page) -> AnyView {
@@ -27,11 +28,20 @@ fn classes_at(page: Page, number: u8) -> Signal<Vec<u32>> {
     })
 }
 
+fn heading(number: u8, language: UiLanguage) -> String {
+    match (language, number) {
+        (UiLanguage::English, _) => level_name(number),
+        (UiLanguage::German, 0) => "Zaubertricks".into(),
+        (UiLanguage::German, number) => format!("{number}. Grad"),
+    }
+}
+
 fn level(page: Page, number: u8) -> AnyView {
     let several = page.of(Worksheet::is_multiclass);
+    let language = use_ui_language();
     view! {
         <section class="cast-level" aria-labelledby=level_id(number) data-several=move || several.get().then_some("")>
-            <h2 id=level_id(number) tabindex="-1">{level_name(number)}</h2>
+            <h2 id=level_id(number) tabindex="-1">{move || heading(number, language.get())}</h2>
             {keyed(classes_at(page, number), move |class_id| group(page, class_id, number))}
         </section>
     }
@@ -42,6 +52,7 @@ fn level(page: Page, number: u8) -> AnyView {
 fn group(page: Page, class_id: u32, number: u8) -> AnyView {
     let session = page.session;
     let name = page.class_label(class_id);
+    let language = use_ui_language();
     let one_name = move || {
         let class = name.get();
         let class = if class.is_empty() {
@@ -49,7 +60,7 @@ fn group(page: Page, class_id: u32, number: u8) -> AnyView {
         } else {
             format!("{class}, ")
         };
-        format!("{class}{}", level_name(number))
+        format!("{class}{}", heading(number, language.get()))
     };
     // Share the slot summary type with the numbers at the top of the worksheet.
     let pool = page.of(move |sheet| {
@@ -98,27 +109,36 @@ fn group(page: Page, class_id: u32, number: u8) -> AnyView {
     };
     // A signed button where the words have no room. It stays while it can do nothing, so that a press
     // moves nothing and keeps the focus.
-    let count = |name: &'static str,
+    let count = |name: (&'static str, &'static str),
                  sign: &'static str,
                  idle: Signal<bool>,
                  press: Callback<()>| {
+        let language = use_ui_language();
+        let label = move || language.get().text(name.0, name.1);
         view! {
             <button type="button" class="text-btn cast-count" hidden=move || pool.get().is_none()
                 aria-disabled=move || idle.get().then_some("true")
-                aria-label=move || format!("{name}, {}", one_name()) on:click=move |_| press.run(())>
-                <span>{name}</span><span aria-hidden="true">{sign}</span>
+                aria-label=move || format!("{}, {}", label(), one_name()) on:click=move |_| press.run(())>
+                <span>{label}</span><span aria-hidden="true">{sign}</span>
             </button>
         }
         .into_fresh()
+    };
+    let change = move || {
+        let name = one_name();
+        match language.get() {
+            UiLanguage::English => format!("Change {name}"),
+            UiLanguage::German => format!("{name} ändern"),
+        }
     };
     view! {
         <div class="cast-group">
             <div class="cast-group-head">
                 <h3 hidden=move || name.with(String::is_empty)>{words(name)}</h3>
-                {count("Use one", "−", is_full, on(use_one))}
-                {count("Restore one", "+", is_whole, on(restore))}
+                {count(("Use one", "Einen verbrauchen"), "−", is_full, on(use_one))}
+                {count(("Restore one", "Einen wiederherstellen"), "+", is_whole, on(restore))}
                 <button type="button" class="text-btn"
-                    aria-label=move || format!("Change {}", one_name()) on:click=open>{words(ui("Change", "Ändern"))}</button>
+                    aria-label=change on:click=open>{words(ui("Change", "Ändern"))}</button>
             </div>
             <p class="tool-note">{words(known)}</p>
             <div class="tool-rows">
@@ -171,9 +191,22 @@ fn row(page: Page, target: Target) -> AnyView {
         let press = move |event: web_sys::MouseEvent| {
             page.press(target, pressed(&event), true);
         };
+        let language = use_ui_language();
+        let action = move || {
+            let action = act.get();
+            language.get().text(action.label(), match action {
+                Act::Free => "",
+                Act::Cast(_) | Act::Full => "Wirken",
+                Act::Restore => "Wiederherstellen",
+                Act::Prepare => "Vorbereiten",
+            })
+        };
         let more = move || match act.get() {
-            Act::Cast(level) if level != target.number => format!("{} slot", ordinal(level)),
-            Act::Full => "No slot left".into(),
+            Act::Cast(level) if level != target.number => match language.get() {
+                UiLanguage::English => format!("{} slot", ordinal(level)),
+                UiLanguage::German => format!("Zauberplatz des {level}. Grades"),
+            },
+            Act::Full => language.get().text("No slot left", "Kein Zauberplatz frei").into(),
             _ => String::new(),
         };
         let giving = move || page.giving.get() == Some(target);
@@ -184,11 +217,11 @@ fn row(page: Page, target: Target) -> AnyView {
                 aria-expanded=move || (target.replaces && page.wide.get()).then(|| giving().to_string())
                 aria-label=move || {
                     let more = more();
-                    let name = format!("{} {}", act.get().label(), title.get());
+                    let name = format!("{} {}", action(), title.get());
                     if more.is_empty() { name } else { format!("{name}, {more}") }
                 }
                 on:click=press>
-                <span>{move || act.get().label()}</span>
+                <span>{action}</span>
                 <small>{more}</small>
             </button>
         }
@@ -269,6 +302,7 @@ fn join(names: &[String]) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::ui_language::{UiLanguage, use_ui_language};
 
     #[test]
     fn the_line_of_cantrips_names_two() {

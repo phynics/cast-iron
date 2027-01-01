@@ -2,6 +2,7 @@
 
 use super::*;
 use crate::attack_routine::signed;
+use crate::ui_language::use_ui_language;
 use crate::views::tool::{move_ui, ui, words};
 
 const TURN: &str = "attack-turn";
@@ -32,7 +33,20 @@ pub(super) fn turn(page: Page) -> AnyView {
         ui("Spellstrike", "Zauberschlag"),
         page.opens(spellstrike_sheet),
     )
-    .value(read(sheet, |s| s.combat.spellstrike.label().to_string()))
+    .value(derive({
+        let language = use_ui_language();
+        move || {
+            sheet.with(|s| {
+                language
+                    .get()
+                    .text(
+                        s.combat.spellstrike.label(),
+                        german_spellstrike(s.combat.spellstrike),
+                    )
+                    .to_owned()
+            })
+        }
+    }))
     .note(read(sheet, |s| {
         let free = s.grip() == Grip::One;
         if free { "" } else { "Needs a free hand" }.to_string()
@@ -64,7 +78,17 @@ pub(super) fn turn(page: Page) -> AnyView {
     );
     let list = rows(vec![
         Row::open(ui("Routine", "Angriffsfolge"), page.opens(routine_sheet))
-            .value(read(sheet, |s| s.routine.label().to_string()))
+            .value(derive({
+                let language = use_ui_language();
+                move || {
+                    sheet.with(|s| {
+                        language
+                            .get()
+                            .text(s.routine.label(), german_routine(s.routine))
+                            .to_owned()
+                    })
+                }
+            }))
             .view(),
         when(
             read(sheet, Worksheet::has_ki),
@@ -250,7 +274,17 @@ pub(super) fn setup(page: Page) -> AnyView {
             .view()
     };
     let grip = Row::open(ui("Grip", "Griff"), page.opens(grip_sheet))
-        .value(read(sheet, |s| s.grip().label().to_string()))
+        .value(derive({
+            let language = use_ui_language();
+            move || {
+                sheet.with(|s| {
+                    language
+                        .get()
+                        .text(s.grip().label(), german_grip(s.grip()))
+                        .to_owned()
+                })
+            }
+        }))
         .note(read(sheet, |s| {
             s.grip_note().unwrap_or_default().to_string()
         }));
@@ -360,8 +394,8 @@ pub(super) fn setup(page: Page) -> AnyView {
 /// The choices of one value of the worksheet, as a sheet.
 fn picks<T: Copy + PartialEq + Send + Sync + 'static>(
     page: Page,
-    title: &'static str,
-    all: Vec<(T, &'static str)>,
+    title: Signal<String>,
+    all: Vec<(T, Signal<String>)>,
     get: fn(&Worksheet) -> T,
     set: fn(&mut Worksheet, T),
 ) -> AnyView {
@@ -380,12 +414,40 @@ fn picks<T: Copy + PartialEq + Send + Sync + 'static>(
     (page.sheets).frame(words(title), page.short_result(), body, page.sheets.done())
 }
 
+fn german_routine(routine: Routine) -> &'static str {
+    match routine {
+        Routine::Full => "Voller Angriff",
+        Routine::Natural => "Natürliche Angriffe",
+        Routine::Single => "Einzelangriff",
+        Routine::Original | Routine::Unchained => "Schlaghagel",
+        Routine::SpellCombat => "Zauberkampf",
+    }
+}
+
+fn german_spellstrike(strike: Spellstrike) -> &'static str {
+    match strike {
+        Spellstrike::None => "Kein Zauberschlag",
+        Spellstrike::Before => "Vor den Waffenangriffen",
+        Spellstrike::After => "Nach den Waffenangriffen",
+    }
+}
+
+fn german_grip(grip: Grip) -> &'static str {
+    match grip {
+        Grip::One => "Einhändig",
+        Grip::Two => "Zweihändig",
+        Grip::Pair => "Zwei Waffen",
+    }
+}
+
 fn routine_sheet(page: Page) -> AnyView {
     let routines = page.session.sheet.with_untracked(Worksheet::routines);
-    let all = routines.into_iter().map(|item| (item, item.label()));
+    let all = routines
+        .into_iter()
+        .map(|item| (item, ui(item.label(), german_routine(item))));
     picks(
         page,
-        "Routine",
+        ui("Routine", "Angriffsfolge"),
         all.collect(),
         |s| s.routine,
         Worksheet::choose_routine,
@@ -393,10 +455,12 @@ fn routine_sheet(page: Page) -> AnyView {
 }
 
 fn spellstrike_sheet(page: Page) -> AnyView {
-    let all = Spellstrike::ALL.iter().map(|&item| (item, item.label()));
+    let all = Spellstrike::ALL
+        .iter()
+        .map(|&item| (item, ui(item.label(), german_spellstrike(item))));
     picks(
         page,
-        "Spellstrike",
+        ui("Spellstrike", "Zauberschlag"),
         all.collect(),
         |s| s.combat.spellstrike,
         |s, choice| s.combat.spellstrike = choice,
@@ -404,10 +468,12 @@ fn spellstrike_sheet(page: Page) -> AnyView {
 }
 
 fn grip_sheet(page: Page) -> AnyView {
-    let all = Grip::ALL.iter().map(|&item| (item, item.label()));
+    let all = Grip::ALL
+        .iter()
+        .map(|&item| (item, ui(item.label(), german_grip(item))));
     picks(
         page,
-        "Grip",
+        ui("Grip", "Griff"),
         all.collect(),
         Worksheet::grip,
         Worksheet::set_grip,

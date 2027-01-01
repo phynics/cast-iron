@@ -9,7 +9,7 @@ use crate::encounter::saved::{
     Away, Creature, Encounter, Encounters, Found, MAX_CHARACTERS, MAX_NUMBER, Outcome, range_text,
     rating_text, ratings,
 };
-use crate::encounter::{Budget, Cr, Difficulty, Level};
+use crate::encounter::{Budget, Cr, Difficulty, Level, ToGoal};
 use crate::fmt::count;
 use crate::library::{Library, use_library};
 use crate::route::Route;
@@ -324,7 +324,37 @@ fn result(page: Page) -> AnyView {
             },
         })
     };
-    let of = move |get: fn(&Outcome) -> String| words(derive(move || result.with(get)));
+    let xp_text = move || {
+        result.with(|outcome| match language.get() {
+            UiLanguage::English => outcome.xp_text(),
+            UiLanguage::German => {
+                let (total, uncounted, each) = outcome.xp_amounts();
+                let total = count(total);
+                match (uncounted, each) {
+                    (0, Some(each)) => format!("{total} EP · {} pro Charakter", count(each)),
+                    (0, None) => format!("{total} EP"),
+                    (uncounted, _) => format!("{total} EP · {uncounted} nicht eingerechnet"),
+                }
+            }
+        })
+    };
+    let toward = move || {
+        result.with(|outcome| match language.get() {
+            UiLanguage::English => outcome.toward(),
+            UiLanguage::German => {
+                outcome
+                    .goal_progress()
+                    .map_or_else(String::new, |(goal, progress)| {
+                        let goal = german_budget(goal);
+                        match progress {
+                            ToGoal::Left(0) => format!("Genau {goal}"),
+                            ToGoal::Left(left) => format!("{} EP bis {goal}", count(left)),
+                            ToGoal::Over(over) => format!("{} EP über {goal}", count(over)),
+                        }
+                    })
+            }
+        })
+    };
     let none = derive(move || result.with(|result| result.difficulty().is_none()));
     let budgets = Budget::ALL.map(|budget| {
         let xp = derive(move || match result.get().apl {
@@ -355,8 +385,8 @@ fn result(page: Page) -> AnyView {
                 aria-haspopup="dialog" on:click=sum>
                 <b>{difficulty}</b>" "
                 <b>{move || result.with(|outcome| format!("{} {}", rating(), outcome.cr().map_or("—", Cr::label)))}{icons::chevron_right("tool-row-chevron")}</b>" "
-                <span>{of(Outcome::xp_text)}</span>" "
-                <span>{of(Outcome::toward)}</span>
+                <span>{xp_text}</span>" "
+                <span>{toward}</span>
             </button>
             <div class="encounter-budgets" role="group" aria-label=move_ui("Goal", "Ziel")>{Vec::from(budgets)}</div>
         </section>
