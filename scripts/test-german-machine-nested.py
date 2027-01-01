@@ -51,6 +51,12 @@ class Machine(unittest.TestCase):
         self.assertEqual(body[0]["content"], [
             {"type": "emphasis", "content": [{"type": "text", "text": "Glocke"}]}])
 
+    def test_distance_unit_spelling(self):
+        self.assertTrue(M["valid"]("Speed 30 feet", "Bewegungsrate 30 Fuß"))
+        self.assertFalse(M["valid"]("Speed 30 feet", "Bewegungsrate 20 Fuß"))
+        self.assertFalse(M["valid"]("Speed 30 feet", "Bewegungsrate 30 Meter"))
+        self.assertFalse(M["valid"]("Speed 30 feet", "Bewegungsrate 30"))
+
     def test_terminology_and_dice(self):
         cache = M["Cache"](self.cache.db, "fixture", {}, {"feat": "Talent"})
         cache.text("Choose a feat.", True)
