@@ -172,7 +172,8 @@ def read_tree(tree, source, corpus_tag, candidates, excluded):
         provenance["notice_text"] = notices[meta["notice"]]
         require(all(isinstance(value, str) and value.strip() for value in provenance.values()),
                 f"invalid provenance for {target}")
-        fields = fields_of(decode(body))
+        fields = WORKBENCH["german_fields"](decode(body))
+        require(fields, f"empty overlay for {target}")
         for field, origin_source, origin, issue in source_fields(
             source, target, meta, provenance, notices, fields, corpus_tag
         ):
