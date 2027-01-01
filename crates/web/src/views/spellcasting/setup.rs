@@ -1,6 +1,7 @@
 //! What changes between the days of play: the classes with their slots, and the ways to the other
 //! sheets. The first visit is the form of a class on the page.
 
+use crate::views::tool::{move_ui, ui, words};
 use std::sync::Arc;
 
 use super::forms::Form;
@@ -21,11 +22,13 @@ pub(super) fn setup(page: Page) -> AnyView {
     let class_row = move |id| {
         let open = move |opener| open_class(page, id, opener);
         let value = page.of_class(id, CasterClass::summary_label);
-        Row::open("Class", on(open)).value(value).view()
+        Row::open(ui("Class", "Klasse"), on(open))
+            .value(value)
+            .view()
     };
     let swaps_row = move |id| {
         let open = move |opener| swaps::open(page, id, opener);
-        Row::open("Spontaneous casting", on(open))
+        Row::open(ui("Spontaneous casting", "Spontanes Zaubern"), on(open))
             .note(page.class_label(id))
             .value(page.of(move |sheet| swaps::summary(sheet, id)))
             .view()
@@ -39,13 +42,13 @@ pub(super) fn setup(page: Page) -> AnyView {
     let copies = move |opener| keep::open_copies(page, opener);
     view! {
         <section class="cast-setup" aria-labelledby="cast-setup">
-            <h2 id="cast-setup">"Setup"</h2>
+            <h2 id="cast-setup">{words(ui("Setup", "Einrichtung"))}</h2>
             {rows(vec![
                 keyed(classes, class_row),
                 keyed(with_swaps, swaps_row),
-                when(has_book, vec![Row::open("Spellbook", on(book)).value(page.of(keep::book_size)).view()]),
-                when(can_add, vec![Row::open("Add a class", on(add)).calls(true).view()]),
-                Row::open("Copy, import, reset", on(copies)).view(),
+                when(has_book, vec![Row::open(ui("Spellbook", "Zauberbuch"), on(book)).value(page.of(keep::book_size)).view()]),
+                when(can_add, vec![Row::open(ui("Add a class", "Klasse hinzufügen"), on(add)).calls(true).view()]),
+                Row::open(ui("Copy, import, reset", "Kopieren, importieren, zurücksetzen"), on(copies)).view(),
             ])}
         </section>
     }
@@ -348,19 +351,22 @@ fn fields(page: Page) -> Vec<AnyView> {
         page.sheets.open(sheet, opener);
     };
     let first = rows(vec![
-        choice("Class", labels, at, on(choose)),
+        choice(ui("Class", "Klasse"), labels, at, on(choose)),
         step(
-            "Level",
+            ui("Level", "Stufe"),
             of(page, |form| i32::from(form.draft.level)),
             set(page, |draft, level: i32| draft.level = level as u8),
         )
         .count(if start.level == 0 && !is_new { 0 } else { 1 }, 20)
         .view(),
         score.count(0, 99).blank(10).view(),
-        Row::open("Slots for each level", on(by_hand))
-            .note(of(page, slots_note))
-            .value(of(page, slots_line))
-            .view(),
+        Row::open(
+            ui("Slots for each level", "Zauberplätze pro Grad"),
+            on(by_hand),
+        )
+        .note(of(page, slots_note))
+        .value(of(page, slots_line))
+        .view(),
     ]);
     let styles = Style::ALL.map(Style::label);
     let style = of(page, |form| {
@@ -379,7 +385,7 @@ fn fields(page: Page) -> Vec<AnyView> {
     });
     let more = rows(vec![
         segments_noted(
-            "Casting",
+            ui("Casting", "Zauberwirken"),
             style_note,
             false,
             &styles,
@@ -391,20 +397,23 @@ fn fields(page: Page) -> Vec<AnyView> {
         when(
             individual,
             vec![choice(
-                "Domain, school or spirit slot",
+                ui(
+                    "Domain, school or spirit slot",
+                    "Platz für Domäne, Schule oder Geist",
+                ),
                 derive(move || kinds.clone()),
                 kind,
                 set_kind,
             )],
         ),
         Row::switch(
-            "Cantrips",
+            ui("Cantrips", "Zaubertricks"),
             of(page, |form| form.draft.cantrips),
             set(page, |draft, on| draft.cantrips = on),
         )
         .view(),
         Row::switch(
-            "Spellbook",
+            ui("Spellbook", "Zauberbuch"),
             of(page, |form| form.draft.book),
             set(page, ClassDraft::choose_book),
         )
@@ -426,7 +435,7 @@ fn fields(page: Page) -> Vec<AnyView> {
             parts.extend(draft.cantrips.then(|| "cantrips".to_string()));
             parts.join(", ")
         });
-        fold("More", note, false, vec![more])
+        fold(ui("More", "Mehr"), note, false, vec![more])
     } else {
         more
     };
@@ -481,7 +490,9 @@ fn class_form(page: Page) -> AnyView {
     let actions = id.map(|_| {
         when(
             several,
-            vec![rows(vec![Row::act("Remove class", on(remove)).view()])],
+            vec![rows(vec![
+                Row::act(ui("Remove class", "Klasse entfernen"), on(remove)).view(),
+            ])],
         )
     });
     let save = move |()| {
@@ -500,7 +511,7 @@ fn class_form(page: Page) -> AnyView {
     let title = if id.is_some() {
         words(name)
     } else {
-        words("Add a class")
+        words(ui("Add a class", "Klasse hinzufügen"))
     };
     (page.sheets).form(title, words(of(page, slots_line)), body, on(save))
 }
@@ -563,14 +574,14 @@ fn by_hand_sheet(page: Page) -> AnyView {
         when(
             has_table,
             vec![rows(vec![
-                Row::act("Take the slots of the class table", on(follow)).view(),
+                Row::act(ui("Take the slots of the class table", "Zauberplätze aus der Klassentabelle übernehmen"), on(follow)).view(),
             ])],
         ),
-        view! { <p class="tool-note">"A slot that holds a spell or is used stays."</p> }
+        view! { <p class="tool-note">{words(ui("A slot that holds a spell or is used stays.", "Belegte und verbrauchte Zauberplätze bleiben erhalten."))}</p> }
             .into_fresh(),
     ];
     (page.sheets).frame(
-        words("Slots for each level"),
+        words(ui("Slots for each level", "Zauberplätze pro Grad")),
         words(of(page, |form| {
             format!("{} {}", form.draft.shown_name(), form.draft.level.max(1))
         })),
@@ -604,9 +615,15 @@ pub(super) fn first_visit(page: Page) -> AnyView {
         when(
             derive(move || !previous.with(String::is_empty)),
             vec![
-                Row::act("Restore the previous worksheet", on(restore))
-                    .note(previous)
-                    .view(),
+                Row::act(
+                    ui(
+                        "Restore the previous worksheet",
+                        "Vorherigen Zauberbogen wiederherstellen",
+                    ),
+                    on(restore),
+                )
+                .note(previous)
+                .view(),
             ],
         ),
     ]);
@@ -615,7 +632,7 @@ pub(super) fn first_visit(page: Page) -> AnyView {
         <div class="cast-main cast-first">
             <form novalidate on:submit=create>
                 {fields(page)}
-                <button type="submit" class="btn btn-primary">"Create"</button>
+                <button type="submit" class="btn btn-primary">{words(ui("Create", "Erstellen"))}</button>
             </form>
             {others}
         </div>
@@ -638,7 +655,7 @@ fn page_numbers(page: Page) -> AnyView {
         });
         let cells: Vec<_> = cells.collect();
         view! {
-            <section class="cast-numbers" aria-label="Slots for each level" data-classes="1"
+            <section class="cast-numbers" aria-label=move_ui("Slots for each level", "Zauberplätze pro Grad") data-classes="1"
                 data-many=(count > 4).then_some("") style:--levels=count.to_string()
                 style:--half=count.div_ceil(2).to_string()>
                 <div class="cast-line">{cells}</div>

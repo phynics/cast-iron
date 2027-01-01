@@ -4,6 +4,7 @@
 use super::numbers::level_id;
 use super::spell::Act;
 use super::*;
+use crate::views::tool::{ui, words};
 
 pub(super) fn levels(page: Page) -> AnyView {
     let numbers = page.of(|sheet| {
@@ -117,7 +118,7 @@ fn group(page: Page, class_id: u32, number: u8) -> AnyView {
                 {count("Use one", "−", is_full, on(use_one))}
                 {count("Restore one", "+", is_whole, on(restore))}
                 <button type="button" class="text-btn"
-                    aria-label=move || format!("Change {}", one_name()) on:click=open>"Change"</button>
+                    aria-label=move || format!("Change {}", one_name()) on:click=open>{words(ui("Change", "Ändern"))}</button>
             </div>
             <p class="tool-note">{words(known)}</p>
             <div class="tool-rows">
@@ -202,7 +203,7 @@ fn row(page: Page, target: Target) -> AnyView {
                 page.giving.set(None);
                 focus_id(&cast_id(target));
             };
-            let head = view! { <p class="cast-give-head">"Give up"</p> };
+            let head = view! { <p class="cast-give-head">{words(ui("Give up", "Aufgeben"))}</p> };
             view! { <div class="cast-give">{head}{spell::to_give(page, target, on(move |()| done()))}</div> }
                 .into_fresh()
         })
@@ -247,7 +248,12 @@ fn cantrips(page: Page) -> AnyView {
     };
     when(
         any,
-        vec![fold("Cantrips", line, false, vec![content.into_fresh()])],
+        vec![fold(
+            ui("Cantrips", "Zaubertricks"),
+            line,
+            false,
+            vec![content.into_fresh()],
+        )],
     )
 }
 

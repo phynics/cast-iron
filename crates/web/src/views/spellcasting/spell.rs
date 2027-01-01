@@ -1,5 +1,6 @@
 //! One spell: what a press does with it, its rules, and what it takes in the place of a prepared one.
 
+use crate::views::tool::{ui, words};
 use cast_iron_schema::{Block, Inline, StatRow};
 
 use super::*;
@@ -205,12 +206,12 @@ impl Page {
             let done = on(move |()| self.sheets.close_all(Close::Done));
             let foot = vec![button(
                 "btn",
-                "Cancel",
+                ui("Cancel", "Abbrechen"),
                 on(move |_| self.sheets.close(Close::Done)),
             )];
             (self.sheets).frame(
                 words(self.title_of(target)),
-                words("Give up"),
+                words(ui("Give up", "Aufgeben")),
                 vec![to_give(self, target, done)],
                 foot,
             )
@@ -316,7 +317,8 @@ pub(super) fn page_link(page: Page, spell: &EntryId) -> AnyView {
             route::push_flagged(&to, FROM_WORKSHEET);
         }
     };
-    let link = has_page.then(|| Row::link("Open the spell page", href).click(on(click)));
+    let link = has_page
+        .then(|| Row::link(ui("Open the spell page", "Zauberseite öffnen"), href).click(on(click)));
     link.map(Row::view).into_any()
 }
 
@@ -350,7 +352,13 @@ fn parts(page: Page, target: Target, slot: RwSignal<u8>) -> Vec<AnyView> {
         rows(vec![
             when(
                 can_change,
-                vec![Row::open("Change this slot", on(change)).view()],
+                vec![
+                    Row::open(
+                        ui("Change this slot", "Diesen Zauberplatz ändern"),
+                        on(change),
+                    )
+                    .view(),
+                ],
             ),
             link.into_any(),
         ]),
@@ -402,7 +410,12 @@ fn slot_choice(page: Page, target: Target, slot: RwSignal<u8>) -> AnyView {
             });
             choices
         });
-        rows(vec![choice("Slot", choices, chosen, set)])
+        rows(vec![choice(
+            ui("Slot", "Zauberplatz"),
+            choices,
+            chosen,
+            set,
+        )])
     })
 }
 
@@ -450,7 +463,7 @@ fn spell_sheet(page: Page, target: Target) -> AnyView {
     let slot = RwSignal::new(target.number);
     let close = move || page.sheets.close(Close::Done);
     let foot = vec![
-        button("btn", "Close", on(move |_| close())),
+        button("btn", ui("Close", "Schließen"), on(move |_| close())),
         act_button(page, target, slot, close),
     ];
     (page.sheets).frame(
@@ -487,7 +500,7 @@ pub(super) fn panel(page: Page) -> AnyView {
                 </div>
                 <div class="cast-spell-body">{parts(page, target, slot)}</div>
                 <div class="cast-spell-foot">
-                    {button("btn", "Close", on(close))}
+                    {button("btn", ui("Close", "Schließen"), on(close))}
                     {act_button(page, target, slot, || {})}
                 </div>
             </section>
@@ -504,9 +517,9 @@ pub(super) fn rules(page: Page, spell: EntryId) -> AnyView {
     let entry = util::local_resource(async move { loader.entry(&id).await });
     live_local(move || {
         entry.with(|state| match state {
-            None => view! { <p role="status">"Loading the spell…"</p> }.into_any(),
+            None => view! { <p role="status">{words(ui("Loading the spell…", "Zauber wird geladen …"))}</p> }.into_any(),
             Some(Err(_)) => {
-                view! { <p class="notice">"This library has no rules for the spell."</p> }.into_any()
+                view! { <p class="notice">{words(ui("This library has no rules for the spell.", "Dieser Zauber hat keinen Regeleintrag in der Bibliothek."))}</p> }.into_any()
             }
             Some(Ok(entry)) => {
                 let (statistics, lists) = statistics(entry);

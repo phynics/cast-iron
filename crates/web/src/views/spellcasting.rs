@@ -1,6 +1,7 @@
 //! Spellcasting: the slots that are left on top, one row for each prepared slot or known spell, and
 //! what changes between the days of play below them. The worksheet is saved.
 
+use crate::views::tool::{ui, words};
 use std::collections::BTreeMap;
 use std::rc::Rc;
 
@@ -14,7 +15,7 @@ use crate::views::crumbs::{Crumb, Crumbs};
 use crate::views::fresh::IntoFresh;
 use crate::views::icons;
 use crate::views::tool::*;
-use crate::views::util::{effect, set_title};
+use crate::views::util::effect;
 
 mod forms;
 mod keep;
@@ -76,7 +77,7 @@ pub fn back_link() -> impl IntoView {
                     ev.prevent_default();
                     route::go_back();
                 }
-            }>{icons::arrow_left("worksheet-link-icon")}<span>"Back to Spellcasting"</span></a>
+            }>{icons::arrow_left("worksheet-link-icon")}<span>{words(ui("Back to Spellcasting", "Zurück zum Zauberbogen"))}</span></a>
         </Show>
     }
 }
@@ -232,7 +233,7 @@ fn dots(parts: impl IntoIterator<Item = String>) -> String {
 
 #[component]
 pub fn Spellcasting() -> impl IntoView {
-    set_title("Spellcasting");
+    crate::views::tool::title("Spellcasting", "Zauberbogen");
     let session = expect_context::<Session>();
     let library = use_library();
     let page = Page {
@@ -303,11 +304,11 @@ pub fn Spellcasting() -> impl IntoView {
     let head = view! {
         <div class="tool-head">
             <Crumbs items=vec![Crumb::new("Tools", Route::Quick)] />
-            <h1 id=TITLE tabindex="-1">"Spellcasting"</h1>
+            <h1 id=TITLE tabindex="-1">{words(ui("Spellcasting", "Zauberbogen"))}</h1>
             // The button keeps its room while nothing is spent, so that the first cast moves nothing.
             <div class="cast-restore" hidden=move || stage.get() != Some(true)
                 data-idle=move || (spent.get() == 0).then_some("")>
-                {button("text-btn", "Restore all", on(restore_all))}
+                {button("text-btn", ui("Restore all", "Alles wiederherstellen"), on(restore_all))}
             </div>
         </div>
     };

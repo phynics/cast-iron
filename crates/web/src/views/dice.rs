@@ -1,10 +1,11 @@
 use super::{
     crumbs::{Crumb, Crumbs},
     icons,
-    util::{effect, scroll_nearest, set_title},
+    util::{effect, scroll_nearest},
 };
 use crate::dice::{Die, LastRolls, POOL_LIMIT, Pool, Roll, roll, uniform_below};
 use crate::route::Route;
+use crate::views::tool::{move_ui, ui, words};
 use leptos::{html, prelude::*, tachys::renderer::Rndr};
 use std::time::Duration;
 use wasm_bindgen::{JsCast, closure::Closure};
@@ -406,7 +407,7 @@ impl Drop for MountedDice {
 
 #[component]
 pub fn Dice() -> impl IntoView {
-    set_title("Dice");
+    crate::views::tool::title("Dice", "Würfel");
     let root = NodeRef::<html::Div>::new();
     let mounted = StoredValue::new_local(None::<MountedDice>);
     effect(move || {
@@ -425,27 +426,27 @@ pub fn Dice() -> impl IntoView {
             <div class="dice-view">
                 <div class="tool-head">
                     <Crumbs items=vec![Crumb::new("Tools", Route::Quick)] />
-                    <h1>"Dice"</h1>
+                    <h1>{words(ui("Dice", "Würfel"))}</h1>
                 </div>
                 // The result takes the height that the inputs leave, so neither the dice of the
                 // pool nor those of a roll move Roll away from the reader's finger.
                 <div class="tool-result dice-result" role="status" aria-live="polite" aria-atomic="true">
                     // The first roll takes the hint away.
-                    <p class="hint">"Tap a die to add it, then tap Roll."</p>
+                    <p class="hint">{words(ui("Tap a die to add it, then tap Roll.", "Wähle einen Würfel aus und tippe dann auf „Würfeln“."))}</p>
                 </div>
-                <div class="dice-pool" role="group" aria-label="Dice pool">
-                    <span class="hint dice-none">"No dice yet"</span>
-                    <button type="button" class="text-btn dice-clear" aria-label="Clear pool" hidden>
-                        "Clear"
+                <div class="dice-pool" role="group" aria-label=move_ui("Dice pool", "Würfelpool")>
+                    <span class="hint dice-none">{words(ui("No dice yet", "Noch keine Würfel"))}</span>
+                    <button type="button" class="text-btn dice-clear" aria-label=move_ui("Clear pool", "Würfelpool leeren") hidden>
+                        {words(ui("Clear", "Leeren"))}
                     </button>
                 </div>
                 <div class="dice-keys">
                     <p class="hint dice-limit" hidden>{format!("{POOL_LIMIT} dice maximum")}</p>
-                    <div class="dice-picker" role="group" aria-label="Add dice"></div>
-                    <button type="button" class="btn btn-primary dice-roll" disabled>"Roll"</button>
+                    <div class="dice-picker" role="group" aria-label=move_ui("Add dice", "Würfel hinzufügen")></div>
+                    <button type="button" class="btn btn-primary dice-roll" disabled>{words(ui("Roll", "Würfeln"))}</button>
                 </div>
                 <section class="dice-last" aria-labelledby="dice-last-title">
-                    <h2 id="dice-last-title">"Last rolls"</h2>
+                    <h2 id="dice-last-title">{words(ui("Last rolls", "Letzte Würfe"))}</h2>
                     <ol role="list"></ol>
                 </section>
             </div>

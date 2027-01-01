@@ -23,6 +23,7 @@
 version = "1.9.0"
 corpus = "v1.2.10"
 app = [
+  "Use character tools, spell worksheets, and calculators with German controls.",
   "Install and manage a local rules language pack offline from Reading settings.",
   "Preview provisional translations from a local pack with an optional switch in Reading settings.",
   "Reading settings show whether provisional translation previews are on or off, including on narrow screens.",

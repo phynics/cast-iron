@@ -791,6 +791,34 @@ test("Fractional bonuses counts a class of the reader's own when it says how it 
   await expectTotals(page, ["+4", "+4", "+2", "+4"]);
 });
 
+test("German Tools keeps saved calculator values when switching offline", async ({ page }, info) => {
+  if (info.project.name !== "mobile-chromium") await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto(fractional);
+  await addClass(page, "Fighter", 2);
+  await expectTotals(page, ["+2", "+3", "+0", "+0"]);
+
+  await page.goto("#/settings");
+  await page.locator("#ui-language").selectOption("de");
+  await expect(page.locator("html")).toHaveAttribute("lang", "de");
+  await page.goto("#/quick");
+  await expect(page.getByRole("heading", { name: "Werkzeuge", level: 1 })).toBeVisible();
+  await page.getByRole("link", { name: /^Anteilige Boni/ }).click();
+  await expect(page.getByRole("heading", { name: "Anteilige Boni", level: 1 })).toBeVisible();
+  await expect(page.getByRole("spinbutton", { name: "Stufe: Fighter" })).toHaveValue("2");
+  await expect(page.getByRole("region", { name: "Gesamtwerte" }).locator("dd"))
+    .toHaveText(["+2", "+3", "+0", "+0"]);
+  await expect(page.getByRole("button", { name: "Klasse hinzufügen", exact: true })).toBeVisible();
+  expect(await page.locator("main").evaluate((main) => main.scrollWidth)).toBeLessThanOrEqual(
+    await page.locator("main").evaluate((main) => main.clientWidth),
+  );
+
+  await page.goto("#/settings");
+  await page.locator("#ui-language").selectOption("en");
+  await page.goto(fractional);
+  await expect(level(page, "Fighter")).toHaveValue("2");
+  await expectTotals(page, ["+2", "+3", "+0", "+0"]);
+});
+
 test("Fractional bonuses takes typed levels in their range", async ({ page }, info) => {
   await page.goto(fractional);
   await addClass(page, "Rogue");

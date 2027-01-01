@@ -3,6 +3,7 @@
 use super::forms::Form;
 use super::*;
 use crate::attack_routine::{rule, signed};
+use crate::views::tool::{ui, words};
 
 /// A change while its form is open.
 #[derive(Clone)]
@@ -346,7 +347,7 @@ pub(super) fn roll_panel(page: Page) -> Vec<AnyView> {
                 let id = EntryId::parse("ref/rule/attacks-of-opportunity").ok();
                 let href = id.filter(|_| !shoots).map(|id| Route::entry(id).href());
                 let link = href.map(|href| {
-                    view! { <a class="tool-row" href=href>"Attacks of opportunity"</a> }
+                    view! { <a class="tool-row" href=href>{words(ui("Attacks of opportunity", "Gelegenheitsangriffe"))}</a> }
                 });
                 link.map(|link| rows(vec![link.into_any()])).into_any()
             }
@@ -373,7 +374,7 @@ fn roll_rows(page: Page, routine: Routine, source: Source) -> Vec<AnyView> {
         }
     };
     let throw = Row::switch(
-        "Throw it",
+        ui("Throw it", "Werfen"),
         derive(move || use_.get() == Use::Thrown),
         on(move |on| {
             let usual = uses.with_untracked(|uses| uses.first().copied());
@@ -392,7 +393,7 @@ fn roll_rows(page: Page, routine: Routine, source: Source) -> Vec<AnyView> {
     }));
     const BOW: [Use; 3] = [Use::Projectile, Use::Melee, Use::Thrown];
     let bow = segments(
-        "Use",
+        ui("Use", "Verwenden"),
         &["Shoot", "Hit with it", "Throw"],
         derive(move || BOW.iter().position(|u| *u == use_.get()).unwrap_or(0)),
         on(move |index: usize| set_use(BOW[index])),
@@ -400,10 +401,10 @@ fn roll_rows(page: Page, routine: Routine, source: Source) -> Vec<AnyView> {
     let mut list = Vec::new();
     if let Source::Manual(id) = source {
         let open = on(move |opener| page.open_named(Some(id), opener));
-        list.push(Row::open("Named attack", open).view());
+        list.push(Row::open(ui("Named attack", "Benannter Angriff"), open).view());
     }
     list.extend([
-        Row::open("Weapon", page.opens(weapon_sheet))
+        Row::open(ui("Weapon", "Waffe"), page.opens(weapon_sheet))
             .value(derive(move || page.weapon_name(weapon.get())))
             .calls(derive(move || {
                 let id = weapon.get();
@@ -414,7 +415,7 @@ fn roll_rows(page: Page, routine: Routine, source: Source) -> Vec<AnyView> {
         when(derive(move || uses.get().len() == 3), vec![bow]),
         change_rows(page, Some(scope)),
         Row::open(
-            "Add a change",
+            ui("Add a change", "Änderung hinzufügen"),
             on(move |opener| page.add_change(Some(scope), opener)),
         )
         .view(),
@@ -422,7 +423,10 @@ fn roll_rows(page: Page, routine: Routine, source: Source) -> Vec<AnyView> {
             read_for(sheet, source, Worksheet::is_changed),
             vec![
                 Row::act(
-                    "Undo changes to this roll",
+                    ui(
+                        "Undo changes to this roll",
+                        "Änderungen an diesem Wurf rückgängig machen",
+                    ),
                     on(move |opener| {
                         // The row goes away with its own press.
                         let place = Place::of(opener);
@@ -454,9 +458,9 @@ pub(super) fn roll_title(page: Page) -> AnyView {
 
 pub(super) fn changed_tag(changed: Signal<bool>) -> AnyView {
     live(move || {
-        let tag = changed
-            .get()
-            .then(|| view! { " " <span class="tool-tag">"changed"</span> });
+        let tag = changed.get().then(
+            || view! { " " <span class="tool-tag">{words(ui("changed", "geändert"))}</span> },
+        );
         tag.into_any()
     })
 }
@@ -516,7 +520,12 @@ fn weapon_sheet(page: Page) -> AnyView {
         .chosen_roll
         .with_untracked(|(index, roll)| index.map(|index| (index, roll.source)))
     else {
-        return sheets.frame(words("Weapon"), nothing(), Vec::new(), sheets.back());
+        return sheets.frame(
+            words(ui("Weapon", "Waffe")),
+            nothing(),
+            Vec::new(),
+            sheets.back(),
+        );
     };
     let usual = sheet.with_untracked(|s| {
         let mut usual = s.clone();
@@ -599,13 +608,13 @@ fn change_sheet(page: Page) -> AnyView {
         page.form_note(),
         rows(vec![
             step(
-                "To hit",
+                ui("To hit", "Angriff"),
                 read(draft, |d| d.change.attack),
                 write(draft, |d, n| d.change.attack = n),
             )
             .view(),
             step(
-                "Damage",
+                ui("Damage", "Schaden"),
                 read(draft, |d| d.change.damage),
                 write(draft, |d, n| d.change.damage = n),
             )
@@ -625,7 +634,7 @@ fn change_sheet(page: Page) -> AnyView {
             )
             .view(),
             segments(
-                "When",
+                ui("When", "Wann"),
                 &["Always", "Once per roll", "Conditional"],
                 read(draft, |d| d.change.extra.timing as usize),
                 write(draft, |d, index: usize| {
@@ -633,7 +642,7 @@ fn change_sheet(page: Page) -> AnyView {
                 }),
             ),
         ]),
-        rows_title("Applies to"),
+        rows_title(ui("Applies to", "Gilt für")),
         rows(picks.collect()),
     ];
     if let Some(id) = start.id {
@@ -644,7 +653,11 @@ fn change_sheet(page: Page) -> AnyView {
             });
         };
         body.push(rows(vec![
-            Row::act("Remove this change", on(remove)).view(),
+            Row::act(
+                ui("Remove this change", "Diese Änderung entfernen"),
+                on(remove),
+            )
+            .view(),
         ]));
     }
     let title = if start.id.is_some() {
@@ -696,7 +709,7 @@ fn named_sheet(page: Page) -> AnyView {
             )
             .view(),
             step(
-                "To hit",
+                ui("To hit", "Angriff"),
                 read(draft, |d| d.attack.step),
                 write(draft, |d, n| d.attack.step = n),
             )
@@ -710,7 +723,7 @@ fn named_sheet(page: Page) -> AnyView {
                 }),
             ),
         ]),
-        rows_title("Weapon"),
+        rows_title(ui("Weapon", "Waffe")),
         rows(weapons.collect()),
     ];
     if known {
@@ -722,7 +735,11 @@ fn named_sheet(page: Page) -> AnyView {
             });
         };
         body.push(rows(vec![
-            Row::act("Remove this attack", on(remove)).view(),
+            Row::act(
+                ui("Remove this attack", "Diesen Angriff entfernen"),
+                on(remove),
+            )
+            .view(),
         ]));
     }
     let title = if known {

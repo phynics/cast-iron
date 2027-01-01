@@ -1,6 +1,7 @@
 //! One row of creatures: its number, its rating and its stat set.
 
 use super::*;
+use crate::views::tool::{move_ui, ui, words};
 
 /// The id of the button that opens a row, where the focus goes back to.
 fn name_id(id: u32) -> String {
@@ -58,7 +59,11 @@ pub(super) fn sheet(page: Page, id: u32) -> AnyView {
                 page.sheets.open(sheet, opener);
             };
             let value = session.of_creature(id, Creature::shown_name);
-            Some(Row::open("Stat set", on(open)).value(value).view())
+            Some(
+                Row::open(ui("Stat set", "Werteblock"), on(open))
+                    .value(value)
+                    .view(),
+            )
         }
         (Some(_), None) => None,
     };
@@ -72,7 +77,9 @@ pub(super) fn sheet(page: Page, id: u32) -> AnyView {
     let link = live(move || {
         let away = away.get();
         match href.get() {
-            Some(href) => Row::link("Open the page", href).note(away).view(),
+            Some(href) => Row::link(ui("Open the page", "Seite öffnen"), href)
+                .note(away)
+                .view(),
             None if away.is_empty() => ().into_any(),
             None => unusable("Open the page", away),
         }
@@ -89,14 +96,14 @@ pub(super) fn sheet(page: Page, id: u32) -> AnyView {
             session.change_creature(id, |creature, cr| creature.cr = Some(cr)),
         ),
         step(
-            "Number",
+            ui("Number", "Anzahl"),
             session.of_creature(id, Creature::number),
             session.change_creature(id, Creature::set_number),
         )
         .count(1, MAX_NUMBER.into())
         .view(),
         link,
-        Row::act("Remove", on(remove)).view(),
+        Row::act(ui("Remove", "Entfernen"), on(remove)).view(),
     ])];
     (page.sheets).frame(
         words(session.of_creature(id, Creature::shown_name)),
@@ -154,11 +161,11 @@ pub(super) fn cr_step(note: Words, value: Signal<Option<Cr>>, set: Callback<Cr>)
     let id = own_id();
     view! {
         <div class="tool-row tool-step">
-            <span class="tool-row-name"><span aria-hidden="true">"CR"</span><small id=id.clone()>{words(note)}</small></span>
+            <span class="tool-row-name"><span aria-hidden="true">{words(ui("CR", "HG"))}</span><small id=id.clone()>{words(note)}</small></span>
             <span class="tool-nudge">
                 {nudge(false, "CR: one less", "−")}
                 <label class="tool-number encounter-cr">
-                    <select aria-label="CR" aria-describedby=id on:change=choose>{options}</select>
+                    <select aria-label=move_ui("CR", "HG") aria-describedby=id on:change=choose>{options}</select>
                 </label>
                 {nudge(true, "CR: one more", "+")}
             </span>
@@ -209,14 +216,16 @@ pub(super) fn with_sets(
         sets.try_set(Some(read));
         drop(part);
     });
-    live(move || match sets.get() {
-        None => view! { <p class="tool-note" role="status">"Loading stat sets…"</p> }.into_any(),
+    live(move || {
+        match sets.get() {
+        None => view! { <p class="tool-note" role="status">{words(ui("Loading stat sets…", "Werteblöcke werden geladen …"))}</p> }.into_any(),
         Some(Err(why)) => view! {
             <p class="tool-note" role="status">{why}</p>
             {crate::views::util::verify_link()}
         }
         .into_any(),
         Some(Ok(found)) => rows(found.into_iter().map(&row).collect()),
+    }
     })
 }
 

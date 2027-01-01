@@ -1,6 +1,7 @@
 //! The list that a reader picks spells from: for the slots of a level one after the other, for the
 //! spells that a class knows, for a spellbook, or for one spell.
 
+use crate::views::tool::{move_ui, ui};
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
@@ -258,11 +259,11 @@ impl Picker {
         let show_more = move |_| self.limit.update(|limit| *limit += PAGE_SIZE);
         vec![
             view! {
-                <input type="search" class="tool-find" aria-label="Find a spell" placeholder="Find a spell"
+                <input type="search" class="tool-find" aria-label=move_ui("Find a spell", "Zauber suchen") placeholder=move_ui("Find a spell", "Zauber suchen")
                     autocomplete="off" prop:value=move || self.query.get() on:input=find />
             }
             .into_fresh(),
-            rows(vec![choice("List", labels, at, on(choose))]),
+            rows(vec![choice(ui("List", "Liste"), labels, at, on(choose))]),
             view! { <p class="tool-note" class:sr-only=move || found.with(|found| !found.is_empty()) role="status">{status}</p> }
                 .into_fresh(),
             view! {
@@ -271,7 +272,7 @@ impl Picker {
                 </div>
             }
             .into_fresh(),
-            when(more, vec![button("btn", "Show more spells", on(show_more))]),
+            when(more, vec![button("btn", ui("Show more spells", "Mehr Zauber anzeigen"), on(show_more))]),
         ]
     }
 
@@ -416,7 +417,11 @@ impl Picker {
                 self.press(spell.clone());
             };
             let foot = vec![
-                button("btn", "Back", on(move |_| page.sheets.close(Close::Done))),
+                button(
+                    "btn",
+                    ui("Back", "Zurück"),
+                    on(move |_| page.sheets.close(Close::Done)),
+                ),
                 button(
                     "btn btn-primary tool-sheet-end",
                     derive(move || label.get().to_string()),
@@ -527,7 +532,7 @@ impl Picker {
         let close = on(move |_| page.sheets.close(Close::Done));
         let Purpose::Slot(slot) = self.purpose.get_value() else {
             return match self.purpose.get_value() {
-                Purpose::One { .. } => vec![button("btn", "Cancel", close)],
+                Purpose::One { .. } => vec![button("btn", ui("Cancel", "Abbrechen"), close)],
                 _ => page.sheets.done(),
             };
         };
@@ -558,8 +563,8 @@ impl Picker {
             }
         };
         vec![
-            button("btn", "Leave open", on(leave)),
-            button("btn tool-sheet-end", "Done", close),
+            button("btn", ui("Leave open", "Freilassen"), on(leave)),
+            button("btn tool-sheet-end", ui("Done", "Fertig"), close),
         ]
     }
 }

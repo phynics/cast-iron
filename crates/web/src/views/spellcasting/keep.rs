@@ -1,5 +1,6 @@
 //! The spellbook, and the ways to copy, import and remove the worksheet.
 
+use crate::views::tool::{move_ui, ui, words};
 use cast_iron_search::normalize;
 
 use super::forms::Form;
@@ -88,18 +89,18 @@ fn book_sheet(page: Page) -> AnyView {
     let find = move |event| query.set(event_target_value(&event));
     let body = vec![
         view! {
-            <input type="search" class="tool-find" aria-label="Find in the spellbook" placeholder="Find in the spellbook"
+            <input type="search" class="tool-find" aria-label=move_ui("Find in the spellbook", "Im Zauberbuch suchen") placeholder=move_ui("Find in the spellbook", "Im Zauberbuch suchen")
                 autocomplete="off" hidden=move || !any.get() on:input=find />
         }
         .into_fresh(),
         rows(vec![
             when(any, vec![choice(
-                "Level",
+                ui("Level", "Stufe"),
                 derive(move || levels.clone()),
                 level.into(),
                 on(move |index| level.set(index)),
             )]),
-            Row::open("Record spells", on(record)).calls(true).view(),
+            Row::open(ui("Record spells", "Zauber eintragen"), on(record)).calls(true).view(),
         ]),
         view! { <p class="tool-note" class:sr-only=move || found.with(|found| !found.is_empty()) role="status">{count}</p> }
             .into_fresh(),
@@ -111,7 +112,7 @@ fn book_sheet(page: Page) -> AnyView {
         .into_fresh(),
     ];
     (page.sheets).frame(
-        words("Spellbook"),
+        words(ui("Spellbook", "Zauberbuch")),
         words(page.of(book_size)),
         body,
         page.sheets.done(),
@@ -136,7 +137,11 @@ fn read_recorded(page: Page, id: EntryId, opener: Opener) {
         let body = vec![
             spell::rules(page, id.clone()),
             rows(vec![
-                Row::act("Remove from the spellbook", on(remove)).view(),
+                Row::act(
+                    ui("Remove from the spellbook", "Aus dem Zauberbuch entfernen"),
+                    on(remove),
+                )
+                .view(),
                 spell::page_link(page, &id),
             ]),
         ];
@@ -176,7 +181,7 @@ fn copies_sheet(page: Page) -> AnyView {
         if !refused.get() {
             return ().into_any();
         }
-        view! { <textarea class="cast-text" readonly rows="4" aria-label="Worksheet" prop:value=text /> }.into_any()
+        view! { <textarea class="cast-text" readonly rows="4" aria-label=move_ui("Worksheet", "Zauberbogen") prop:value=text /> }.into_any()
     });
     let any = derive(move || session.with(|_| ()).is_some());
     let restore = move |_| {
@@ -194,23 +199,26 @@ fn copies_sheet(page: Page) -> AnyView {
         view! { <p class="tool-note" role="status">{status}</p> }.into_fresh(),
         shown,
         rows(vec![
-            when(any, vec![Row::act("Copy this worksheet", on(copy)).view()]),
+            when(any, vec![Row::act(ui("Copy this worksheet", "Zauberbogen kopieren"), on(copy)).view()]),
             import_row(page),
             when(
                 derive(move || session.backup().is_some()),
                 vec![
-                    Row::act("Restore the previous worksheet", on(restore))
+                    Row::act(ui("Restore the previous worksheet", "Vorherigen Zauberbogen wiederherstellen"), on(restore))
                         .note(previous)
                         .view(),
                 ],
             ),
-            when(any, vec![Row::act("Remove this worksheet", on(reset)).view()]),
+            when(any, vec![Row::act(ui("Remove this worksheet", "Diesen Zauberbogen entfernen"), on(reset)).view()]),
         ]),
-        view! { <p class="tool-note">"An import and a removal keep the worksheet that they replace."</p> }
+        view! { <p class="tool-note">{words(ui("An import and a removal keep the worksheet that they replace.", "Beim Importieren oder Entfernen bleibt der bisherige Zauberbogen erhalten."))}</p> }
             .into_fresh(),
     ];
     (page.sheets).frame(
-        words("Copy, import, reset"),
+        words(ui(
+            "Copy, import, reset",
+            "Kopieren, importieren, zurücksetzen",
+        )),
         ().into_any(),
         body,
         page.sheets.done(),
@@ -235,7 +243,11 @@ impl Page {
 
 pub(super) fn import_row(page: Page) -> AnyView {
     let open = move |opener| page.open_form(ImportForm::default(), opener);
-    Row::open("Import a worksheet", on(open)).view()
+    Row::open(
+        ui("Import a worksheet", "Zauberbogen importieren"),
+        on(open),
+    )
+    .view()
 }
 
 /// The text of a worksheet to import.
@@ -333,16 +345,16 @@ fn import_form(page: Page) -> AnyView {
         }
     };
     let body = view! {
-        <label class="cast-import">"Text of the worksheet"
+        <label class="cast-import">{words(ui("Text of the worksheet", "Text des Zauberbogens"))}
             <textarea class="cast-text" spellcheck="false" rows="6" autofocus maxlength=MAX_TRANSFER_BYTES.to_string()
                 prop:value=move || form.with(|form| form.text.clone()) on:input=input />
         </label>
         <p class="tool-note" role="status">{move || holds.get()}</p>
         <p class="error" role="alert" hidden=move || form.with(|form| form.error.is_empty())>{move || form.with(|form| form.error)}</p>
-        <p class="tool-note" hidden=move || page.session.with(|_| ()).is_none()>"Your current worksheet is kept as the previous one."</p>
+        <p class="tool-note" hidden=move || page.session.with(|_| ()).is_none()>{words(ui("Your current worksheet is kept as the previous one.", "Dein aktueller Zauberbogen bleibt als vorheriger Bogen erhalten."))}</p>
     };
     (page.sheets).form(
-        words("Import a worksheet"),
+        words(ui("Import a worksheet", "Zauberbogen importieren")),
         ().into_any(),
         vec![body.into_fresh()],
         on(save),

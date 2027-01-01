@@ -1,6 +1,7 @@
 //! The characters: two numbers on a first visit, one row and its sheet after it.
 
 use super::*;
+use crate::views::tool::ui;
 
 /// The party of an encounter that has no creatures yet, in place. It becomes one row with the first
 /// creature, and stays one until the reader leaves the page.
@@ -8,7 +9,7 @@ pub(super) fn party(page: Page) -> AnyView {
     let session = page.session;
     let in_place = derive(move || !page.settled.get());
     let characters = step(
-        "Characters",
+        ui("Characters", "Charaktere"),
         session.of(|encounter| encounter.even().map_or(1, |group| group.characters.into())),
         session.change(|encounter, characters| {
             if let Some(group) = encounter.even() {
@@ -17,12 +18,15 @@ pub(super) fn party(page: Page) -> AnyView {
         }),
     );
     let level = step(
-        "Level",
+        ui("Level", "Stufe"),
         session.of(|encounter| encounter.even().map_or(1, |group| group.level.get().into())),
         session.change(Encounter::set_level),
     );
-    let mixed = Row::act("Mixed levels", on(move |opener| open(page, opener)));
-    let row = Row::open("Party", on(move |opener| open(page, opener)))
+    let mixed = Row::act(
+        ui("Mixed levels", "Unterschiedliche Stufen"),
+        on(move |opener| open(page, opener)),
+    );
+    let row = Row::open(ui("Party", "Gruppe"), on(move |opener| open(page, opener)))
         .note(session.of(Encounter::party_text))
         .value(apl(page));
     view! {
@@ -76,10 +80,15 @@ fn sheet(page: Page) -> AnyView {
     let up = on(move |_| session.change(|encounter, ()| encounter.level_up()).run(()));
     let body = vec![rows(vec![
         keyed(levels, row),
-        Row::act("Another level", another).view(),
-        Row::act("Everybody one level up", up).view(),
+        Row::act(ui("Another level", "Weitere Stufe"), another).view(),
+        Row::act(ui("Everybody one level up", "Alle eine Stufe höher"), up).view(),
     ])];
-    (page.sheets).frame(words("Party"), words(apl(page)), body, page.foot())
+    (page.sheets).frame(
+        words(ui("Party", "Gruppe")),
+        words(apl(page)),
+        body,
+        page.foot(),
+    )
 }
 
 /// The levels that the party does not have yet. A press adds one character.
@@ -95,6 +104,6 @@ fn another_level(page: Page) -> AnyView {
         Row::act(format!("Level {}", level.get()), on(add)).view()
     });
     let body = vec![rows(choices.collect())];
-    let title = words("Another level");
+    let title = words(ui("Another level", "Weitere Stufe"));
     (page.sheets).frame(title, ().into_any(), body, page.sheets.back())
 }

@@ -1,6 +1,7 @@
 //! The sheets over the page of a tool. They stand in one modal dialog, each on the one that opened
 //! it. Every level has a history entry, so Back closes one sheet and stays in the tool.
 
+use super::ui;
 use std::sync::Arc;
 
 use leptos::prelude::*;
@@ -367,8 +368,8 @@ impl Sheets {
         save: Callback<()>,
     ) -> AnyView {
         let foot = vec![
-            button("btn", "Cancel", on(move |_| self.close(Close::Done))),
-            view! { <button type="submit" class="btn btn-primary tool-sheet-end">"Save"</button> }
+            button("btn", ui("Cancel", "Abbrechen"), on(move |_| self.close(Close::Done))),
+            view! { <button type="submit" class="btn btn-primary tool-sheet-end">{words(ui("Save", "Speichern"))}</button> }
                 .into_any(),
         ];
         let frame = self.frame(title, result, body, foot);
@@ -400,7 +401,11 @@ impl Sheets {
                 self.close_all(Close::Done);
             };
             let foot = vec![
-                button("btn", "Cancel", on(move |_| self.close(Close::Done))),
+                button(
+                    "btn",
+                    ui("Cancel", "Abbrechen"),
+                    on(move |_| self.close(Close::Done)),
+                ),
                 button("btn btn-primary tool-sheet-end", action, on(act)),
             ];
             let question = view! { <p>{question.clone()}</p> }.into_any();
@@ -413,14 +418,18 @@ impl Sheets {
     pub(crate) fn done(self) -> Vec<AnyView> {
         vec![button(
             "btn tool-sheet-end",
-            "Done",
+            ui("Done", "Fertig"),
             on(move |_| self.close(Close::Done)),
         )]
     }
 
     /// The last line of a choice that another sheet asked for.
     pub(crate) fn back(self) -> Vec<AnyView> {
-        vec![button("btn", "Back", on(move |_| self.close(Close::Done)))]
+        vec![button(
+            "btn",
+            ui("Back", "Zurück"),
+            on(move |_| self.close(Close::Done)),
+        )]
     }
 }
 

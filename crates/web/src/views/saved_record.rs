@@ -1,6 +1,7 @@
 //! What the tools share to keep a record of the reader's own: read it, replace it only when no
 //! other tab has changed it, and never overwrite one that cannot be read.
 
+use crate::views::tool::ui;
 use leptos::{prelude::*, task::spawn_local};
 
 use super::fresh::IntoFresh;
@@ -319,7 +320,7 @@ impl Keeper {
     pub(crate) fn problems(self, title: &'static str, delete: Callback<Opener>) -> AnyView {
         let retry = button(
             "btn",
-            "Retry",
+            ui("Retry", "Erneut versuchen"),
             on(move |_| {
                 focus_by_id(title);
                 self.retry();
@@ -342,7 +343,7 @@ impl Keeper {
         });
         let reload = button(
             "btn",
-            "Reload",
+            ui("Reload", "Neu laden"),
             on(|_| {
                 if let Some(window) = web_sys::window() {
                     let _ = window.location().reload();

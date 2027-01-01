@@ -1,5 +1,6 @@
 //! The attack worksheet: a session above the router, of which the characters are saved.
 
+use crate::views::tool::{move_ui, ui, words};
 use cast_iron_schema::EntryId;
 use leptos::prelude::*;
 
@@ -9,7 +10,6 @@ use crate::views::crumbs::{Crumb, Crumbs};
 use crate::views::fresh::IntoFresh;
 use crate::views::icons;
 use crate::views::tool::*;
-use crate::views::util::set_title;
 
 mod character;
 mod editor;
@@ -123,7 +123,7 @@ fn weapon_line(weapon: &Weapon) -> String {
 
 #[component]
 pub(crate) fn AttackRoutine() -> impl IntoView {
-    set_title("Attack routine");
+    crate::views::tool::title("Attack routine", "Angriffsfolge");
     let session = expect_context::<Session>();
     let sheet = session.sheet;
     let sequence = memo(move || sheet.with(Worksheet::sequence));
@@ -214,7 +214,7 @@ pub(crate) fn AttackRoutine() -> impl IntoView {
     let head = view! {
         <div class="tool-head">
             <Crumbs items=vec![Crumb::new("Tools", Route::Quick)] />
-            <h1 id=TITLE tabindex="-1">"Attack routine"</h1>
+            <h1 id=TITLE tabindex="-1">{words(ui("Attack routine", "Angriffsfolge"))}</h1>
         </div>
     };
     let parts = vec![
@@ -268,7 +268,7 @@ fn main_parts(page: Page) -> AnyView {
     });
     view! {
         {bar(page)}
-        <section class="attack-result" aria-label="Rolls">
+        <section class="attack-result" aria-label=move_ui("Rolls", "Würfe")>
             <div class="attack-card">{card}</div>
             {panel}
         </section>

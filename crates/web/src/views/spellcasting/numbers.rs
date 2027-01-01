@@ -2,6 +2,7 @@
 //! while the levels scroll.
 
 use super::*;
+use crate::views::tool::move_ui;
 
 /// The numbers of each class at each level. The bar is a copy of the numbers for the eye.
 pub(super) fn numbers(page: Page, bar: bool) -> AnyView {
@@ -29,7 +30,7 @@ pub(super) fn numbers(page: Page, bar: bool) -> AnyView {
         .into_fresh()
     };
     view! {
-        <section class="cast-numbers" aria-label="Slots left"
+        <section class="cast-numbers" aria-label=move_ui("Slots left", "Verbleibende Zauberplätze")
             data-classes=move || classes.with(Vec::len).min(4).to_string()
             data-many=move || (count.get() > 4).then_some("")
             style:--levels=move || count.get().to_string()

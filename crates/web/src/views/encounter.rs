@@ -1,6 +1,7 @@
 //! Encounter: the result on top with the five budgets, then the party and the creatures by their
 //! rating. The encounters are saved.
 
+use crate::views::tool::{move_ui, ui, words};
 use cast_iron_schema::{EntryId, EntryStub};
 use leptos::prelude::*;
 
@@ -16,7 +17,6 @@ use crate::views::crumbs::{Crumb, Crumbs};
 use crate::views::fresh::IntoFresh;
 use crate::views::icons;
 use crate::views::tool::*;
-use crate::views::util::set_title;
 
 mod by_cr;
 mod creature;
@@ -139,7 +139,7 @@ fn result_line(result: Memo<Outcome>) -> AnyView {
 
 #[component]
 pub(crate) fn EncounterBuilder() -> impl IntoView {
-    set_title("Encounter");
+    crate::views::tool::title("Encounter", "Begegnung");
     let session = expect_context::<Session>();
     let saved = session.saved;
     let page = Page {
@@ -224,7 +224,7 @@ pub(crate) fn EncounterBuilder() -> impl IntoView {
     let head = view! {
         <div class="tool-head">
             <Crumbs items=vec![Crumb::new("Tools", Route::Quick)] />
-            <h1 id=TITLE tabindex="-1">"Encounter"</h1>
+            <h1 id=TITLE tabindex="-1">{words(ui("Encounter", "Begegnung"))}</h1>
             {live(move || ready.get().then(|| list::new_button(page)).into_any())}
         </div>
     };
@@ -262,9 +262,15 @@ fn main_parts(page: Page) -> AnyView {
         false => "Creatures".into(),
     });
     // `Done` in the list puts the focus back on the row with this id.
-    let add = Row::act("Add a creature", on(move |_| picker::open(session)));
+    let add = Row::act(
+        ui("Add a creature", "Kreatur hinzufügen"),
+        on(move |_| picker::open(session)),
+    );
     let add = add.id("encounter-add".into());
-    let by_cr = Row::act("Add by CR", on(move |opener| page.add_by_cr(opener)));
+    let by_cr = Row::act(
+        ui("Add by CR", "Nach HG hinzufügen"),
+        on(move |opener| page.add_by_cr(opener)),
+    );
     view! {
         <div class="encounter-side">{vec![result(page), party::party(page)]}</div>
         <section class="encounter-creatures" aria-labelledby="encounter-creatures">
@@ -309,7 +315,7 @@ fn result(page: Page) -> AnyView {
     });
     let sum = move |event: web_sys::MouseEvent| page.open(Open::Sum, pressed(&event));
     view! {
-        <section class="encounter-result" aria-label="Result">
+        <section class="encounter-result" aria-label=move_ui("Result", "Ergebnis")>
             <button type="button" class="encounter-line" data-none=move || none.get().then_some("")
                 aria-haspopup="dialog" on:click=sum>
                 <b>{of(|result| result.word().into())}</b>" "
@@ -317,7 +323,7 @@ fn result(page: Page) -> AnyView {
                 <span>{of(Outcome::xp_text)}</span>" "
                 <span>{of(Outcome::toward)}</span>
             </button>
-            <div class="encounter-budgets" role="group" aria-label="Goal">{Vec::from(budgets)}</div>
+            <div class="encounter-budgets" role="group" aria-label=move_ui("Goal", "Ziel")>{Vec::from(budgets)}</div>
         </section>
     }
     .into_fresh()
@@ -340,7 +346,12 @@ fn sum_sheet(page: Page) -> AnyView {
         is_there.then(|| Row::link(*name, Route::entry(id).href()).view())
     });
     let body = vec![lines, rows(rules.collect())];
-    (page.sheets).frame(words("Sum"), ().into_any(), body, page.sheets.done())
+    (page.sheets).frame(
+        words(ui("Sum", "Summe")),
+        ().into_any(),
+        body,
+        page.sheets.done(),
+    )
 }
 
 #[cfg(test)]

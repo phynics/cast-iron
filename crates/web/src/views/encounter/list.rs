@@ -1,6 +1,7 @@
 //! The saved encounters: their names, which one is on screen, a new one, a copy and removal.
 
 use super::*;
+use crate::views::tool::ui;
 
 /// The way to the other encounters and to the text of this one. A first visit has neither.
 pub(super) fn more(page: Page) -> AnyView {
@@ -22,7 +23,9 @@ pub(super) fn more(page: Page) -> AnyView {
         several,
         vec![
             rows(vec![
-                Row::open("Saved encounters", open).value(number).view(),
+                Row::open(ui("Saved encounters", "Gespeicherte Begegnungen"), open)
+                    .value(number)
+                    .view(),
                 when(has_creatures, vec![copy]),
             ]),
             when(has_creatures, vec![by_hand]),
@@ -40,7 +43,7 @@ pub(super) fn new_button(page: Page) -> AnyView {
     live(move || {
         shown
             .get()
-            .then(|| button("text-btn encounter-new", "New", on(add)))
+            .then(|| button("text-btn encounter-new", ui("New", "Neu"), on(add)))
             .into_any()
     })
 }
@@ -104,7 +107,7 @@ fn sheet(page: Page) -> AnyView {
                 when(
                     is_used,
                     vec![
-                        Row::act("New encounter", on(new)).view(),
+                        Row::act(ui("New encounter", "Neue Begegnung"), on(new)).view(),
                         Row::act(named("Duplicate"), on(duplicate)).view(),
                     ],
                 ),
@@ -112,6 +115,6 @@ fn sheet(page: Page) -> AnyView {
             ])],
         ),
     ];
-    let title = words("Saved encounters");
+    let title = words(ui("Saved encounters", "Gespeicherte Begegnungen"));
     (page.sheets).frame(title, ().into_any(), body, page.sheets.done())
 }

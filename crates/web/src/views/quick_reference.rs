@@ -11,6 +11,7 @@ use crate::views::icons;
 use crate::views::rich::RichBody;
 use crate::views::spellcasting::plain_click;
 use crate::views::tool::{derive, live, memo, on, segments};
+use crate::views::tool::{ui, words};
 use crate::views::util::{Shared, effect, local_resource, scroll_nearest, set_title};
 use cast_iron_schema::{EntryId, RuleEntry};
 use leptos::prelude::*;
@@ -39,7 +40,7 @@ fn when_drawn(then: impl FnOnce() + 'static) {
 
 #[component]
 pub fn QuickReference() -> impl IntoView {
-    set_title("Quick reference");
+    crate::views::tool::title("Quick reference", "Kurzübersicht");
     let library = use_library();
     let route = use_route();
     // The place stays while the reader leaves for another page.
@@ -67,10 +68,10 @@ pub fn QuickReference() -> impl IntoView {
             <div class="quick-top">
                 <div class="tool-head">
                     <Crumbs items=vec![Crumb::new("Tools", Route::Quick)] />
-                    <h1>"Quick reference"</h1>
+                    <h1>{words(ui("Quick reference", "Kurzübersicht"))}</h1>
                 </div>
                 <div id="quick-bar" class="quick-bar">
-                    {segments("Group", &headings, derive(move || group.get()), choose)}
+                    {segments(ui("Group", "Gruppe"), &headings, derive(move || group.get()), choose)}
                 </div>
             </div>
             {live(move || names(&library, group.get(), place))}
@@ -89,7 +90,7 @@ fn names(library: &Library, group: usize, place: Memo<Place>) -> AnyView {
         .map(|(index, rule)| name(library.clone(), rule, group, index, place))
         .collect();
     if names.is_empty() {
-        return view! { <p id=LIST class="muted">"Your library has none of these rules."</p> }
+        return view! { <p id=LIST class="muted">{words(ui("Your library has none of these rules.", "Deine Bibliothek enthält keine dieser Regeln."))}</p> }
             .into_any();
     }
     view! { <div id=LIST class="quick-list">{names}</div> }.into_any()
@@ -177,7 +178,7 @@ fn panel(library: &Library, rule: &'static Rule, place: Memo<Place>) -> AnyView 
     let own = id.clone();
     let text = live(move || {
         entry.with(|entry| match entry {
-            None => view! { <p class="quick-wait muted" role="status">"Loading…"</p> }.into_any(),
+            None => view! { <p class="quick-wait muted" role="status">{words(ui("Loading…", "Wird geladen …"))}</p> }.into_any(),
             Some(entry) => text(entry.as_ref(), rule, &id, all.get(), place),
         })
     });
@@ -189,7 +190,7 @@ fn panel(library: &Library, rule: &'static Rule, place: Memo<Place>) -> AnyView 
             <div class="quick-again" aria-hidden="true">{rule.label}</div>
             {off}
             {text}
-            <p class="quick-page-link"><a href=page.href()>"Open the page"</a></p>
+            <p class="quick-page-link"><a href=page.href()>{words(ui("Open the page", "Seite öffnen"))}</a></p>
         </div>
     }
     .into_any()
@@ -224,7 +225,7 @@ fn text(
         }
     };
     let Some((body, more)) = excerpt(&entry.body, rule.part, all) else {
-        return view! { <p class="muted">"The text of this rule is on its page."</p> }.into_any();
+        return view! { <p class="muted">{words(ui("The text of this rule is on its page.", "Der Regeltext steht auf der zugehörigen Seite."))}</p> }.into_any();
     };
     let more = more.then(|| {
         let press = move |_| {
@@ -243,7 +244,7 @@ fn text(
                 }
             });
         };
-        view! { <button type="button" class="text-btn quick-more" on:click=press>"More"</button> }
+        view! { <button type="button" class="text-btn quick-more" on:click=press>{words(ui("More", "Mehr"))}</button> }
     });
     view! {
         <RichBody body anchor=None entry=id.clone() book=None />

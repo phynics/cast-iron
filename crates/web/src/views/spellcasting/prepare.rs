@@ -4,6 +4,7 @@ use super::forms::Form;
 use super::picker::{self, Purpose};
 use super::*;
 use crate::spellcasting::SlotNotes;
+use crate::views::tool::{ui, words};
 
 impl Page {
     pub(super) fn row_keys(self, class_id: u32, number: u8) -> Signal<Vec<u32>> {
@@ -62,7 +63,7 @@ fn level_sheet(page: Page, class_id: u32, number: u8) -> AnyView {
         derive(move || !own_slots.get() && number > 0),
         vec![
             Row::open(
-                "Slots",
+                ui("Slots", "Zauberplätze"),
                 on(move |opener| setup::open_class(page, class_id, opener)),
             )
             .value(result)
@@ -71,7 +72,10 @@ fn level_sheet(page: Page, class_id: u32, number: u8) -> AnyView {
     );
     let body = vec![rows(vec![
         keyed(keys, row),
-        when(own_slots, vec![Row::act("Add a slot", on(add_slot)).view()]),
+        when(
+            own_slots,
+            vec![Row::act(ui("Add a slot", "Zauberplatz hinzufügen"), on(add_slot)).view()],
+        ),
         when(
             derive(move || !own_slots.get()),
             vec![choose(page, class_id, number)],
@@ -155,7 +159,7 @@ fn slot_row(page: Page, target: Target) -> AnyView {
                 <span class="tool-row-name">{title}<small>{words(note)}</small></span>
                 <span class="tool-row-value" data-open=move || is_open.get().then_some("")>{value}</span>
             </button>
-            <button type="button" class="cast-slot-edit" aria-label=move || format!("Edit {}", title()) on:click=edit>"Edit"</button>
+            <button type="button" class="cast-slot-edit" aria-label=move || format!("Edit {}", title()) on:click=edit>{words(ui("Edit", "Bearbeiten"))}</button>
         </div>
     }
     .into_fresh()
@@ -267,11 +271,11 @@ fn slot_form(page: Page) -> AnyView {
             form.notes.set_kind(kind.unwrap_or_default());
         });
         let kinds = derive(move || kinds.clone().enumerate().collect());
-        fields.push(choice("Kind", kinds, kind, set));
+        fields.push(choice(ui("Kind", "Art"), kinds, kind, set));
     } else if style == Some(Style::Known) {
         fields.push(
             Row::switch(
-                "Extra spell",
+                ui("Extra spell", "Zusätzlicher Zauber"),
                 read(form, |form| form.notes.kind == SlotKind::Bonus),
                 write(form, |form, extra| {
                     form.notes.kind = if extra {
@@ -281,7 +285,10 @@ fn slot_form(page: Page) -> AnyView {
                     }
                 }),
             )
-            .note("Outside the class limit, like a bloodline spell")
+            .note(ui(
+                "Outside the class limit, like a bloodline spell",
+                "Außerhalb der Klassengrenze, etwa ein Blutlinienzauber",
+            ))
             .view(),
         );
     }
@@ -289,11 +296,14 @@ fn slot_form(page: Page) -> AnyView {
     if own_slot {
         fields.push(
             Row::switch(
-                "Can be given up",
+                ui("Can be given up", "Kann aufgegeben werden"),
                 read(form, |form| !form.notes.nonconvertible),
                 write(form, |form, can| form.notes.nonconvertible = !can),
             )
-            .note("For a cure, a summons or a preferred spell")
+            .note(ui(
+                "For a cure, a summons or a preferred spell",
+                "Für einen Heilzauber, eine Herbeizauberung oder einen bevorzugten Zauber",
+            ))
             .view(),
         );
     }
@@ -333,7 +343,7 @@ fn slot_form(page: Page) -> AnyView {
     let actions = vec![
         when(
             derive(move || own_slot && !spent.get() && filled.get()),
-            vec![Row::act("Leave open", on(leave)).view()],
+            vec![Row::act(ui("Leave open", "Freilassen"), on(leave)).view()],
         ),
         when(
             derive(move || !spent.get()),
@@ -397,7 +407,7 @@ pub(super) fn class_choice(page: Page, value: Signal<u32>, set: Callback<u32>) -
             set.run(id);
         }
     };
-    choice("Class", labels, at, on(choose))
+    choice(ui("Class", "Klasse"), labels, at, on(choose))
 }
 
 #[cfg(test)]

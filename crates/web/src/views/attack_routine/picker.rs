@@ -1,5 +1,6 @@
 //! The weapons of the library, from which the weapon form takes one.
 
+use crate::views::tool::{move_ui, ui};
 use std::sync::Arc;
 
 use super::*;
@@ -109,13 +110,13 @@ pub(super) fn picker(page: Page) -> AnyView {
     };
     vec![
         view! {
-            <input type="search" class="tool-find" aria-label="Find a weapon" placeholder="Find a weapon" autofocus
+            <input type="search" class="tool-find" aria-label=move_ui("Find a weapon", "Waffe suchen") placeholder=move_ui("Find a weapon", "Waffe suchen") autofocus
                 autocomplete="off" autocapitalize="off" spellcheck="false" on:input=find />
         }
         .into_fresh(),
         view! { <p class="tool-note" class:sr-only=move || has_some.get() role="status">{words(status)}</p> }
             .into_fresh(),
-        when(failed, vec![button("btn", "Retry", on(retry)), verify_link()]),
+        when(failed, vec![button("btn", ui("Retry", "Erneut versuchen"), on(retry)), verify_link()]),
         when(
             derive(move || shelf.with(|shelf| matches!(shelf, Shelf::Open(all) if all.is_empty()))),
             vec![update_link()],
@@ -128,7 +129,7 @@ pub(super) fn picker(page: Page) -> AnyView {
             derive(move || found.with(Vec::len) > limit.get()),
             vec![button(
                 "btn",
-                "Show more weapons",
+                ui("Show more weapons", "Mehr Waffen anzeigen"),
                 on(move |_| limit.update(|limit| *limit += PAGE_SIZE)),
             )],
         ),
