@@ -96,6 +96,11 @@ def reconcile(entries, rows, evidence, report, bilingual):
     return audit
 
 
+def checked_report(inventory, evidence):
+    require(inventory["evidence_sha256"] == prd["digest"](evidence), "different prior evidence")
+    return inventory["english"]
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     for name in ("database", "indexes", "evidence", "context", "inventory", "out"):
@@ -103,7 +108,7 @@ def main():
     args = parser.parse_args()
     evidence = decode(args.evidence.read_bytes())
     inventory = decode(args.inventory.read_bytes())
-    report = inventory["english"]
+    report = checked_report(inventory, evidence)
     with args.context.open("rb") as stream:
         require(decode(next(stream)) == inventory["base"], "different English library")
         entries = {}

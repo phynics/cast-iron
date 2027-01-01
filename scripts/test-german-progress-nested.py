@@ -17,7 +17,8 @@ ROW = dict(english_sha256=SHA, headings=[["sec-tone", 2]], entry=dict(
 
 
 def tree(sha=SHA, **values):
-    return {ID: (None, dict(english_sha256=sha, review="provisional"), values, {})}
+    return {ID: (None, dict(english_sha256=sha, review="provisional"), values,
+                 dict(notice="prd", notice_text="Research", source_locator="PRD page 7"))}
 
 
 class Progress(unittest.TestCase):
@@ -42,6 +43,15 @@ class Progress(unittest.TestCase):
                               ([ROW], tree(body=["bad"])), ([ROW, ROW], {}), ([], tree(title="Glocke"))]:
             with self.assertRaises(ValueError):
                 M["progress"](rows, {}, records)
+
+    def test_exclude_machine_source_and_lineage(self):
+        mixed = tree(title="Glocke")
+        mixed[ID][3].update(notice="mixed", source_locator="PRD page 7 | machine/model")
+        with self.assertRaises(ValueError):
+            M["progress"]([ROW], {}, mixed)
+        link = dict(field=["title"], selection="machine", field_sha256=M["R"]["digest"]("Glocke"))
+        with self.assertRaises(ValueError):
+            M["progress"]([ROW], {}, tree(title="Glocke"), {ID: dict(english_sha256=SHA, fields=[link])})
 
     def test_bound_lineage(self):
         link = dict(field=["title"], selection="prd", field_sha256=M["R"]["digest"]("Glocke"))

@@ -151,7 +151,8 @@ def matching_context(path, header, selected):
 def extend_identities(base, identities, inventory, rows):
     """Load an independently confirmed title-only extension to the inventory baseline."""
     original = base["reviews"]
-    require(identities["books"] == base["books"] and identities["reviews"][:len(original)] == original,
+    require((identities | {"reviews": original}) == base
+            and identities["reviews"][:len(original)] == original,
             "identity extension must preserve the base evidence")
     seen = {review["target"] for review in original}
     used = {(inventory[review["target"]]["kind"], review["page"])

@@ -6,6 +6,7 @@ import runpy
 
 R = runpy.run_path(str(Path(__file__).with_name("german-review-nested.py")))
 require = R["require"]
+has_machine = runpy.run_path(str(Path(__file__).with_name("german-compose-nested.py")))["has_machine"]
 TARGETS = {"spell": 1600}
 
 
@@ -13,7 +14,8 @@ def current(row, records):
     target = row["entry"]["id"]
     if target not in records:
         return {}
-    _, meta, content, _ = records[target]
+    _, meta, content, provenance = records[target]
+    require(not has_machine(provenance), f"machine translation on {target}")
     require(meta["english_sha256"] == row["english_sha256"], f"stale translation {target}")
     require(meta["review"] in ("reviewed", "provisional"), f"unexpected review state {target}")
     return R["german_fields"](content)
@@ -71,6 +73,7 @@ def progress(rows, baseline, candidate, lineage=None):
                 require(path not in bound, f"duplicate lineage path {key}")
                 bound[path] = field["field_sha256"]
                 if bound[path] is not None:
+                    require(field["selection"] != "machine", f"machine field on {key}")
                     sources[field["selection"]] += 1
             require({k: v for k, v in bound.items() if v is not None} ==
                     {k: R["digest"](v) for k, v in new.items()}, f"lineage mismatch {key}")

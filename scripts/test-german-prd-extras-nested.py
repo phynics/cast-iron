@@ -55,6 +55,8 @@ class Expansion(unittest.TestCase):
         rows = {("feat", 7): ROW, ("feat", 8): ROW}
         candidate = base | {"reviews": [prior, extension]}
         self.assertEqual(extras["extend_identities"](base, candidate, inventory, rows), candidate)
+        with self.assertRaises(ValueError):
+            extras["extend_identities"](base | {"spell_links": [{"href": "/Rule"}]}, candidate, inventory, rows)
         for invalid in ([extension, prior], [prior, extension | {"page": 7}],
                         [prior, extension | {"paragraphs": ["Privater Text."]}]):
             with self.assertRaises(ValueError):

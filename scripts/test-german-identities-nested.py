@@ -7,6 +7,13 @@ identity = runpy.run_path(str(Path(__file__).with_name("german-identities-nested
 
 
 class Match(unittest.TestCase):
+    def test_missing_prior_decisions(self):
+        evidence = {"reviews": [{"decision": "hold"}]}
+        inventory = dict(english={}, evidence_sha256=identity["prd"]["digest"](evidence))
+        self.assertEqual(identity["checked_report"](inventory, evidence), {})
+        with self.assertRaises(ValueError):
+            identity["checked_report"](inventory, {"reviews": []})
+
     def setUp(self):
         self.target = "ref/feat/bell"
         self.entries = {self.target: dict(title="Bell", kind="feat", source_ids=["core-rulebook"],
