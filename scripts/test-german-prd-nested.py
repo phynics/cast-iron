@@ -109,6 +109,56 @@ class Fallback(unittest.TestCase):
         self.assertIn("body_fallback", result)
         self.assertIn("bell", self.records[TARGET][1]["sections"])
 
+    def saved_passage(self, directory, content):
+        source = (f'<!--include--><a id="Laeuten" name="Laeuten" href="#Laeuten" '
+                  f'class="anchor" title=""></a><h3 id="h7-1" class="heading">Läuten'
+                  f'<a class="self-link" href="#h7-1"></a></h3>{content}<!--/include-->')
+        raw = source.encode()
+        (directory / "chapter.html").write_bytes(raw)
+        return dict(file="chapter.html", sha256=prd["sha"](raw), anchor="Laeuten",
+                    locator="https://prd.5footstep.de/Fixture", printing="Fixture, first printing",
+                    mechanics="Same count and prerequisite in both editions.")
+
+    def test_complete_saved_passage_keeps_canonical_links_and_format(self):
+        english = self.contexts[TARGET]["entry"]["body"][0]["content"]
+        english.extend([dict(t="break"), dict(t="strong", c=[dict(t="text", v="Benefit:")]),
+                        dict(t="link", target="ref/item/bell", c=[dict(t="text", v="Bell")])])
+        with tempfile.TemporaryDirectory() as tmp:
+            directory = Path(tmp)
+            passage = self.saved_passage(directory, '<p id="p7-1" class="auto">Läute 2 Glocken.'
+                                         '<br><strong>Vorteil:</strong> <a href="/bell">Glocke</a>.</p>')
+            passage["links"] = {"/bell": {"target": "ref/item/bell"}}
+            report = self.inventory()
+            prd["apply_reviews"](report, self.records, self.rows, BOOKS, self.contexts,
+                                 [dict(self.review, passage=passage)], directory)
+        meta, content = self.records[TARGET]
+        self.assertEqual(report[TARGET]["added"], ["body", "title"])
+        self.assertTrue(meta["source_revision"].startswith("row/" + passage["sha256"]))
+        self.assertIn("#Laeuten", meta["source_locator"])
+        self.assertEqual(content["body"][0]["content"][-2],
+                         dict(type="link", target="ref/item/bell", label="Glocke"))
+        self.assertIn(dict(type="break"), content["body"][0]["content"])
+
+    def test_saved_passage_refuses_unreviewed_or_partial_snapshots(self):
+        for html, update in (
+            ('<p>Läute 2 Glocken.</p>', {"sha256": "old"}),
+            ('<p>Läute 2 Glocken.</p>', {"anchor": "Wrong"}),
+            ('<p>Läute 2 <a href="/bell">Glocken</a>.</p>', {}),
+            ('<p>Läute 2 <a href="/bell">Glocken</a>.</p>',
+             {"links": {"/bell": {"target": "ref/item/wrong"}}}),
+            ('<p>Läute 2 Glocken.</p><script>extra()</script>', {}),
+            ('<p><strong>Vorteil:</strong> Läute 2 Glocken.</p>', {}),
+        ):
+            with self.subTest(html=html, update=update), tempfile.TemporaryDirectory() as tmp:
+                directory = Path(tmp)
+                self.records.clear()
+                passage = self.saved_passage(directory, html) | update
+                report = self.inventory()
+                prd["apply_reviews"](report, self.records, self.rows, BOOKS, self.contexts,
+                                     [dict(self.review, passage=passage)], directory)
+                self.assertIn("body_fallback", report[TARGET])
+                self.assertNotIn("body", self.records[TARGET][1])
+
     def test_reject_stale_or_nonprovisional_foundry_input(self):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp)
