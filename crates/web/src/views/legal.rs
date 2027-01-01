@@ -108,7 +108,7 @@ fn breakable(text: &str) -> AnyView {
 pub(super) fn visitor_notices(legal: Shared<LegalNotices>) -> impl IntoView {
     lazy_details(
         "entry-notices",
-        { label("Legal and attribution", "Rechtliches und Quellenangaben") }.to_string(),
+        label("Legal and attribution", "Rechtliches und Quellenangaben")().to_string(),
         move || legal_view(&legal, false).into_fresh(),
     )
 }
@@ -208,7 +208,7 @@ fn legal_view(legal: &LegalNotices, with_index: bool) -> impl IntoView + use<> {
         links.push(("notice-pending", "Section 15 notice pending"));
     }
     links.push(("dataset", "Dataset"));
-    links.push(("software", { label("App libraries", "App-Bibliotheken") }));
+    links.push(("software", label("App libraries", "App-Bibliotheken")()));
     links.push(("coverage", "Coverage"));
     let index = links
         .into_iter()
