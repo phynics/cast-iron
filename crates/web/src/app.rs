@@ -755,7 +755,7 @@ fn Reader(library: Library) -> impl IntoView {
                     <span class="offline-mark">
                         {views::icons::offline()}
                         <span class="offline-text">{label("Offline", "Offline")}</span>
-                        <span class="sr-only">". Everything here still works."</span>
+                        <span class="sr-only">{label(". Everything here still works.", ". Alles hier funktioniert weiterhin.")}</span>
                     </span>
                 </Show>
                 <SearchButton />

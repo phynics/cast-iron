@@ -26,6 +26,7 @@ use crate::revisions::{self, ActiveRevision, EffectiveRevisions, RevisionLabel};
 use crate::route::{self, Route};
 use crate::spell_table;
 use crate::store;
+use crate::ui_language::{UiLanguage, label, use_ui_language};
 use crate::views::archetype_card::{combines_line, trade_card};
 use crate::views::archetype_list::{self, ArchetypeList};
 use crate::views::backlinks::{LinkPanel, heading_text};
@@ -236,12 +237,24 @@ pub fn unique_targets(links: &[EntryReference]) -> Vec<EntryReference> {
 
 /// The design 6.2 retirement reason, in reader-facing words. The category stays explicit so
 /// that a dead link never looks like a generic missing page.
-pub fn retirement_reason_label(reason: RetirementReason) -> &'static str {
+fn retirement_reason_label(reason: RetirementReason, language: UiLanguage) -> &'static str {
     match reason {
-        RetirementReason::Rights => "removed for licensing reasons",
-        RetirementReason::OutOfScope => "outside the scope of this library",
-        RetirementReason::NoSource => "no matching entry exists in this library",
-        RetirementReason::Unrepresentable => "cannot be represented in this format",
+        RetirementReason::Rights => language.text(
+            "removed for licensing reasons",
+            "aus Lizenzgründen entfernt",
+        ),
+        RetirementReason::OutOfScope => language.text(
+            "outside the scope of this library",
+            "außerhalb des Umfangs dieser Bibliothek",
+        ),
+        RetirementReason::NoSource => language.text(
+            "no matching entry exists in this library",
+            "kein passender Eintrag in dieser Bibliothek",
+        ),
+        RetirementReason::Unrepresentable => language.text(
+            "cannot be represented in this format",
+            "in diesem Format nicht darstellbar",
+        ),
     }
 }
 
@@ -417,6 +430,7 @@ pub fn Entry(id: EntryId, anchor: Option<String>, book: Option<String>) -> impl 
 
 #[component]
 fn EntryInner(id: EntryId, anchor: Option<String>, book: Option<String>) -> impl IntoView {
+    let language = use_ui_language();
     let library = use_library();
     // An old bookmark or link resolves in one step. The address bar becomes canonical without
     // a Back entry; the fetch below uses the canonical id immediately.
@@ -446,20 +460,30 @@ fn EntryInner(id: EntryId, anchor: Option<String>, book: Option<String>) -> impl
     // A retired id has no canonical record and is never redirected to a guessed article.
     // Show the standard "not in this library" state with its reason category.
     if let Some(reason) = retired_reason {
-        set_title("Not in this library");
+        let heading = label("Not in this library", "Nicht in dieser Bibliothek");
+        set_title(untrack(&heading));
         return view! {
-            <article class="entry" lang="en">
-                <h1 data-testid="entry-title">"Not in this library"</h1>
+            <article class="entry">
+                <h1 data-testid="entry-title">{heading}</h1>
                 <p class="notice">
-                    {format!("This saved entry is not part of the current library ({}).", retirement_reason_label(reason))}
+                    {move || {
+                        let ui = language.get();
+                        let reason = retirement_reason_label(reason, ui);
+                        let sentence = ui.text("This saved entry is not part of the current library", "Dieser gespeicherte Eintrag ist nicht Teil der aktuellen Bibliothek");
+                        format!("{sentence} ({reason}).")
+                    }}
                 </p>
-                <p><a href=Route::Home.href()>"Go to Home"</a></p>
+                <p><a href=Route::Home.href()>{label("Go to Home", "Zur Startseite")}</a></p>
             </article>
         }
         .into_fresh();
     }
     let stub_title = library.stub(&id).map(|s| s.title.clone());
-    set_title(stub_title.as_deref().unwrap_or("Entry"));
+    set_title(
+        stub_title
+            .as_deref()
+            .unwrap_or_else(|| language.get_untracked().text("Entry", "Eintrag")),
+    );
     let fetch_id = id.clone();
     let fetch_library = library.clone();
     // The page is built before its arrival has run, so `restores_offset` would still answer for the
@@ -631,26 +655,34 @@ fn EntryInner(id: EntryId, anchor: Option<String>, book: Option<String>) -> impl
     });
     let shown_id = id.clone();
     view! {
-        <article class="entry" lang="en">
+        <article class="entry" lang=move || entry.with(|state| matches!(state, Some(Ok(_))).then_some("en"))>
             {super::spellcasting::back_link()}
             {move || entry.with(|state| match state {
                 None => view! {
-                    <h1>{stub_title.clone().unwrap_or_else(|| "Entry".to_string())}</h1>
-                    <p class="status" role="status">"Loading entry…"</p>
+                    <h1>{stub_title.clone().map(|title| view! { <span lang="en">{title}</span> }.into_any())
+                        .unwrap_or_else(|| label("Entry", "Eintrag").into_any())}</h1>
+                    <p class="status" role="status">{label("Loading entry…", "Eintrag wird geladen…")}</p>
                 }.into_fresh(),
                 Some(Err(error)) => {
                     let unknown = matches!(error, crate::library::LibraryError::UnknownEntry(_));
-                    let title = stub_title.clone().unwrap_or_else(|| "Entry unavailable".to_string());
+                    let title = stub_title.clone().map(|title| view! { <span lang="en">{title}</span> }.into_any())
+                        .unwrap_or_else(|| label("Entry unavailable", "Eintrag nicht verfügbar").into_any());
+                    let english = error.reader_message();
+                    let german = if unknown {
+                        "Dieser Eintrag ist nicht in deiner Bibliothek. Der Link stammt möglicherweise aus einer anderen Version von Cast Iron."
+                    } else {
+                        crate::library::UNREADABLE_DE
+                    };
                     let search = Route::search(search_words(&shown_id)).href();
                     view! {
                         <h1>{title}</h1>
-                        <p class="error" role="alert">{error.reader_message()}</p>
+                        <p class="error" role="alert">{label(english, german)}</p>
                         {unknown.then(|| view! {
-                            <p><a href=search.clone()>"Search for it"</a>" or "<a href=Route::Home.href()>"go to Home"</a>"."</p>
+                            <p><a href=search.clone()>{label("Search for it", "Danach suchen")}</a>{label(" or ", " oder ")}<a href=Route::Home.href()>{label("go to Home", "zur Startseite")}</a>"."</p>
                             <p>{super::util::update_link()}</p>
                         })}
                         {(!unknown).then(|| view! {
-                            <p>{super::util::verify_link()}" or "<a href=Route::Home.href()>"go to Home"</a>"."</p>
+                            <p>{super::util::verify_link()}{label(" or ", " oder ")}<a href=Route::Home.href()>{label("go to Home", "zur Startseite")}</a>"."</p>
                             {recovery_details(error.to_string())}
                         })}
                     }.into_fresh()

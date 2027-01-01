@@ -163,6 +163,12 @@ test("Interface language is independent of rules language and persists offline",
   await expect(ui).toHaveValue("de");
   await expect(doc).toHaveAttribute("lang", "de");
   await expect(language(page)).toHaveValue("english");
+  await expect(page.locator(".offline-mark")).toContainText("Alles hier funktioniert weiterhin.");
+  await page.goto("#/entry/ref/rule/interface-language-missing-test-entry");
+  await expect(page.getByRole("heading", { name: "Eintrag nicht verfügbar" })).toBeVisible();
+  await expect(page.getByRole("alert")).toContainText("Dieser Eintrag ist nicht in deiner Bibliothek.");
+  await expect(page.getByRole("link", { name: "Unter „Über Cast Iron“ nach Updates suchen" })).toBeVisible();
+  await page.goto("#/settings");
 
   const viewport = page.viewportSize()!;
   for (const width of [390, 1280]) {
@@ -510,7 +516,7 @@ test("Local rules packs install, switch, update, recover and remove offline", as
 
   await picker(page).setInputFiles(second);
   await expect(preview(page)).toContainText("fixture-2");
-  await page.getByRole("button", { name: "Paketauswahl abbrechen" }).click();
+  await page.getByRole("button", { name: "Cancel pack selection" }).click();
   await expect(preview(page)).toHaveCount(0);
   await expect(page.getByText(/Deutsch · revision fixture-1/)).toBeVisible();
 
