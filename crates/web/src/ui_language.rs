@@ -55,7 +55,10 @@ pub(crate) fn provide_ui_language() {
     apply(preference.get_untracked());
     crate::views::util::effect(move || apply(preference.get()));
     let storage_handle = window_event_listener_untyped("storage", move |_| {
-        preference.set(saved());
+        let language = saved();
+        if preference.get_untracked() != language {
+            preference.set(language);
+        }
     });
     on_cleanup(move || storage_handle.remove());
 }
@@ -84,11 +87,11 @@ pub(crate) fn words(english: &'static str, german: &'static str) -> Signal<Strin
 pub(crate) fn LanguageChoice() -> impl IntoView {
     let preference = expect_context::<Preference>().0;
     view! {
-        <label class="tool-row">
+        <label class="tool-row tool-entry ui-language-choice">
             <span class="tool-row-name">{label("Interface language", "Sprache der Oberfläche")}</span>
             <select id="ui-language" prop:value=move || preference.get().code()
                 on:change=move |event| {
-                    let value = event_target_value(&event);
+                    let value = event_target::<web_sys::HtmlSelectElement>(&event).value();
                     let language = UiLanguage::from_code(Some(&value));
                     preference.set(language);
                     if let Some(storage) = storage() {

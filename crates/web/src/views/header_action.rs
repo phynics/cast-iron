@@ -6,6 +6,7 @@
 
 use crate::app::use_app;
 use crate::pwa::{InstallCtx, restore_focus, use_install};
+use crate::ui_language::{UiLanguage, label, use_ui_language};
 use crate::updates::use_updates;
 use crate::views::icons;
 use crate::views::settings::open_updates;
@@ -30,68 +31,93 @@ pub enum HeaderActionKind {
 
 impl HeaderActionKind {
     /// Visible status where space permits. The accessible name always stays on the button.
-    fn label(self) -> &'static str {
+    fn label(self, language: UiLanguage) -> &'static str {
         match self {
-            Self::Install => "Install",
-            Self::UpdatingLibrary => "Updating",
-            Self::LibraryUpdated => "Updated",
+            Self::Install => language.text("Install", "Installieren"),
+            Self::UpdatingLibrary => language.text("Updating", "Update läuft"),
+            Self::LibraryUpdated => language.text("Updated", "Aktualisiert"),
             Self::Update {
                 app: false,
                 paused: true,
                 ..
-            } => "Update paused",
-            Self::Update { .. } => "Update ready",
+            } => language.text("Update paused", "Update pausiert"),
+            Self::Update { .. } => language.text("Update ready", "Update verfügbar"),
         }
     }
 
     /// The accessible name, which says more than the label. It names what is waiting and where
     /// the action goes.
-    fn aria_label(self) -> &'static str {
+    fn aria_label(self, language: UiLanguage) -> &'static str {
         match self {
-            Self::Install => "Install Cast Iron as an app",
-            Self::UpdatingLibrary => "Updating library. Open Settings",
-            Self::LibraryUpdated => "Library updated. Open Settings",
+            Self::Install => language.text(
+                "Install Cast Iron as an app",
+                "Cast Iron als App installieren",
+            ),
+            Self::UpdatingLibrary => language.text(
+                "Updating library. Open Settings",
+                "Bibliothek wird aktualisiert. Einstellungen öffnen",
+            ),
+            Self::LibraryUpdated => language.text(
+                "Library updated. Open Settings",
+                "Bibliothek aktualisiert. Einstellungen öffnen",
+            ),
             Self::Update {
                 app: true,
                 library: false,
                 ..
-            } => "App update ready. Open Settings",
+            } => language.text(
+                "App update ready. Open Settings",
+                "App-Update verfügbar. Einstellungen öffnen",
+            ),
             Self::Update {
                 app: false,
                 library: true,
                 paused: true,
-            } => "Library update paused. Open Settings",
+            } => language.text(
+                "Library update paused. Open Settings",
+                "Bibliotheksupdate pausiert. Einstellungen öffnen",
+            ),
             Self::Update {
                 app: false,
                 library: true,
                 paused: false,
-            } => "Library update ready. Open Settings",
-            Self::Update { .. } => "Updates available. Open Settings",
+            } => language.text(
+                "Library update ready. Open Settings",
+                "Bibliotheksupdate verfügbar. Einstellungen öffnen",
+            ),
+            Self::Update { .. } => language.text(
+                "Updates available. Open Settings",
+                "Updates verfügbar. Einstellungen öffnen",
+            ),
         }
     }
 
     /// Announced once when the action appears. The button is not a live region.
-    fn status(self) -> Option<&'static str> {
+    fn status(self, language: UiLanguage) -> Option<&'static str> {
         match self {
             Self::Install => None,
-            Self::UpdatingLibrary => Some("Updating library."),
-            Self::LibraryUpdated => Some("Library updated."),
+            Self::UpdatingLibrary => {
+                Some(language.text("Updating library.", "Bibliothek wird aktualisiert."))
+            }
+            Self::LibraryUpdated => {
+                Some(language.text("Library updated.", "Bibliothek aktualisiert."))
+            }
             Self::Update {
                 app: true,
                 library: false,
                 ..
-            } => Some("App update ready."),
+            } => Some(language.text("App update ready.", "App-Update verfügbar.")),
             Self::Update {
                 app: false,
                 library: true,
                 paused: true,
-            } => Some("Library update paused."),
+            } => Some(language.text("Library update paused.", "Bibliotheksupdate pausiert.")),
             Self::Update {
                 app: false,
                 library: true,
                 paused: false,
-            } => Some("Library update ready."),
-            Self::Update { .. } => Some("Updates ready."),
+            } => Some(language.text("Library update ready.", "Bibliotheksupdate verfügbar.")),
+            Self::Update { .. } => Some(language.text("Updates ready.", "Updates verfügbar.")),
         }
     }
 
@@ -132,6 +158,7 @@ pub fn HeaderAction() -> impl IntoView {
     let app = use_app();
     let install = use_install();
     let updates = use_updates();
+    let language = use_ui_language();
     let current = Memo::new(move |_| {
         let ready = app.shell_update.with(Option::is_some);
         if !ready && updates.phase.with(crate::install::plan::Phase::is_busy) {
@@ -155,7 +182,7 @@ pub fn HeaderAction() -> impl IntoView {
         // Announced once, when the update becomes ready. The button is not a live region, so it
         // cannot re-announce itself.
         <span class="sr-only" role="status">
-            {move || current.get().and_then(HeaderActionKind::status).unwrap_or_default()}
+            {move || current.get().and_then(|kind| kind.status(language.get())).unwrap_or_default()}
         </span>
         {move || current.get().map(|kind| view! { <ActionButton kind /> })}
     }
@@ -164,13 +191,14 @@ pub fn HeaderAction() -> impl IntoView {
 #[component]
 fn ActionButton(kind: HeaderActionKind) -> impl IntoView {
     let install = use_install();
+    let language = use_ui_language();
     let update = kind != HeaderActionKind::Install;
     view! {
         <button
             class="header-action-btn"
             class:header-update=update
             type="button"
-            aria-label=kind.aria_label()
+            aria-label=move || kind.aria_label(language.get())
             on:click=move |event| {
                 let opener = event
                     .current_target()
@@ -183,7 +211,7 @@ fn ActionButton(kind: HeaderActionKind) -> impl IntoView {
             } else {
                 icons::header_action(update).into_any()
             }}
-            <span class="header-action-label">{kind.label()}</span>
+            <span class="header-action-label">{move || kind.label(language.get())}</span>
         </button>
     }
 }
@@ -242,41 +270,56 @@ mod tests {
             choose_action(true, false, false, true, true),
             Some(update(true, false))
         );
-        assert_eq!(done.label(), "Updated");
-        assert_eq!(done.aria_label(), "Library updated. Open Settings");
-        assert_eq!(done.status(), Some("Library updated."));
+        assert_eq!(done.label(UiLanguage::English), "Updated");
+        assert_eq!(
+            done.aria_label(UiLanguage::English),
+            "Library updated. Open Settings"
+        );
+        assert_eq!(done.status(UiLanguage::English), Some("Library updated."));
     }
 
     #[test]
     fn the_accessible_name_says_what_is_waiting_and_where_it_goes() {
         assert_eq!(
-            update(true, false).aria_label(),
+            update(true, false).aria_label(UiLanguage::English),
             "App update ready. Open Settings"
         );
         assert_eq!(
-            update(false, true).aria_label(),
+            update(false, true).aria_label(UiLanguage::English),
             "Library update ready. Open Settings"
         );
         assert_eq!(
-            update(true, true).aria_label(),
+            update(true, true).aria_label(UiLanguage::English),
             "Updates available. Open Settings"
         );
-        assert_eq!(update(true, true).label(), "Update ready");
-        // A paused library update says so, in the label and the name, and Install still yields.
-        assert_eq!(paused(false).label(), "Update paused");
         assert_eq!(
-            paused(false).aria_label(),
+            update(true, true).label(UiLanguage::English),
+            "Update ready"
+        );
+        // A paused library update says so, in the label and the name, and Install still yields.
+        assert_eq!(paused(false).label(UiLanguage::English), "Update paused");
+        assert_eq!(
+            paused(false).aria_label(UiLanguage::English),
             "Library update paused. Open Settings"
         );
-        assert_eq!(paused(false).status(), Some("Library update paused."));
-        assert_eq!(paused(true).label(), "Update ready");
+        assert_eq!(
+            paused(false).status(UiLanguage::English),
+            Some("Library update paused.")
+        );
+        assert_eq!(paused(true).label(UiLanguage::English), "Update ready");
         assert_eq!(
             choose_action(false, true, true, false, true),
             Some(paused(false))
         );
-        assert_eq!(HeaderActionKind::Install.status(), None);
-        assert_eq!(update(false, true).status(), Some("Library update ready."));
-        assert_eq!(update(true, true).status(), Some("Updates ready."));
+        assert_eq!(HeaderActionKind::Install.status(UiLanguage::English), None);
+        assert_eq!(
+            update(false, true).status(UiLanguage::English),
+            Some("Library update ready.")
+        );
+        assert_eq!(
+            update(true, true).status(UiLanguage::English),
+            Some("Updates ready.")
+        );
     }
 }
 
@@ -315,23 +358,23 @@ pub fn InstallGuide() -> impl IntoView {
                 restore_focus(install.take_opener());
             }
         >
-            <h2 id="install-sheet-title">"Add Cast Iron to your Home Screen"</h2>
+            <h2 id="install-sheet-title">{label("Add Cast Iron to your Home Screen", "Cast Iron zum Home-Bildschirm hinzufügen")}</h2>
             <ol class="install-steps">
                 <li>
                     {icons::install_share()}
-                    <span>"Tap Share in Safari's toolbar."</span>
+                    <span>{label("Tap Share in Safari's toolbar.", "Tippe in der Safari-Symbolleiste auf „Teilen“.")}</span>
                 </li>
                 <li>
                     {icons::install_add_home()}
-                    <span>"Choose Add to Home Screen."</span>
+                    <span>{label("Choose Add to Home Screen.", "Wähle „Zum Home-Bildschirm“.")}</span>
                 </li>
                 <li>
                     {icons::check()}
-                    <span>"Tap Add to finish."</span>
+                    <span>{label("Tap Add to finish.", "Tippe abschließend auf „Hinzufügen“.")}</span>
                 </li>
             </ol>
             <button class="btn install-sheet-done" type="button"
-                on:click=move |_| install.guide_open.set(false)>"Done"</button>
+                on:click=move |_| install.guide_open.set(false)>{label("Done", "Fertig")}</button>
         </dialog>
     }
 }

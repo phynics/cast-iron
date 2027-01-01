@@ -280,8 +280,8 @@ pub fn unreadable(detail: String) -> AnyView {
 pub fn recovery_details(text: String) -> impl IntoView {
     view! {
         <details class="recovery-details">
-            <summary>{super::icons::chevron_right("disclosure-chevron")}"Details for a bug report"</summary>
-            <p class="muted"><code>{text}</code></p>
+            <summary>{super::icons::chevron_right("disclosure-chevron")}{crate::ui_language::label("Details for a bug report", "Details für einen Fehlerbericht")}</summary>
+            <p class="muted"><code lang="en">{text}</code></p>
         </details>
     }
 }

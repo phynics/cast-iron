@@ -124,6 +124,96 @@ const language = (page: Page) => page.getByRole("combobox", { name: /^(?:Rules l
 const preview = (page: Page) => page.getByRole("region", { name: /^(?:Language pack preview|Sprachpaket-Vorschau)$/ });
 const alert = (page: Page) => page.locator(".rules-language-setting").getByRole("alert");
 
+test("Interface language is independent of rules language and persists offline", async ({ page, context, server, guard, browserName }, testInfo) => {
+  const errors: string[] = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  const ui = page.locator("#ui-language");
+  const doc = page.locator("html");
+  await installLibrary(page);
+  await waitControlled(page);
+  await page.goto("#/settings");
+  await expect(ui).toHaveAccessibleName("Interface language");
+  await expect(ui).toHaveValue("en");
+  await expect(language(page)).toHaveValue("english");
+
+  await ui.focus();
+  await ui.selectOption("de");
+  await expect(ui).toBeFocused();
+  await expect(doc).toHaveAttribute("lang", "de");
+  await expect(page).toHaveTitle(/Einstellungen/);
+  const nav = page.getByRole("navigation", { name: "Hauptnavigation" });
+  await expect(nav.getByRole("link", { name: "Einstellungen" })).toHaveAttribute("aria-current", "page");
+  for (const name of ["Start", "Bücher", "Werkzeuge"]) {
+    await expect(nav.getByRole("link", { name, exact: true })).toBeVisible();
+  }
+  await expect(language(page)).toHaveValue("english");
+  await expect(language(page)).toHaveAccessibleName("Regelsprache");
+  await page.goto("#/settings/about");
+  await expect(page.getByRole("heading", { name: "Über Cast Iron" })).toBeVisible();
+  guard.allow(/500 \(Internal Server Error\)|status of 500/);
+  await server.hook("content/manifest.json", "status", { status: 500 });
+  await page.getByRole("button", { name: "Jetzt prüfen", exact: true }).click();
+  await expect(page.getByTestId("update-status")).toContainText("Die Bibliothek konnte wegen eines Serverproblems nicht geprüft werden.");
+  await server.unhook("content/manifest.json");
+
+  await server.clearLog();
+  await context.setOffline(true);
+  await page.goto("#/settings");
+  await page.reload();
+  await expect(ui).toHaveValue("de");
+  await expect(doc).toHaveAttribute("lang", "de");
+  await expect(language(page)).toHaveValue("english");
+
+  const viewport = page.viewportSize()!;
+  for (const width of [390, 1280]) {
+    await page.setViewportSize({ ...viewport, width });
+    for (const scheme of ["light", "dark"] as const) {
+      await page.emulateMedia({ colorScheme: scheme });
+      await expect(ui).toHaveAccessibleName("Sprache der Oberfläche");
+      expect(await doc.evaluate((root) => root.scrollWidth)).toBeLessThanOrEqual(width);
+      if (browserName !== "webkit") {
+        await page.screenshot({ path: testInfo.outputPath(`interface-language-${width}-${scheme}.png`) });
+      }
+    }
+  }
+  await page.setViewportSize(viewport);
+
+  await picker(page).setInputFiles(pack("independent-ui", title));
+  await page.getByRole("button", { name: "Sprachpaket installieren", exact: true }).click();
+  await expect(language(page)).toHaveValue("pack");
+  await ui.selectOption("en");
+  await expect(language(page)).toHaveAccessibleName("Rules language");
+  await expect(language(page)).toHaveValue("pack");
+  await expect(doc).toHaveAttribute("lang", "en");
+  await page.goto(`#/entry/${spell.id}`);
+  await expect(page.getByTestId("entry-title").locator('[lang="de"]')).toHaveText(title);
+  await expect(page.getByTestId("entry-title").locator(".original-title[lang=en]")).toHaveText(spell.title);
+  await page.getByRole("button", { name: "Englisches Original", exact: true }).click();
+  await expect(page.getByTestId("entry-title")).toHaveText(spell.title);
+  await page.goto("#/settings");
+  await page.reload();
+  await expect(ui).toHaveValue("en");
+  await expect(language(page)).toHaveValue("pack");
+  expect((await server.requests()).filter((path) => path.startsWith("content/"))).toEqual([]);
+  expect(errors).toEqual([]);
+});
+
+test("Interface language is available before installation and translates failures", async ({ page, server, guard }) => {
+  guard.allow(/500 \(Internal Server Error\)|status of 500/);
+  await server.hook("content/manifest.json", "status", { status: 500 });
+  await page.goto("./");
+  await expect(page.getByRole("heading", { name: "Install the rules library" })).toBeVisible();
+  await expect(page.getByRole("alert")).toContainText("The server can’t send the library right now.");
+  await page.getByRole("combobox", { name: "Interface language" }).selectOption("de");
+  await expect(page.getByRole("heading", { name: "Regelbibliothek installieren" })).toBeVisible();
+  await expect(page.getByRole("alert")).toContainText("Der Server kann die Bibliothek gerade nicht bereitstellen.");
+  await page.reload();
+  await expect(page.getByRole("combobox", { name: "Sprache der Oberfläche" })).toHaveValue("de");
+  await server.unhook("content/manifest.json");
+  await page.getByRole("button", { name: "Erneut prüfen" }).click();
+  await expect(page.getByRole("button", { name: "Herunterladen" })).toBeVisible();
+});
+
 test("Translated entry text, previews and saved IDs work offline", async ({ page, context, server, browserName }, testInfo) => {
   test.setTimeout(180_000);
   const sample = process.env.GERMAN_READER_SAMPLE;
@@ -262,7 +352,7 @@ test("Translated entry text, previews and saved IDs work offline", async ({ page
   await expect(page.locator(".bookmark-toggle")).toHaveAttribute("aria-pressed", "true");
   await page.goto("#/settings");
   await language(page).selectOption("pack");
-  await expect(page.getByText("Sprachpaket ausgewählt.", { exact: true })).toBeVisible();
+  await expect(page.getByText("Language pack selected.", { exact: true })).toBeVisible();
   await page.goto("#/");
   const star = page.getByRole("region", { name: "Starred" }).getByRole("link", { name: /Flammenfächer.*Burning Hands/ });
   await expect(star).toHaveAttribute("href", `#/entry/${burning}`);
@@ -383,7 +473,7 @@ test("Local rules packs install, switch, update, recover and remove offline", as
 
   await page.reload();
   await expect(language(page)).toHaveValue("pack");
-  const installedNotices = page.getByText("Quelle und Hinweise", { exact: true });
+  const installedNotices = page.getByText("Source and notices", { exact: true });
   await installedNotices.click();
   await language(page).focus();
   await language(page).selectOption("english");
@@ -399,7 +489,7 @@ test("Local rules packs install, switch, update, recover and remove offline", as
   await page.reload();
   await expect(language(page)).toHaveValue("english");
   await language(page).selectOption("pack");
-  await expect(page.getByText("Sprachpaket ausgewählt.", { exact: true })).toBeVisible();
+  await expect(page.getByText("Language pack selected.", { exact: true })).toBeVisible();
 
   const corrupted = first.map((item) => item.name.endsWith(".gz")
     ? file(item.name, Buffer.from(item.buffer).fill(0)) : item);
@@ -422,7 +512,7 @@ test("Local rules packs install, switch, update, recover and remove offline", as
   await expect(preview(page)).toContainText("fixture-2");
   await page.getByRole("button", { name: "Paketauswahl abbrechen" }).click();
   await expect(preview(page)).toHaveCount(0);
-  await expect(page.getByText(/Deutsch · Version fixture-1/)).toBeVisible();
+  await expect(page.getByText(/Deutsch · revision fixture-1/)).toBeVisible();
 
   await picker(page).setInputFiles(second);
   await expect(preview(page)).toContainText("fixture-2");
@@ -437,11 +527,11 @@ test("Local rules packs install, switch, update, recover and remove offline", as
     };
   });
   await page.getByRole("button", { name: /^(?:Update language pack|Sprachpaket aktualisieren)$/ }).click();
-  await expect(alert(page)).toContainText("Die Regelsprache konnte nicht gespeichert werden.");
-  await expect(page.getByText(/Deutsch · Version fixture-1/)).toBeVisible();
+  await expect(alert(page)).toContainText("Couldn’t save rules language:");
+  await expect(page.getByText(/Deutsch · revision fixture-1/)).toBeVisible();
   await page.reload();
   await expect(language(page)).toHaveValue("pack");
-  await expect(page.getByText(/Deutsch · Version fixture-1/)).toBeVisible();
+  await expect(page.getByText(/Deutsch · revision fixture-1/)).toBeVisible();
 
   // Interrupt the replacement after queuing the write, before the transaction commits.
   await picker(page).setInputFiles(second);
@@ -458,16 +548,16 @@ test("Local rules packs install, switch, update, recover and remove offline", as
     };
   });
   await page.getByRole("button", { name: /^(?:Update language pack|Sprachpaket aktualisieren)$/ }).click();
-  await expect(alert(page)).toContainText("Die Regelsprache konnte nicht gespeichert werden.");
+  await expect(alert(page)).toContainText("Couldn’t save rules language:");
   await page.reload();
   await expect(language(page)).toHaveValue("pack");
-  await expect(page.getByText(/Deutsch · Version fixture-1/)).toBeVisible();
+  await expect(page.getByText(/Deutsch · revision fixture-1/)).toBeVisible();
 
   await picker(page).setInputFiles(second);
   await page.getByRole("button", { name: /^(?:Update language pack|Sprachpaket aktualisieren)$/ }).click();
-  await expect(page.getByText("Sprachpaket aktualisiert.", { exact: true })).toBeVisible();
+  await expect(page.getByText("Language pack updated.", { exact: true })).toBeVisible();
   await page.reload();
-  await expect(page.getByText(/Deutsch · Version fixture-2/)).toBeVisible();
+  await expect(page.getByText(/Deutsch · revision fixture-2/)).toBeVisible();
   await page.getByRole("button", { name: /^(?:Remove language pack|Sprachpaket entfernen)$/ }).click();
   await expect(page.getByText("Language pack removed. Using English.", { exact: true })).toBeVisible();
   await page.reload();
@@ -523,7 +613,7 @@ test("Provisional preview is opt-in, stays offline and resets on pack replacemen
   const reviewedResult = page.locator(`.results a[href="#/entry/${spell.id}"]`);
   const settings = async () => { await page.goto("#/settings"); await expect(language(page)).toHaveValue("pack"); };
   const viewport = page.viewportSize()!;
-  const expectNarrowPreview = async (label: "An" | "Aus") => {
+  const expectNarrowPreview = async (label: "On" | "Off") => {
     const badge = toggle.locator(".rules-language-preview-state");
     for (const width of [320, 390]) {
       await page.setViewportSize({ ...viewport, width });
@@ -548,9 +638,9 @@ test("Provisional preview is opt-in, stays offline and resets on pack replacemen
   await expect(preview(page)).toContainText("2 entries available for provisional preview.");
   await page.getByRole("button", { name: "Install language pack", exact: true }).click();
   await expect(toggle).toHaveAttribute("aria-pressed", "false");
-  await expect(page.getByRole("combobox", { name: "Regelsprache", exact: true })).toHaveValue("pack");
+  await expect(page.getByRole("combobox", { name: "Rules language", exact: true })).toHaveValue("pack");
   await expect(language(page).getByRole("option", { name: "English", exact: true })).toBeAttached();
-  await expectNarrowPreview("Aus");
+  await expectNarrowPreview("Off");
   await page.goto(burning);
   await expect(heading).toHaveText("Burning Hands");
   await search(localized);
@@ -561,7 +651,7 @@ test("Provisional preview is opt-in, stays offline and resets on pack replacemen
   await settings();
   await toggle.click();
   await expect(toggle).toHaveAttribute("aria-pressed", "true");
-  await expectNarrowPreview("An");
+  await expectNarrowPreview("On");
   await page.reload();
   await expect(toggle).toHaveAttribute("aria-pressed", "true");
   await search(localized);
@@ -650,7 +740,7 @@ test("Provisional preview is opt-in, stays offline and resets on pack replacemen
   });
   const update = page.getByRole("button", { name: /^(?:Update language pack|Sprachpaket aktualisieren)$/, exact: true });
   await update.click();
-  await expect(alert(page)).toContainText("Die Regelsprache konnte nicht gespeichert werden.");
+  await expect(alert(page)).toContainText("Couldn’t save rules language:");
   await page.reload();
   await expect(toggle).toHaveAttribute("aria-pressed", "true");
   await page.goto(burning);
@@ -658,7 +748,7 @@ test("Provisional preview is opt-in, stays offline and resets on pack replacemen
   await settings();
   await choose("provisional-2", replacement);
   await update.click();
-  await expect(page.getByText("Sprachpaket aktualisiert.", { exact: true })).toBeVisible();
+  await expect(page.getByText("Language pack updated.", { exact: true })).toBeVisible();
   await expect(toggle).toHaveAttribute("aria-pressed", "false");
   await page.goto(burning);
   await expect(heading).toHaveText("Burning Hands");

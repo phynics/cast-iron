@@ -573,7 +573,7 @@ fn segments_view(
     view! {
         // The note describes the choices and is no part of their name.
         <fieldset class=class aria-label=move || label.get() aria-describedby=id>
-            <legend>{words(name.clone())}<small id=id.clone()>{words(note)}</small></legend>
+            <legend>{words(name)}<small id=id.clone()>{words(note)}</small></legend>
             <div>{choices}</div>
         </fieldset>
     }

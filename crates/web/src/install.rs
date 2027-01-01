@@ -64,7 +64,7 @@ pub async fn fetch_manifest() -> Result<FetchedManifest, Failure> {
         .map_err(|e| match e {
             FetchError::Network(_) => Failure::new(
                 FailureKind::Network,
-                "Couldn’t reach the library. Check your connection and try again.",
+                "Couldn’t reach the library. Check your connection and try again.", "Die Bibliothek ist nicht erreichbar. Prüfe deine Verbindung und versuche es erneut.",
                 format!("manifest.json: {e}"),
             ),
             FetchError::Status(_) => {
@@ -76,6 +76,7 @@ pub async fn fetch_manifest() -> Result<FetchedManifest, Failure> {
         Failure::new(
             FailureKind::Integrity,
             plan::DAMAGED_LIST,
+            plan::DAMAGED_LIST_DE,
             format!("manifest.json is not valid: {e}"),
         )
     })?;
@@ -155,7 +156,7 @@ pub async fn install(
     let to_store = plan.borrow().remaining_bytes();
     let estimate = js::storage_estimate().await;
     plan::check_space(to_store, estimate.usage, estimate.quota)
-        .map_err(|e| Failure::new(FailureKind::Quota, e.to_string(), ""))?;
+        .map_err(|e| Failure::new(FailureKind::Quota, e.to_string(), format!("Nicht genug Speicherplatz. Die Bibliothek benötigt etwa {}, der Browser bietet {}. Gib Speicherplatz frei und versuche es erneut.", crate::fmt::bytes(e.needed), crate::fmt::bytes(e.available)), ""))?;
 
     if let Some((from, library)) = &installed {
         for index in 0..file_count {
@@ -368,6 +369,7 @@ pub(crate) async fn refresh_manifest(
         return Err(Failure::new(
             FailureKind::Integrity,
             "The server offers a different English library. Use the library update controls.",
+            "Der Server bietet eine andere englische Bibliothek an. Verwende die Schaltflächen zum Aktualisieren der Bibliothek.",
             "",
         ));
     }
@@ -653,7 +655,7 @@ async fn installed_cache(manifest: &ContentManifest) -> Result<Cache, Failure> {
         .ok_or_else(|| {
             Failure::new(
                 FailureKind::Storage,
-                "The library’s files are gone from this device. Reload the page to continue.",
+                "The library’s files are gone from this device. Reload the page to continue.", "Die Bibliotheksdateien fehlen auf diesem Gerät. Lade die Seite neu, um fortzufahren.",
                 format!("The cache for library {version} is missing."),
             )
         })
@@ -663,6 +665,7 @@ fn unreadable(detail: String) -> Failure {
     Failure::new(
         FailureKind::Storage,
         "This browser couldn’t read its stored library. Reload the page and try again.",
+        "Dieser Browser konnte die gespeicherte Bibliothek nicht lesen. Lade die Seite neu und versuche es erneut.",
         detail,
     )
 }

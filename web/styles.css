@@ -746,6 +746,15 @@ progress {
   margin-block: 0.75rem 0.5rem;
 }
 
+.ui-language-choice select {
+  flex: 0 1 auto;
+  min-block-size: var(--touch);
+}
+
+.install-main .ui-language-choice {
+  margin-block-start: var(--space-4);
+}
+
 .rules-language-choice,
 .rules-language-actions {
   display: flex;

@@ -9,6 +9,7 @@ use crate::fmt;
 use crate::library::use_library;
 use crate::page_index::Row;
 use crate::route::{Route, Stop};
+use crate::ui_language::label;
 use crate::views::fresh::IntoFresh as _;
 use crate::views::icons;
 use crate::views::page_index::{Page, PageIndex};
@@ -32,23 +33,23 @@ pub fn Legal() -> impl IntoView {
     let coverage = local_resource(async move { library.coverage().await });
     view! {
         <div class="wide legal-page">
-        {way_back(Route::Settings, "Settings")}
-        <h1>"Legal and attribution"</h1>
+        {way_back(Route::Settings, crate::ui_language::words("Settings", "Einstellungen"))}
+        <h1>{label("Legal and attribution", "Rechtliches und Quellenangaben")}</h1>
         {move || legal.with(|state| match state {
-            None => view! { <p class="status" role="status">"Loading…"</p> }.into_fresh(),
+            None => view! { <p class="status" role="status">{label("Loading…", "Wird geladen…")}</p> }.into_fresh(),
             Some(Err(error)) => super::util::unreadable(error.to_string()),
             Some(Ok(legal)) => legal_view(legal, true).into_fresh(),
         })}
         <section aria-labelledby="software">
-            <h2 id="software" tabindex="-1">"App libraries"</h2>
-            <p>"The app is built with open-source Rust libraries."</p>
+            <h2 id="software" tabindex="-1">{label("App libraries", "App-Bibliotheken")}</h2>
+            <p>{label("The app is built with open-source Rust libraries.", "Die App verwendet quelloffene Rust-Bibliotheken.")}</p>
             {lazy_details("crate-licenses", "License notices of the libraries".to_string(), || {
                 view! { <CrateLicenses /> }.into_any()
             })}
         </section>
         <h2 id="coverage" tabindex="-1">"Coverage"</h2>
         {move || coverage.with(|state| match state {
-            None => view! { <p class="status" role="status">"Loading…"</p> }.into_fresh(),
+            None => view! { <p class="status" role="status">{label("Loading…", "Wird geladen…")}</p> }.into_fresh(),
             Some(Err(error)) => super::util::unreadable(error.to_string()),
             Some(Ok(report)) => coverage_view(report).into_fresh(),
         })}
@@ -86,7 +87,7 @@ fn CrateLicenses() -> impl IntoView {
     let text = local_resource(crate::content_cache::shell_text(CRATE_LICENSES_FILE));
     view! {
         {move || text.with(|state| match state {
-            None => view! { <p class="status" role="status">"Loading…"</p> }.into_any(),
+            None => view! { <p class="status" role="status">{label("Loading…", "Wird geladen…")}</p> }.into_any(),
             Some(Ok(text)) => view! { <pre class="legal-text">{text.clone()}</pre> }.into_any(),
             Some(Err(error)) => view! {
                 <p class="error" role="alert">"Could not open the license notices."</p>
@@ -107,7 +108,7 @@ fn breakable(text: &str) -> AnyView {
 pub(super) fn visitor_notices(legal: Shared<LegalNotices>) -> impl IntoView {
     lazy_details(
         "entry-notices",
-        "Legal and attribution".to_string(),
+        { label("Legal and attribution", "Rechtliches und Quellenangaben") }.to_string(),
         move || legal_view(&legal, false).into_fresh(),
     )
 }
@@ -207,7 +208,7 @@ fn legal_view(legal: &LegalNotices, with_index: bool) -> impl IntoView + use<> {
         links.push(("notice-pending", "Section 15 notice pending"));
     }
     links.push(("dataset", "Dataset"));
-    links.push(("software", "App libraries"));
+    links.push(("software", { label("App libraries", "App-Bibliotheken") }));
     links.push(("coverage", "Coverage"));
     let index = links
         .into_iter()
