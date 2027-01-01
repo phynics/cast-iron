@@ -122,7 +122,7 @@ function pack(
 const picker = (page: Page) => page.getByLabel(/^(?:Choose language pack files|Dateien des Sprachpakets auswählen)$/);
 const language = (page: Page) => page.getByRole("combobox", { name: /^(?:Rules language|Regelsprache)$/ });
 const preview = (page: Page) => page.getByRole("region", { name: /^(?:Language pack preview|Sprachpaket-Vorschau)$/ });
-const alert = (page: Page) => page.getByRole("alert").filter({ hasText: /Couldn’t|konnte nicht/ });
+const alert = (page: Page) => page.locator(".rules-language-setting").getByRole("alert");
 
 test("Translated entry text, previews and saved IDs work offline", async ({ page, context, server, browserName }, testInfo) => {
   test.setTimeout(180_000);
