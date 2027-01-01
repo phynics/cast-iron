@@ -3,6 +3,7 @@
 
 from pathlib import Path
 import runpy
+import tempfile
 import unittest
 
 BULK = runpy.run_path(str(Path(__file__).with_name("german-convert-bulk-nested.py")))
@@ -14,7 +15,7 @@ def paragraph(text):
 
 def context():
     return {"headings": [["sec-bell", 0], ["sec-inner", None]],
-            "entry": {"body": [{"t": "heading", "level": 2}, paragraph("Ring 2 times.")]},
+            "entry": {"body": [{"t": "heading", "level": 2, "content": [{"t": "text", "v": "Bell"}]}, paragraph("Ring 2 times.")]},
             "english_sha256": "fixture-digest"}
 
 
@@ -49,24 +50,94 @@ class ConverterTests(unittest.TestCase):
             with self.assertRaises(BULK["Unsupported"]):
                 resolve("UUID", bad, None, "fixture")
 
-    def test_candidate_checks_hash_and_accounts_for_missing_candidates(self):
-        path = "translations/fixture.items.json"
-        value = {"name": "Glocke"}
-        digest = BULK["value_sha"](value)
-        staged = {(path, "Bell"): {"pack": "fixture.items", "value": value,
-                                    "translation_sha256": digest}}
-        record = {"fixture.items.bell": {"pack": "fixture.items", "title": "Bell"}}
-        row = {"source_path": path, "key": "Bell", "path": "", "status": "provisional",
-               "edition": "PF1", "pack": "fixture.items", "records": ["fixture.items.bell"],
-               "translation_sha256": digest, "unit_sha256": digest,
-               "candidates": [{"english_id": "ref/rule/bell", "english_sha256": "fixture-digest",
-                               "path": "entry", "anchor": None}]}
-        mapping = {"edition": "PF1", "sources": [row, row | {"key": "Missing", "status": "unmatched"}]}
-        contexts = {"ref/rule/bell": context()}
-        self.assertEqual(len(BULK["candidates"](mapping, staged, contexts, record)), 1)
-        row["unit_sha256"] = "different"
+    def page_mapping(self):
+        path = "translations/fixture.rules.json"
+        value = {"name": "Glocke", "text": "Läuten."}
+        root = {"pages": {"Bell": value, "Other": value}}
+        digest = BULK["value_sha"](root)
+        staged = {(path, "Journal"): {"pack": "fixture.rules", "value": root,
+                                       "translation_sha256": digest}}
+        records = {"fixture.rules.journal": {"pack": "fixture.rules", "title": "Journal",
+                                              "pages": {"page": "Bell", "other": "Other"}}}
+        target = {"english_id": "ref/rule/bell", "english_sha256": "fixture-digest",
+                  "path": "body/0", "anchor": "sec-bell", "method": "exact"}
+        row = {"source_path": path, "key": "Journal", "path": "/pages/Bell",
+               "kind": "rule", "title": "Bell", "status": "provisional",
+               "edition": "PF1", "pack": "fixture.rules", "records": ["fixture.rules.journal.page"],
+               "translation_sha256": digest, "unit_sha256": BULK["value_sha"](value),
+               "candidates": [target]}
+        reverse = BULK["MAPPING"]["source_locator"](row) | {
+            "records": row["records"], "method": "exact"}
+        english = target | {"title": "Bell", "kind": "rule", "edition": "PF1",
+                            "status": "provisional", "candidates": [reverse]}
+        mapping = {"edition": "PF1", "english": [english], "sources": [
+            row, row | {"path": "", "status": "excluded"}]}
+        return mapping, staged, {"ref/rule/bell": context()}, records
+
+    def test_candidate_checks_hash_and_reciprocal_mapping(self):
+        args = self.page_mapping()
+        self.assertEqual(len(BULK["candidates"](*args)), 1)
+        args[0]["sources"][0]["unit_sha256"] = "different"
         with self.assertRaisesRegex(ValueError, "provenance"):
-            BULK["candidates"](mapping, staged, contexts, record)
+            BULK["candidates"](*args)
+        args = self.page_mapping()
+        args[0]["english"][0]["candidates"] = []
+        with self.assertRaisesRegex(ValueError, "provenance"):
+            BULK["candidates"](*args)
+
+    def test_rejects_same_journal_page_swap_and_same_entry_anchor_swap(self):
+        args = self.page_mapping()
+        row = args[0]["sources"][0]
+        row["records"][0] = "fixture.rules.journal.other"
+        with self.assertRaisesRegex(ValueError, "provenance"):
+            BULK["candidates"](*args)
+
+        args = self.page_mapping()
+        english = args[2]["ref/rule/bell"]
+        english["headings"].append(["sec-other", 2])
+        english["entry"]["body"].append(
+            {"t": "heading", "level": 2, "content": [{"t": "text", "v": "Other"}]})
+        args[0]["sources"][0]["candidates"][0]["anchor"] = "sec-other"
+        args[0]["english"][0]["anchor"] = "sec-other"
+        args[0]["english"][0]["path"] = "body/2"
+        args[0]["sources"][0]["candidates"][0]["path"] = "body/2"
+        with self.assertRaisesRegex(ValueError, "provenance"):
+            BULK["candidates"](*args)
+
+    def test_linked_heading_keeps_english_title(self):
+        english = context()
+        english["entry"]["body"][0]["content"] = [
+            {"t": "link", "target": "ref/rule/other", "c": [{"t": "text", "v": "Bell"}]}]
+        value = {"name": "Glocke", "text": "<p>2 Mal läuten.</p>"}
+        result, issues = BULK["generic_overlay"](value, english, "sec-bell", True, None)
+        self.assertEqual(set(result), {"body"})
+        self.assertEqual(issues, [{"field": "name", "reason": "English heading contains links"}])
+
+    def test_edited_draft_values_fail_exact_comparison(self):
+        original = '{"display":{"saving_throw":"none"},"body":[{"type":"paragraph","content":' \
+                   '[{"type":"link","target":"ref/a","label":"2"}]}]}'
+        with tempfile.TemporaryDirectory() as tmp:
+            trusted, supplied = (Path(tmp) / name for name in ("trusted", "supplied"))
+            for folder in (trusted, supplied):
+                (folder / "records").mkdir(parents=True)
+                (folder / "pack.toml").write_text("fixture", encoding="utf-8")
+                (folder / "conversion-report.json").write_text("fixture", encoding="utf-8")
+                (folder / "records" / "example.translation").write_text(original, encoding="utf-8")
+            BULK["compare_draft_sets"](trusted, supplied)
+            for before, after in [("none", "half"), ('"2"', '"3"'), ("ref/a", "ref/b")]:
+                with self.subTest(before=before):
+                    (supplied / "records" / "example.translation").write_text(
+                        original.replace(before, after), encoding="utf-8")
+                    with self.assertRaisesRegex(ValueError, "trusted regeneration"):
+                        BULK["compare_draft_sets"](trusted, supplied)
+
+    def test_spell_action_report_tracks_only_fields_used_for_display(self):
+        source = {"name": "Glocke", "actions": [{"name": "Läuten", "save": "Keiner"}]}
+        overlay = {"title": "Glocke", "display": {"saving_throw": "Keiner"}}
+        result = {row["path"]: row["status"] for row in
+                  BULK["field_statuses"](source, overlay, False, "spell")}
+        self.assertEqual(result, {"/name": "overlay_source", "/actions/0/name": "english_fallback",
+                                  "/actions/0/save": "overlay_source"})
 
     def test_source_locator_uses_exact_pointer(self):
         identity = ("translations/fixture.rules.json", "A~/B", "/pages/child")

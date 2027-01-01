@@ -8,12 +8,15 @@ import json
 from pathlib import Path
 import re
 import runpy
+import subprocess
 import tempfile
 import tomllib
+from types import SimpleNamespace
 
 HERE = Path(__file__).parent
 PILOT = runpy.run_path(str(HERE / "convert-foundry-german-nested.py"))
 STAGE = runpy.run_path(str(HERE / "german-stage-nested.py"))
+MAPPING = runpy.run_path(str(HERE / "german-mapping-nested.py"))
 HTML = PILOT["HTML"]
 INVENTORY = PILOT["INVENTORY"]
 Unsupported = PILOT["Unsupported"]
@@ -69,6 +72,11 @@ def candidates(mapping, staging, contexts, records):
     seen = set()
     targets = set()
     eligible = []
+    english = {}
+    for row in mapping["english"]:
+        address = row["english_id"], row["path"]
+        require(address not in english, "duplicate English mapping")
+        english[address] = row
     for row in mapping["sources"]:
         identity = source_identity(row)
         require(identity not in seen, "duplicate source mapping")
@@ -85,21 +93,44 @@ def candidates(mapping, staging, contexts, records):
         context = contexts[english_id]
         headings = dict(context["headings"])
         base_record, page = foundry_unit(row["records"][0], records)
+        title = records[base_record]["pages"][page] if page else row["key"]
+        expected_pointer = STAGE["pointer"]("/pages", title) if page else ""
+        entry = context["entry"]
+        if anchor is None:
+            expected_path = "entry"
+            expected_title = entry["title"]
+        else:
+            index = headings.get(anchor)
+            require(index is not None and entry["body"][index]["t"] == "heading",
+                    "candidate does not address a top-level English heading")
+            expected_path = f"body/{index}"
+            expected_title = MAPPING["coverage"]["text"](entry["body"][index]["content"])
+        reciprocal = english[english_id, expected_path]
+        reverse = MAPPING["source_locator"](row) | {"method": "exact", "records": row["records"]}
         require(staged["pack"] == records[base_record]["pack"] == row["pack"]
                 and records[base_record]["title"] == row["key"]
-                and bool(page) == bool(identity[2])
-                and (not page or identity[2].startswith("/pages/"))
+                and identity[2] == expected_pointer
+                and title == expected_title == row["title"] == reciprocal["title"]
+                and row["kind"] == reciprocal["kind"]
+                and target["method"] == "exact"
+                and target["path"] == expected_path
+                and reciprocal["anchor"] == anchor
+                and reciprocal["edition"] == row["edition"]
+                and reciprocal["english_sha256"] == target["english_sha256"]
+                and reciprocal["status"] == "provisional"
+                and reciprocal["candidates"] == [reverse]
                 and row["translation_sha256"] == staged["translation_sha256"]
                 and row["unit_sha256"] == value_sha(value)
                 and english_id.startswith("ref/")
-                and target["english_sha256"] == context["english_sha256"]
-                and ((anchor is None and target["path"] == "entry")
-                     or (anchor in headings and target["path"].startswith("body/"))),
+                and target["english_sha256"] == context["english_sha256"],
                 "provisional mapping provenance or target differs from inputs")
         destination = english_id, anchor
         require(destination not in targets, "conflicting provisional overlays")
         targets.add(destination)
         eligible.append((row, identity, target, value))
+    require({(target["english_id"], target["path"]) for _, _, target, _ in eligible}
+            == {address for address, row in english.items() if row["status"] == "provisional"},
+            "missing reciprocal provisional edge")
     require({identity[:2] for identity in seen if not identity[2]} >= staging.keys(),
             "mapping does not account for every staged record")
     return sorted(eligible, key=lambda unit: unit[1])
@@ -177,7 +208,10 @@ def compare_span(english, localized):
 def generic_overlay(value, context, anchor, page, resolve):
     content, issues = {}, []
     name = value.get("name")
-    if isinstance(name, str) and name.strip() and not re.search(r"[<>]|@\w+\[|[\x00-\x1f]", name):
+    heading_index = dict(context["headings"]).get(anchor)
+    if heading_index is not None and any(PILOT["links"](context["entry"]["body"][heading_index])):
+        issues.append({"field": "name", "reason": "English heading contains links"})
+    elif isinstance(name, str) and name.strip() and not re.search(r"[<>]|@\w+\[|[\x00-\x1f]", name):
         content["title"] = name.strip()
     else:
         issues.append({"field": "name", "reason": "missing or unsupported title"})
@@ -205,6 +239,35 @@ def generic_overlay(value, context, anchor, page, resolve):
     return content, issues
 
 
+def compare_draft_sets(regenerated, supplied):
+    paths = ["pack.toml", "conversion-report.json"]
+    records = {path.name for path in (regenerated / "records").glob("*.translation")}
+    require(records == {path.name for path in (supplied / "records").glob("*.translation")},
+            "supplied draft inventory differs from trusted regeneration")
+    for path in paths + ["records/" + name for name in sorted(records)]:
+        require((regenerated / path).read_bytes() == (supplied / path).read_bytes(),
+                "supplied draft metadata, report or typed content differs from trusted regeneration")
+
+
+def regenerate_drafts(args, inputs, eligible):
+    targets = sorted({target["english_id"] for row, _, target, _ in eligible
+                      if row["kind"] in ("spell", "feat")})
+    if not targets:
+        return {}
+    with tempfile.TemporaryDirectory(prefix="cast-iron-german-drafts-", dir="/tmp") as directory:
+        workspace = Path(directory)
+        target_file = workspace / "targets.txt"
+        target_file.write_text("\n".join(targets) + "\n", encoding="utf-8")
+        output = workspace / "editable"
+        PILOT["convert"](SimpleNamespace(
+            pin=args.pin, corpus=args.corpus, base=args.base, german=args.german,
+            german_revision=inputs["german_revision"], base_revision=inputs["base_revision"],
+            context=args.context, targets=target_file, output=output, overrides=None))
+        if args.drafts:
+            compare_draft_sets(output, args.drafts)
+        return read_drafts(output, inputs)
+
+
 def read_drafts(directory, inputs):
     report = STAGE["decode"]((directory / "conversion-report.json").read_bytes())
     require(report["base"] == inputs["library"] and report["base_revision"] == inputs["base_revision"]
@@ -225,21 +288,56 @@ def read_drafts(directory, inputs):
     return drafts
 
 
+def verified_context(args, inputs):
+    base = inputs["library"]
+    manifest_raw = (args.library / "manifest.json").read_bytes()
+    manifest = STAGE["decode"](manifest_raw)
+    require(base == {"manifest_sha256": sha(manifest_raw),
+                     "content_version": manifest["content_version"],
+                     "schema_version": manifest["schema_version"]}, "English manifest differs from mapping")
+    command = [str(args.xtask.resolve())] if args.xtask else ["heavy", "cargo", "xtask"]
+    with (tempfile.TemporaryFile(mode="w+", encoding="utf-8") as canonical,
+          args.context.open(encoding="utf-8") as supplied):
+        subprocess.run([*command, "language-pack", "conversion-context", str(args.library)],
+                       stdout=canonical, check=True)
+        canonical.seek(0)
+        expected_header = {"base": base, "corpus_tag": inputs["corpus"]["tag"]}
+        return {row["entry"]["id"]: row for row in
+                MAPPING["verified_context"](supplied, canonical, expected_header)}
+
+
+def field_statuses(value, content, page, kind):
+    used = set()
+    if "title" in content:
+        used.add("/name")
+    if "body" in content or "sections" in content or (kind == "feat" and "display" in content):
+        used.add("/text" if page else "/description")
+    if kind == "spell":
+        for field, display in PILOT["SPELL_NUMERIC_FIELDS"].items():
+            if display in content.get("display", {}):
+                used.add("/actions/0/" + field)
+    return [{"path": path, "status": "overlay_source" if path in used else "english_fallback"}
+            for path, node in MAPPING["nested_nodes"](value, "")
+            if path and (not isinstance(node, (dict, list)) or not node)]
+
+
 def convert(args):
     staged_manifest, staging = read_staging(args.staging, args.german)
     mapping_bytes = args.mapping.read_bytes()
     mapping = STAGE["decode"](mapping_bytes)
     inputs = mapping["inputs"]
-    base, contexts = PILOT["read_context"](args.context, inputs["corpus"]["tag"])
-    require(mapping["schema_version"] == 1 and base == inputs["library"]
-            and sha(args.base.read_bytes()) == inputs["base_sha256"]
+    require(mapping["schema_version"] == 1 and inputs["overrides_sha256"] is None
+            and inputs["corpus"] == tomllib.loads(args.pin.read_text())
+            and sha(args.corpus.read_bytes()) == inputs["corpus_archive_sha256"]
+            and inputs["base_sha256"] == MAPPING["BASE_SHA"] == sha(args.base.read_bytes())
             and staged_manifest["archive_sha256"] == inputs["german_sha256"]
             and staged_manifest["revision"] == inputs["german_revision"],
             "mapping pins differ from converter inputs")
+    contexts = verified_context(args, inputs)
     records = INVENTORY["read_base"](args.base, include_pages=True)
     eligible = candidates(mapping, staging, contexts, records)
     resolve = link_resolver(eligible, records, contexts)
-    drafts = read_drafts(args.drafts, inputs)
+    drafts = regenerate_drafts(args, inputs, eligible)
     overlays, details, origins = {}, [], defaultdict(dict)
     used_drafts = set()
     for row, identity, target, value in eligible:
@@ -255,14 +353,28 @@ def convert(args):
                     "draft source or digest differs from eligible mapping")
             used_drafts.add(english_id)
             issues = report["issues"]
+            references = report["references"]
         else:
             content, issues = generic_overlay(value, context, anchor, bool(identity[2]), resolve)
+            references = []
+            for field, node in MAPPING["nested_nodes"](value, ""):
+                if not isinstance(node, str):
+                    continue
+                for match in HTML["REFERENCE"].finditer(node):
+                    form, address, label = match.groups()
+                    reference = {"path": field, "form": form, "target": address}
+                    try:
+                        link = resolve(form, address, label, field)
+                        reference.update(status="mapped", english_id=link["target"])
+                    except Unsupported as error:
+                        reference.update(status="unresolved", reason=str(error))
+                    references.append(reference)
         details.append({"source_locator": locator, "target": english_id, "anchor": anchor,
                         "kind": row["kind"], "fields": sorted(content), "issues": issues,
                         "unit_sha256": row["unit_sha256"], "foundry_record": row["records"][0],
                         "translation_sha256": row["translation_sha256"],
-                        "fallback_source_fields": sorted(value.keys() - {"name", "text" if identity[2] else "description"})
-                        if isinstance(value, dict) else []})
+                        "source_fields": field_statuses(value, content, bool(identity[2]), row["kind"]),
+                        "references": references})
         if not content:
             continue
         overlay = overlays.setdefault(english_id, {})
@@ -312,12 +424,15 @@ def convert(args):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    for option in ("staging", "mapping", "context", "base", "german", "drafts"):
+    for option in ("staging", "mapping", "context", "base", "german", "corpus", "library"):
         parser.add_argument("--" + option, type=Path, required=True)
+    parser.add_argument("--pin", type=Path, default=Path("sources/corpus.toml"))
+    parser.add_argument("--drafts", type=Path, help="compare a prior draft set with trusted regeneration")
+    parser.add_argument("--xtask", type=Path, help="trusted Cast Iron xtask executable")
     args = parser.parse_args()
     try:
         print(convert(args))
-    except (KeyError, IndexError, TypeError, OSError, ValueError) as error:
+    except (KeyError, IndexError, TypeError, OSError, ValueError, ImportError, subprocess.CalledProcessError) as error:
         parser.exit(1, f"conversion failed: {error}\n")
 
 
