@@ -96,12 +96,13 @@ def english_fields(row):
 
 
 def german_fields(content):
-    fields = {(key,): value for key, value in content.items() if key in {"title", "body"}}
+    fields = {(key,): value for key, value in content.items() if key in {"title", "body"} and value is not None}
     require(content.keys() <= {"title", "body", "sections", "display"}, "unknown German field")
     fields.update({("display", key): value for key, value in content.get("display", {}).items()})
     for anchor, section in content.get("sections", {}).items():
         require(section and section.keys() <= {"title", "body"}, "invalid German section")
-        fields.update({("sections", anchor, key): value for key, value in section.items()})
+        fields.update({("sections", anchor, key): value for key, value in section.items()
+                       if value is not None})
     return fields
 
 

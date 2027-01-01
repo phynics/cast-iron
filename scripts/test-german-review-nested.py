@@ -128,6 +128,42 @@ class WorkbenchTest(unittest.TestCase):
         self.cli("decide", "--batch", path, "--output", self.root / "decision.json",
                  error="decision batch requires")
 
+    def test_null_optional_fields_enter_missing_queue_and_accept_corrections(self):
+        # A section can have replaceable prose and an optional null title or body.
+        self.english["entry"]["body"][2] = {
+            "t": "paragraph", "content": [{"t": "text", "v": "It rings."}]}
+        self.english["headings"].pop()
+        self.english["entry"]["body"].append({"t": "heading", "content": [{"t": "text", "v": "Echo"}]})
+        self.english["entry"]["body"].append(
+            {"t": "paragraph", "content": [{"t": "text", "v": "It echoes."}]})
+        self.english["headings"].append(["echo", 3])
+        self.write_context()
+        body = [{"type": "paragraph", "content": [{"type": "text", "text": "Sie klingt."}]}]
+        self.content.update(body=None, sections={
+            "tones": {"title": None, "body": body},
+            "echo": {"title": "Echo", "body": None},
+        })
+        self.write_record()
+        report = self.root / "report.json"
+        self.cli("report", "--output", report)
+        queue = {tuple(row["field"]): row["status"] for row in json.loads(report.read_text())["queue"]}
+        null_fields = {("body",), ("sections", "tones", "title"), ("sections", "echo", "body")}
+        self.assertTrue(all(queue[field] == "missing" for field in null_fields))
+        path, batch = self.export()
+        for row in batch["rows"]:
+            if tuple(row["field"]) in null_fields:
+                self.assertIsNone(row["german"])
+                self.assertEqual(row["status"], "missing")
+                row["replacement"] = body if row["field"][-1] == "body" else "Töne"
+        path.write_text(json.dumps(batch))
+        output = self.root / "corrected"
+        self.cli("correct", "--batch", path, "--output", output)
+        _, records = WORKBENCH["read_tree"](output)
+        self.assertEqual(records["ref/bell"][2], self.content | {
+            "body": body,
+            "sections": {"tones": {"title": "Töne", "body": body}, "echo": {"title": "Echo", "body": body}},
+        })
+
     def test_html_keeps_source_content_inert(self):
         self.content["title"] = "</script><script>throw 1</script>"
         self.write_record()
