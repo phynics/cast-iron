@@ -156,7 +156,10 @@ pub fn RuleListView(list: RuleListPage) -> impl IntoView {
                     <p class="muted list-count" role="status" aria-live="polite">"Loading…"</p>
                 }
                 .into_any(),
-                Some(Ok(None)) => super::util::old_library("This library does not have this list."),
+                Some(Ok(None)) => super::util::old_library((
+                    "This library does not have this list.",
+                    "Diese Liste ist in der Bibliothek nicht verfügbar.",
+                )),
                 Some(Err(error)) => super::util::unreadable(error.to_string()),
             };
             view! { <div class="wide list-page"><h1 tabindex="-1">{list.title()}</h1>{said}</div> }

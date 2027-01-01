@@ -177,7 +177,7 @@ pub fn FeatChains() -> impl IntoView {
                 <p class="muted list-count" role="status" aria-live="polite">"Loading feat chains…"</p>
             }.into_any(),
             Some(Err(error)) => super::util::unreadable(error.to_string()),
-            Some(Ok(None)) => super::util::old_library("This library has no feat chains."),
+            Some(Ok(None)) => super::util::old_library(("This library has no feat chains.", "Diese Bibliothek enthält keine Talentketten.")),
             Some(Ok(Some(chains))) => return browser(chains),
         };
         view! { {crumbs()}<h1 tabindex="-1">"Feat chains"</h1>{status} }.into_any()

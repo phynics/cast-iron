@@ -245,27 +245,33 @@ pub fn section_label(title: &str) -> String {
 
 /// Both editions can verify the library. Only the installed app can update it in place.
 pub fn verify_link() -> AnyView {
-    view! { <a href=Route::About.href()>"Verify library in About"</a> }.into_any()
+    view! { <a href=Route::About.href()>{crate::ui_language::label("Verify library in About", "Bibliothek unter „Über Cast Iron“ prüfen")}</a> }.into_any()
 }
 
 pub fn update_link() -> AnyView {
     let label = if SINGLE_FILE {
-        "Look for a newer file in About"
+        crate::ui_language::label(
+            "Look for a newer file in About",
+            "Unter „Über Prepared Cast Iron“ nach einer neueren Datei suchen",
+        )
     } else {
-        "Check now for updates in About"
+        crate::ui_language::label(
+            "Check now for updates in About",
+            "Unter „Über Cast Iron“ nach Updates suchen",
+        )
     };
     view! { <a href=Route::About.href()>{label}</a> }.into_any()
 }
 
 /// The manifest lacks a feature that a newer library may have.
-pub fn old_library(message: &'static str) -> AnyView {
-    view! { <p class="notice">{message}</p><p>{update_link()}</p> }.into_any()
+pub fn old_library(message: (&'static str, &'static str)) -> AnyView {
+    view! { <p class="notice">{crate::ui_language::label(message.0, message.1)}</p><p>{update_link()}</p> }.into_any()
 }
 
 /// A file the manifest promised could not be read.
-pub fn library_error(message: &'static str, detail: String) -> AnyView {
+pub fn library_error(message: (&'static str, &'static str), detail: String) -> AnyView {
     view! {
-        <p class="error" role="alert">{message}</p>
+        <p class="error" role="alert">{crate::ui_language::label(message.0, message.1)}</p>
         <p>{verify_link()}</p>
         {recovery_details(detail)}
     }
@@ -273,7 +279,10 @@ pub fn library_error(message: &'static str, detail: String) -> AnyView {
 }
 
 pub fn unreadable(detail: String) -> AnyView {
-    library_error(crate::library::UNREADABLE, detail)
+    library_error(
+        (crate::library::UNREADABLE, crate::library::UNREADABLE_DE),
+        detail,
+    )
 }
 
 /// The engine's own text for a bug report, behind a closed disclosure under a recovery message.

@@ -92,6 +92,8 @@ impl fmt::Display for LibraryError {
 }
 
 pub const UNREADABLE: &str = "Part of the library can't be read on this device.";
+pub(crate) const UNREADABLE_DE: &str =
+    "Ein Teil der Bibliothek kann auf diesem Gerät nicht gelesen werden.";
 
 impl LibraryError {
     /// What a reader sees: no id, path or file name. The technical text of `Display` goes under
