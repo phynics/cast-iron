@@ -2018,6 +2018,13 @@ test("German discovery offline keeps English search and canonical filters and so
   await page.goto("#/browse/kind/creature?sort=cr");
   await expect(page.getByRole("heading", { name: "Kreaturen", exact: true })).toBeVisible();
   await expect(page.locator(".creature-bar")).toContainText("HG");
+  await page.locator("#creature-terrain").click();
+  const terrain = page.locator("dialog[open]");
+  await expect(terrain.getByText("Klima", { exact: true })).toBeVisible();
+  await terrain.getByRole("button", { name: "Kalt", exact: true }).click();
+  await expect(terrain.getByText("Allgemeine Lebensräume", { exact: true })).toBeVisible();
+  await terrain.getByRole("button", { name: /Kreaturen anzeigen$/ }).click();
+  await expect.poll(() => decodeURIComponent(new URL(page.url()).hash)).toContain("climate:cold");
 
   await page.setViewportSize({ width: 1280, height: 900 });
   await page.goto("#/browse/kind/item");

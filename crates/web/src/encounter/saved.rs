@@ -7,6 +7,7 @@ use serde::{Deserialize, Serialize};
 use super::{Apl, Budget, Cr, Difficulty, Level, ToGoal, share, to_goal, total_xp};
 use crate::fmt::{count, pluralize};
 use crate::rating::SCALE;
+use crate::ui_language::UiLanguage;
 
 /// A new field needs a new version when an older app must not read the record. Without one it needs
 /// a default, and an older app then refuses the record instead of dropping the field.
@@ -466,6 +467,10 @@ impl Outcome {
 
     /// The XP to the goal, or without one to the next difficulty: `1,600 to Hard`.
     pub(crate) fn toward(&self) -> String {
+        self.toward_in(UiLanguage::English)
+    }
+
+    pub(crate) fn toward_in(&self, language: UiLanguage) -> String {
         let Some(apl) = self.apl else {
             return String::new();
         };
@@ -477,10 +482,27 @@ impl Outcome {
             return String::new();
         };
         let name = goal.label();
-        match to_goal(self.total, apl.budget(goal)) {
-            ToGoal::Left(0) => format!("Exactly {name}"),
-            ToGoal::Left(left) => format!("{} to {name}", count(left)),
-            ToGoal::Over(over) => format!("{} over {name}", count(over)),
+        let remaining = to_goal(self.total, apl.budget(goal));
+        match language {
+            UiLanguage::English => match remaining {
+                ToGoal::Left(0) => format!("Exactly {name}"),
+                ToGoal::Left(left) => format!("{} to {name}", count(left)),
+                ToGoal::Over(over) => format!("{} over {name}", count(over)),
+            },
+            UiLanguage::German => {
+                let name = match goal {
+                    Budget::Easy => "Leicht",
+                    Budget::Average => "Durchschnittlich",
+                    Budget::Challenging => "Herausfordernd",
+                    Budget::Hard => "Schwer",
+                    Budget::Epic => "Episch",
+                };
+                match remaining {
+                    ToGoal::Left(0) => format!("Genau „{name}“"),
+                    ToGoal::Left(left) => format!("{} EP bis „{name}“", count(left)),
+                    ToGoal::Over(over) => format!("{} EP über „{name}“", count(over)),
+                }
+            }
         }
     }
 

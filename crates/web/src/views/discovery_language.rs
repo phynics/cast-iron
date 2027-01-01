@@ -62,6 +62,27 @@ pub(super) fn translate(language: UiLanguage, english: &str) -> &str {
         "Choose more than one to list entries of any of them." => {
             "Einträge müssen nur eine der gewählten Optionen erfüllen."
         }
+        "No creature fits the remaining XP." => "Keine Kreatur passt zu den verbleibenden EP.",
+        "Limit to party XP" => "Auf Gruppen-EP begrenzen",
+        "Choose the first and last ratings to include everything between them." => {
+            "Wähle den niedrigsten und höchsten Herausforderungsgrad, um den gesamten Bereich einzubeziehen."
+        }
+        "Broad habitats" => "Allgemeine Lebensräume",
+        "Any land, any terrain or no climate" => {
+            "Beliebiges Land, beliebiges Gelände oder keine Klimaangabe"
+        }
+        "Unknown habitats" => "Unbekannte Lebensräume",
+        "No environment or an unclear description" => "Keine oder unklare Angabe zum Lebensraum",
+        "A creature can match any selected type." => {
+            "Eine Kreatur muss nur einer der gewählten Arten entsprechen."
+        }
+        "No creature fits the remaining XP. Adding one will exceed the goal." => {
+            "Keine Kreatur passt zu den verbleibenden EP. Eine weitere Kreatur würde das Ziel überschreiten."
+        }
+        "The filters could not be loaded." => "Die Filter konnten nicht geladen werden.",
+        "Terrain needs a newer rules library." => {
+            "Der Geländefilter benötigt eine neuere Regelbibliothek."
+        }
         "Add creatures" => "Kreaturen hinzufügen",
         "Animal companions" => "Tiergefährten",
         "All class options" => "Alle Klassenoptionen",
