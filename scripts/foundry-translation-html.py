@@ -7,12 +7,13 @@ from urllib.parse import unquote
 
 
 REFERENCE = re.compile(r"@(UUID|Compendium)\[([^\]\n]+)\](?:\{([^{}\n]+)\})?")
-DICE = re.compile(r"\[\[(?:/r(?:oll)?\s+)?(\d{1,3}[dDwW]\d{1,4}(?:\s*[+-]\s*\d{1,4})?)\]\]")
+DICE = re.compile(r"\[\[(?:/r(?:oll)?\s+)?(\d{0,3}[dDwW](?:\d{1,4}|%)(?:\s*[+−-]\s*\d{1,4})?)\]\]")
 SPECIAL = re.compile(r"@[A-Za-z]+(?:\[|\.[A-Za-z])|\[\[|\]\]|\]\{")
 HEADINGS = {f"h{level}" for level in range(2, 7)}
 INLINE = {"b": "strong", "strong": "strong", "i": "emphasis", "em": "emphasis"}
 TAGS = set(INLINE) | HEADINGS | {"p", "br", "ul", "ol", "li", "table", "thead",
                                 "tbody", "tr", "th", "td"}
+PARAGRAPH_BOUNDARY = HEADINGS | {"p", "ul", "ol", "table"}
 
 
 class Unsupported(ValueError):
@@ -33,12 +34,17 @@ class Tree(HTMLParser):
         self.stack = [Node("document", "1:1")]
         self.feed(source)
         self.close()
+        self.close_optional_paragraph({"document"})
         if len(self.stack) != 1:
             raise Unsupported(f"{self.stack[-1].at}: unclosed <{self.stack[-1].tag}>")
 
     def at(self):
         line, offset = self.getpos()
         return f"{line}:{offset + 1}"
+
+    def close_optional_paragraph(self, parents):
+        if len(self.stack) > 1 and self.stack[-1].tag == "p" and self.stack[-2].tag in parents:
+            self.stack.pop()
 
     def handle_starttag(self, tag, attrs):
         allowed = {"id"} if tag in HEADINGS else set()
@@ -49,6 +55,8 @@ class Tree(HTMLParser):
             raise Unsupported(f"{self.at()}: unsupported tag or attributes on <{tag}>")
         if len(dict(attrs)) != len(attrs) or len(self.stack) >= 64:
             raise Unsupported(f"{self.at()}: duplicate attributes or nesting limit")
+        if tag in PARAGRAPH_BOUNDARY:
+            self.close_optional_paragraph({"document", "li"})
         node = Node(tag, self.at(), dict(attrs))
         self.stack[-1].children.append(node)
         if tag != "br":
@@ -60,6 +68,11 @@ class Tree(HTMLParser):
             self.handle_endtag(tag)
 
     def handle_endtag(self, tag):
+        if tag == "li":
+            self.close_optional_paragraph({"li"})
+        # HTML treats a stray closing p in these positions as an empty p.
+        if tag == "p" and self.stack[-1].tag in {"document", "li"}:
+            return
         if len(self.stack) == 1 or self.stack[-1].tag != tag:
             raise Unsupported(f"{self.at()}: unexpected </{tag}>")
         self.stack.pop()
@@ -247,3 +260,25 @@ def reference_record(form, address, records):
     if separator and not fragment:
         return None, None
     return record, unquote(fragment) if separator else None
+
+
+def journal_page_record(form, address, records):
+    base, separator, fragment = address.partition("#")
+    if separator and not fragment:
+        return None, None
+    if form == "UUID" and not base.startswith("Compendium."):
+        return None, None
+    match = re.fullmatch(
+        r"([^.]+\.[^.]+)\.(?:JournalEntry\.)?([^.]+)\.JournalEntryPage\.([^.]+)",
+        base.removeprefix("Compendium."))
+    if not match:
+        return None, None
+    pack, journal, page = match.groups()
+    # The pinned German module uses the runtime rules pack name. The pinned
+    # export stores those journals under rules, with the same document/page IDs.
+    if pack == "pf1.pf1e-rules" and f"{pack}.{journal}" not in records:
+        pack = "pf1.rules"
+    parent = f"{pack}.{journal}"
+    if page not in records.get(parent, {}).get("pages", {}):
+        return None, None
+    return f"{parent}.{page}", unquote(fragment) if separator else None

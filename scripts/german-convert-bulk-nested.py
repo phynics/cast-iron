@@ -177,15 +177,7 @@ def link_resolver(eligible, records, contexts):
     def address_target(form, address):
         record, anchor = HTML["reference_record"](form, address, records)
         if record is None:
-            base, separator, fragment = address.partition("#")
-            match = re.fullmatch(
-                r"Compendium\.([^.]+\.[^.]+)\.(?:JournalEntry\.)?([^.]+)\.JournalEntryPage\.([^.]+)", base)
-            if match and (not separator or fragment):
-                pack, journal, page = match.groups()
-                parent = pack + "." + journal
-                if page in records.get(parent, {}).get("pages", {}):
-                    record = parent + "." + page
-                    anchor = fragment if separator else None
+            record, anchor = HTML["journal_page_record"](form, address, records)
         return record, anchor
 
     def resolve(form, address, label, at):

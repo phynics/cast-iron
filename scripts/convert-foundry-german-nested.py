@@ -3,6 +3,7 @@
 
 import argparse
 from collections import Counter, defaultdict
+from fractions import Fraction
 import json
 from pathlib import Path, PurePosixPath
 import re
@@ -36,7 +37,18 @@ SPELL_NUMERIC_FIELDS = {
     "range": "range", "duration": "duration", "save": "saving_throw",
     "target": "Target", "spellArea": "Area", "spellEffect": "Effect",
 }
-NUMBER = re.compile(r"(?<![\d.,])(?:[+\-−–]\s*)?\d+(?:\s*[dDwW]\s*\d+(?:\s*[+\-−–]\s*\d+)?|(?:[.,]\d+)+|/\d+)?%?")
+DICE_TOKEN = re.compile(
+    r"(?<![\w.,])(?P<prefix>[+-]\s*)?(?:(?P<count>\d+)\s*)?[dDwW]\s*(?P<sides>\d+|%)"
+    r"(?:\s*(?P<sign>[+\-−–])\s*(?P<modifier>\d+))?(?![\w%])")
+NUMBER = re.compile(r"(?<![\d.,])(?:[+\-−–]\s*)?\d+(?:(?:[.,]\d+)+|/\d+)?%?")
+METRES = {
+    "feet": Fraction(3, 10), "foot": Fraction(3, 10), "ft": Fraction(3, 10),
+    "inch": Fraction(1, 40), "inches": Fraction(1, 40),
+    "mile": 1500, "miles": 1500,
+    "cm": Fraction(1, 100), "m": 1, "Meter": 1, "Metern": 1, "km": 1000,
+}
+LENGTH = re.compile(rf"(?:\s*-\s*|\s*)({'|'.join(METRES)})(?![\w²³]|\s*[²³])")
+RANGE_PREFIX = re.compile(r"\d\s*(?:-\s*|\s+(?:to|bis)\s+)?$")
 SPACE = re.compile(r"\s+")
 
 
@@ -45,8 +57,35 @@ def dump(value):
 
 
 def number_tokens(text):
-    return Counter(SPACE.sub("", token).lower().replace("w", "d").replace("−", "-")
-                   .replace("–", "-").replace(",", ".") for token in NUMBER.findall(text))
+    text = text.replace("−", "-").replace("–", "-")
+    tokens = Counter()
+    for match in DICE_TOKEN.finditer(text):
+        count = match["count"] or "1"
+        sides = "100" if match["sides"] == "%" else match["sides"]
+        modifier = (match["sign"] or "") + (match["modifier"] or "")
+        prefix = SPACE.sub("", match["prefix"] or "")
+        tokens[f"{prefix}{count}d{sides}{modifier}"] += 1
+    text = DICE_TOKEN.sub(lambda match: " " * len(match[0]), text)
+    for match in NUMBER.finditer(text):
+        number = SPACE.sub("", match[0])
+        unit = LENGTH.match(text, match.end())
+        if (unit and not RANGE_PREFIX.search(text[:match.start()])
+                and re.fullmatch(r"[+-]?\d+(?:[.,]\d{1,2}|/\d+)?", number)):
+            # The pinned PF1 pairs use 1.5 m per 5 ft, 2.5 cm per inch
+            # and 1.5 km per mile. Keep the localized prose verbatim.
+            try:
+                length = Fraction(number.replace(",", ".")) * METRES[unit[1]]
+            except ZeroDivisionError:
+                pass
+            else:
+                sign = number[0] if number.startswith("+") or (not length and number.startswith("-")) else ""
+                tokens[f"length:{sign}{length}"] += 1
+                continue
+        if unit:
+            tokens[f"unconverted:{number}:{unit[1]}"] += 1
+            continue
+        tokens[number.replace(",", ".")] += 1
+    return tokens
 
 
 def normalized(text):
@@ -407,6 +446,10 @@ def comparison_text(source):
 
         def handle_data(self, data):
             self.parts.append(data)
+
+        def handle_starttag(self, tag, attrs):
+            if tag == "br" or (self.parts and tag in HTML["PARAGRAPH_BOUNDARY"]):
+                self.parts.append(" ")
 
         def handle_endtag(self, tag):
             if tag in {"p", "li", "td", "th", "div"}:

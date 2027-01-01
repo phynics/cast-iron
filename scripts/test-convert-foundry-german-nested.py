@@ -141,21 +141,22 @@ class Conversion(unittest.TestCase):
     def test_description_uses_a_verified_page_and_preserves_the_anchor(self):
         bulk = runpy.run_path(str(Path(__file__).with_name("german-convert-bulk-nested.py")))
         pilot = bulk["PILOT"]
-        records = {"fixture.rules.journal": {"pack": "fixture.rules", "title": "Rules",
+        records = {"pf1.rules.journal": {"pack": "pf1.rules", "title": "Rules",
                                               "category": "journal", "pages": {"bell": "Bell", "other": "Other"}}}
         target = {"english_id": "ref/lantern", "anchor": "glow"}
-        unit = ({"records": ["fixture.rules.journal.bell"]}, (), target, {})
+        unit = ({"records": ["pf1.rules.journal.bell"]}, (), target, {})
         contexts = {"ref/lantern": {"headings": [("glow", 1)]}}
         resolve = bulk["link_resolver"]([unit], records, contexts)
-        heading_link = "@UUID[Compendium.fixture.rules.JournalEntry.journal.JournalEntryPage.bell]{Glocke}"
-        value = {"name": "Ton", "description": f"<p>1 Ton, siehe {heading_link}.</p>"}
-        system = {"description": {"value": "<p>1 note, see Bell.</p>"},
+        heading_link = "@UUID[Compendium.pf1.pf1e-rules.journal.JournalEntryPage.bell]{Glocke}"
+        value = {"name": "Ton", "description": f"<p>1 Ton aus 1,50 m, siehe {heading_link}.</p>"}
+        system = {"description": {"value": "<p>1 note from 5 ft., see Bell.</p>"},
                   "learnedAt": {"class": {"wizard": 1}}}
         context = {"headings": [], "entry": {
-            "body": [{"t": "paragraph", "content": [text("1 note, see "), link("Bell", "glow"), text(".")]}],
+            "body": [{"t": "paragraph", "content": [text("1 note from 5 ft., see "), link("Bell", "glow"), text(".")]}],
             "fields": {"kind": "spell", "levels": [{"class": "Wizard", "level": 1}]}}}
         content, _ = pilot["differences"]({"key": "Note"}, value, system, context, resolve)
         self.assertEqual(list(pilot["links"](content["body"])), [("ref/lantern", "glow")])
+        self.assertEqual(pilot["body_text"](content["body"]), "1 Ton aus 1,50 m, siehe Glocke.")
         description = value["description"]
         for changed, reason in [
             (description.replace(".bell]", ".other]"), "no verified mapping"),
@@ -242,6 +243,37 @@ class Conversion(unittest.TestCase):
         self.assertNotEqual(tokens("2d4+1"), tokens("2W4-1"))
         self.assertNotEqual(tokens("2d4+1"), tokens("2W4, +1"))
         self.assertEqual(tokens("−2"), tokens("-2"))
+        self.assertEqual(tokens("d%+2"), tokens("1W100 + 2"))
+        self.assertNotEqual(tokens("-2d4"), tokens("+2W4"))
+        self.assertEqual(HTML["parse"]("<p>[[/r W100]]</p>", self.resolve)[0]["content"],
+                         [{"type": "text", "text": "W100"}])
+
+    def test_pf1_metric_equivalents_preserve_dimension_and_quantity(self):
+        tokens = CONVERT["number_tokens"]
+        for english, german in [("5-foot step", "Schritt von 1,50 m"),
+                                ("30 ft. away", "9 Meter entfernt"),
+                                ("1/2 foot", "0,15 m"), ("2 inches", "5 cm"),
+                                ("5-mile radius", "Radius von 7,5 km")]:
+            with self.subTest(english=english):
+                self.assertEqual(tokens(english), tokens(german))
+        for english, german in [("5 feet", "5 m"), ("5 feet", "1,50 rounds"),
+                                ("10–20 ft.", "10–6 m"), ("1,500 ft.", "1.500 m"),
+                                ("30 ft.", "9 m²"), ("2d4+1; 5 feet", "2W4-1; 1,50 m"),
+                                ("10 miles", "1,5 km"), ("6 inches", "18 cm")]:
+            with self.subTest(english=english):
+                self.assertNotEqual(tokens(english), tokens(german))
+
+    def test_optional_paragraph_endings_keep_prose_and_links(self):
+        raw = ("<p>Ein Funke<p>Siehe @Compendium[fixture.tools.lantern]{Laterne}"
+               "<ul><li><p>1 Klang</li></ul></p><p>2 Töne")
+        body = HTML["parse"](raw, self.resolve)
+        self.assertEqual([block["type"] for block in body],
+                         ["paragraph", "paragraph", "list", "paragraph"])
+        self.assertEqual(CONVERT["body_text"](body), "Ein Funke Siehe Laterne 1 Klang 2 Töne")
+        self.assertEqual(list(CONVERT["links"](body)), [("ref/lantern", None)])
+        self.assertEqual(CONVERT["comparison_text"]("<p>1<br>2</p>"), "1 2 ")
+        with self.assertRaises(Unsupported):
+            HTML["parse"]("<p><strong>Ein Funke<p>2 Töne", self.resolve)
 
     def test_original_archives_convert_repeatably(self):
         fixtures = runpy.run_path(str(Path(__file__).with_name("test-foundry-german-nested.py")))
