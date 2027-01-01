@@ -43,10 +43,11 @@ class ConverterTests(unittest.TestCase):
         row = {"records": ["pf1.rules.journal.page"]}
         resolve = BULK["link_resolver"](
             [(row, (), target, {})], records, {"ref/rule/bell": context()})
-        address = "Compendium.fixture.rules.JournalEntry.journal.JournalEntryPage.page"
+        address = "Compendium.pf1.rules.JournalEntry.journal.JournalEntryPage.page"
         self.assertEqual(resolve("UUID", address, "Glocke", "fixture"), {
             "type": "link", "target": "ref/rule/bell", "anchor": "sec-bell", "label": "Glocke"})
-        for bad in (address + "#wrong", address + "-absent", "Actor.local"):
+        for bad in (address + "#wrong", address + "-absent", "Actor.local",
+                    address.replace("Compendium.pf1.", "Compendium.fixture.")):
             with self.assertRaises(BULK["Unsupported"]):
                 resolve("UUID", bad, None, "fixture")
 
