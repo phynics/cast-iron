@@ -47,6 +47,9 @@ input tree against which each decision was made. A corrected workbench draft
 goes in `--editorial` and can contribute its explicitly approved fields.
 Original editorial submissions use the exact context edition as for machine
 input. Source-derived corrections retain the corresponding source's provenance.
+When a composed machine-bearing record returns from the workbench, the entire
+record remains eligible only for provisional preview. To approve a non-machine
+field independently, review its original source tree.
 A decision applies only when the target, path, English digest, German field
 digest and provenance digest still match. Rejection bars that candidate.
 Contradictory actions on a binding or differing values tied at the highest

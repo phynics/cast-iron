@@ -163,6 +163,71 @@ class Composition(unittest.TestCase):
         self.args.output = self.root / "conflict"
         self.assertEqual(self.compose()[2]["title",]["selection"], "conflict")
 
+    def correct(self, tree, field, replacement):
+        workbench = COMPOSER["WORKBENCH"]
+        pack, records = workbench["read_tree"](tree)
+        corrected = self.root / "workbench-correction"
+        workbench["write_corrections"](tree, corrected, pack, records, {
+            (TARGET, field): {"replacement": replacement},
+        })
+        self.args.editorial.append(corrected)
+        pack, records = workbench["read_tree"](corrected)
+        _, meta, _, _ = records[TARGET]
+        self.decision(field, replacement, (meta, pack["notices"]))
+
+    def test_approved_workbench_correction_to_mixed_foundry_copy(self):
+        foundry, _ = self.tree("foundry", {"title": "Papierlaterne"})
+        self.tree("prd", {"title": "Papierlaterne", "body": paragraph("Sie beleuchtet 3 Felder.")},
+                  notice="mixed", source_locator=foundry["source_locator"] + " | PRD page 7 (body)",
+                  source_revision="11.5.2 | " + REVISION, edition=foundry["edition"] + " | PF1 Grundregelwerk")
+        self.correct(self.args.prd[0], ("title",), "Korrigierte Papierlaterne")
+        _, content, fields, sidecar = self.compose()
+        self.assertEqual(content["title"], "Korrigierte Papierlaterne")
+        self.assertEqual(fields["title",]["selection"], "editorial")
+        self.assertFalse(sidecar["unmatched_decisions"])
+
+    def test_unconfirmed_copy_decision_is_unmatched(self):
+        snapshot = self.tree("prd", {"title": "Papierlaterne"}, notice="foundry",
+                             source_locator="translations/test.json#/entries/lantern",
+                             source_revision="11.5.2", edition=COMPOSER["FOUNDRY_EDITION"])
+        self.decision(("title",), "Papierlaterne", snapshot)
+        _, content, fields, sidecar = self.compose()
+        self.assertFalse(content)
+        self.assertEqual(fields["title",]["candidates"][0]["status"], "unconfirmed-foundry-copy")
+        self.assertEqual(len(sidecar["unmatched_decisions"]), 1)
+
+    def test_machine_stays_provisional_after_workbench_correction(self):
+        self.tree("editorial", {"title": "Papierlaterne"})
+        pack, records = COMPOSER["WORKBENCH"]["read_tree"](self.args.editorial[0])
+        _, meta, _, _ = records[TARGET]
+        self.decision(("title",), "Papierlaterne", (meta, pack["notices"]), name="title")
+        self.tree("machine", {"body": paragraph("Sie beleuchtet 3 Felder.")})
+        native, _, _, _ = self.compose()
+        self.assertTrue(native["notice"].startswith("composed-"))
+        self.args.editorial.clear()
+        self.args.machine.clear()
+        self.args.decisions.clear()
+        self.correct(self.args.output / "editable", ("body",), paragraph("Die Lampe beleuchtet 3 Felder."))
+        self.args.output = self.root / "round-trip"
+        meta, content, fields, _ = self.compose()
+        self.assertEqual(meta["review"], "provisional")
+        self.assertIn("Maschinell übersetzt", meta["notice_text"])
+        self.assertIn("body", content)
+        self.assertTrue(fields["body",]["approved"])
+
+    def test_machine_nested_heading_checks_english_numbers(self):
+        header, raw = self.args.context.read_bytes().splitlines()
+        row = COMPOSER["decode"](raw)
+        row["headings"].append(["nested", None])
+        row["entry"]["body"].append({"t": "list", "ordered": False, "items": [[{
+            "t": "heading", "content": [{"t": "text", "v": "Tier 3"}],
+        }]]})
+        self.args.context.write_bytes(header + b"\n" + COMPOSER["STAGE"]["canonical"](row) + b"\n")
+        self.tree("machine", {"sections": {"nested": {"title": "Stufe 4"}}})
+        _, content, fields, _ = self.compose()
+        self.assertFalse(content)
+        self.assertEqual(fields["sections", "nested", "title"]["candidates"][0]["status"], "incompatible-field")
+
     def test_all_books_admits_machine_but_keeps_prd_core_only(self):
         context = self.args.context.read_bytes().replace(b"core-rulebook", b"independent-book")
         self.args.context.write_bytes(context)

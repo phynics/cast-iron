@@ -10,8 +10,8 @@ import re
 import runpy
 import tomllib
 
-PILOT = runpy.run_path(str(Path(__file__).with_name("convert-foundry-german-nested.py")))
-STAGE = runpy.run_path(str(Path(__file__).with_name("german-stage-nested.py")))
+WORKBENCH = runpy.run_path(str(Path(__file__).with_name("german-review-nested.py")))
+PILOT, STAGE = WORKBENCH["PILOT"], WORKBENCH["STAGE"]
 PROVENANCE = ("source_locator", "source_revision", "edition", "rights_basis", "notice")
 HEX = r"[0-9a-f]{64}"
 FOUNDRY_EDITION = "PF1; Foundry v11.11"
@@ -21,11 +21,7 @@ PRD_EDITIONS = {
     "print number unavailable; compared with Core entry",
 }
 MACHINE_NOTICE = "Maschinell übersetzt (Machine translation). Englisch bleibt maßgeblich."
-DISPLAY = {
-    "spell": ("casting_time", "components", "range", "duration", "saving_throw", "spell_resistance"),
-    "feat": ("prerequisites", "benefit", "normal", "special"),
-}
-RANK = {"accepted": 0, "editorial": 1, "foundry": 2, "prd": 3, "machine": 4}
+
 
 
 def require(condition, message):
@@ -39,49 +35,6 @@ def digest(value):
 
 def decode(line):
     return STAGE["decode"](line)
-
-
-def replaceable(block):
-    if block["t"] == "list":
-        return all(replaceable(child) for item in block["items"] for child in item)
-    return block["t"] in {"paragraph", "table"}
-
-
-def english_fields(row):
-    entry = row["entry"]
-    fields = {("title",): entry["title"]}
-    blocks = entry["body"]
-    spans = [(("body",), 0)]
-    for anchor, index in row["headings"]:
-        fields["sections", anchor, "title"] = None
-        if index is not None:
-            fields["sections", anchor, "title"] = PILOT["packed_text"](blocks[index]["content"])
-            spans.append((("sections", anchor, "body"), index + 1))
-    for field, start in spans:
-        end = next((i for i in range(start, len(blocks)) if blocks[i]["t"] == "heading"), len(blocks))
-        while start < end and blocks[start]["t"] == "stat_block":
-            start += 1
-        if start < end and all(replaceable(block) for block in blocks[start:end]):
-            fields[field] = blocks[start:end]
-    for key in DISPLAY.get(entry["fields"]["kind"], ()):
-        value = entry["fields"].get(key)
-        if value is not None:
-            fields["display", key] = value
-    return fields
-
-
-def fields_of(content):
-    fields = {}
-    require(content.keys() <= {"title", "body", "display", "sections"}, "unknown overlay field")
-    for key in ("title", "body"):
-        if key in content:
-            fields[key,] = content[key]
-    fields.update({("display", key): value for key, value in content.get("display", {}).items()})
-    for anchor, section in content.get("sections", {}).items():
-        require(section and section.keys() <= {"title", "body"}, "invalid overlay section")
-        fields.update({("sections", anchor, key): value for key, value in section.items()})
-    require(fields, "empty overlay")
-    return fields
 
 
 @dataclass
@@ -111,12 +64,26 @@ def foundry_provenance(provenance):
     )
 
 
+def machine_locators(provenance):
+    return [locator for locator in provenance["source_locator"].split(" | ")
+            if locator.startswith("machine/")]
+
+
+def has_machine(provenance):
+    return provenance["notice"] == "machine" or bool(machine_locators(provenance))
+
+
+def has_prd(provenance):
+    return (provenance["notice"] in {"prd", "mixed"}
+            or any(locator.startswith("PRD page ") for locator in provenance["source_locator"].split(" | ")))
+
+
 def source_fields(source, target, meta, provenance, notices, fields, corpus_tag):
     """Project PRD's appended fields and copied Foundry fields onto their actual sources."""
     notice = meta["notice"]
     editorial = source == "editorial"
     if source == "accepted":
-        if (meta["review"] == "reviewed" and notice != "machine"
+        if (meta["review"] == "reviewed" and not has_machine(provenance)
                 and all(edition.startswith("PF1 ") or edition == FOUNDRY_EDITION
                         for edition in meta["edition"].split(" | "))):
             yield from ((field, source, provenance, None) for field in fields)
@@ -124,6 +91,16 @@ def source_fields(source, target, meta, provenance, notices, fields, corpus_tag)
             yield from ((field, source, provenance, "not-accepted") for field in fields)
         return
     if source == "editorial":
+        if has_machine(provenance) and notice != "machine":
+            # A composed record has one native provenance header. Keep the machine
+            # restriction on every field when the workbench returns that record.
+            valid = (f"PF1 {corpus_tag}" in meta["edition"].split(" | ")
+                     and set(machine_locators(provenance)) == {f"machine/{target}"}
+                     and any(re.fullmatch(HEX, rev) for rev in meta["source_revision"].split(" | "))
+                     and meta["review"] in {"draft", "provisional"})
+            issue = None if valid else "edition-or-provenance-mismatch"
+            yield from ((field, "machine", provenance, issue) for field in fields)
+            return
         if notice in {"foundry", "prd", "mixed", "machine"}:
             source = "prd" if notice == "mixed" else notice
         else:
@@ -160,7 +137,10 @@ def source_fields(source, target, meta, provenance, notices, fields, corpus_tag)
                 yield field, "prd", right, None if valid else "edition-or-revision-mismatch"
             else:
                 valid = foundry_provenance(left)
-                yield field, "foundry-copy", left, None if valid else "edition-or-revision-mismatch"
+                # A workbench correction is a new editorial candidate, even when
+                # the unchanged source attribution describes a copied Foundry field.
+                origin_source = "foundry" if editorial else "foundry-copy"
+                yield field, origin_source, left, None if valid else "edition-or-revision-mismatch"
         return
 
     if source == "foundry":
@@ -244,7 +224,7 @@ def compatible(field, english, candidate):
             return False
     if not isinstance(value, str) or not value.strip():
         return False
-    if candidate.source != "machine" or english is None:
+    if candidate.source != "machine":
         return True
     if field == ("display", "saving_throw"):
         expected = PILOT["save_semantics"](english, False)
@@ -272,9 +252,6 @@ def select(target, field, english, english_sha, offered, rejected, decisions, ma
             record(candidate, "incompatible-field")
         else:
             actions = decisions.get(binding, set())
-            if actions:
-                matched.add(binding)
-                history.append(candidate_history(candidate, "decision:" + "+".join(sorted(actions))))
             choices[candidate.identity()].append((candidate, actions))
 
     ranked = []
@@ -286,6 +263,10 @@ def select(target, field, english, english_sha, offered, rejected, decisions, ma
             for candidate, _ in copies:
                 record(candidate, "unconfirmed-foundry-copy")
             continue
+        for candidate, actions in copies:
+            if actions:
+                matched.add(candidate.binding(target, field))
+                history.append(candidate_history(candidate, "decision:" + "+".join(sorted(actions))))
         candidate = min(originals, key=lambda c: (
             c.needs_decision, RANK[c.source], c.meta["review"] == "draft", digest(c.provenance),
         ))
@@ -331,7 +312,7 @@ def metadata(target, english_sha, chosen, reviewed, notices):
         provenance = {key: " | ".join(sorted({origin[key] for origin in selected}))
                       for key in (*PROVENANCE[:-1], "notice_text")}
         provenance["notice"] = "composed-" + digest(selected)
-    if any(origin["notice"] == "machine" for origin in selected):
+    if any(map(has_machine, selected)) and MACHINE_NOTICE not in provenance["notice_text"]:
         provenance["notice_text"] = MACHINE_NOTICE + " " + provenance["notice_text"]
     notice, notice_text = provenance["notice"], provenance.pop("notice_text")
     if notice in notices and notices[notice] != notice_text:
@@ -368,14 +349,14 @@ def compose(args):
             if not core and not args.all_books:
                 outside.add(target)
                 continue
-            fields = english_fields(row)
+            fields = WORKBENCH["english_fields"](row)
             results = {}
             for field in sorted(fields.keys() | indexed.get(target, set())):
                 key = target, field
                 offered, rejected = candidates.get(key, []), excluded.get(key, [])
                 if not core:
-                    prd = [c for c in offered if c.origin["notice"] in {"prd", "mixed"}]
-                    offered = [c for c in offered if c.origin["notice"] not in {"prd", "mixed"}]
+                    prd = [c for c in offered if has_prd(c.origin)]
+                    offered = [c for c in offered if not has_prd(c.origin)]
                     rejected = rejected + [(c, "prd-outside-core-rulebook") for c in prd]
                 if field in fields:
                     results[field] = select(target, field, fields[field], english_sha,
