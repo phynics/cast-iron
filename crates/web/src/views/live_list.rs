@@ -969,10 +969,16 @@ fn page(
     };
 
     // ---- the page ----
+    let remove_filter = move |title: &str| {
+        let label = interface_language
+            .get()
+            .text("Remove filter", "Filter entfernen");
+        format!("{label}: {title}")
+    };
     let pill = book.clone().map(|title| {
         view! {
             <div class="book-filter">
-                <FilterPill label=title.clone() name=format!("Remove filter: {title}")
+                <FilterPill label=title.clone() name=remove_filter(&title)
                     on_remove=Callback::new(move |()| {
                         request_filter_focus();
                         navigate(&route.get_untracked().with_source(None));
@@ -989,7 +995,7 @@ fn page(
                 .map_or_else(|| class.to_string(), |stub| stub.title.clone());
             Some(view! {
                 <div class="book-filter">
-                    <FilterPill label=title.clone() name=format!("Remove filter: {title}")
+                    <FilterPill label=title.clone() name=remove_filter(&title)
                         on_remove=Callback::new(move |()| {
                             let mut next = route.get_untracked();
                             if let Route::BrowseKind { facets, .. } = &mut next {
@@ -1002,8 +1008,15 @@ fn page(
             })
         }
     };
-    let notice = unknown
-        .then(|| view! { <p class="notice" role="status">{unknown_source_notice(kind)}</p> });
+    let notice = unknown.then(|| view! {
+        <p class="notice" role="status">{move || match interface_language.get() {
+            UiLanguage::English => unknown_source_notice(kind),
+            UiLanguage::German => {
+                let kinds = ui_text(UiLanguage::German, kind.label());
+                format!("Dieses Buch fehlt in deiner Bibliothek. Die Liste zeigt daher alle {kinds}.")
+            }
+        }}</p>
+    });
     let revision_note = revisions
         .as_ref()
         .and_then(|state| state.rows().removed_note())

@@ -467,10 +467,6 @@ impl Outcome {
 
     /// The XP to the goal, or without one to the next difficulty: `1,600 to Hard`.
     pub(crate) fn toward(&self) -> String {
-        self.toward_in(UiLanguage::English)
-    }
-
-    pub(crate) fn toward_in(&self, language: UiLanguage) -> String {
         let Some(apl) = self.apl else {
             return String::new();
         };
@@ -482,27 +478,10 @@ impl Outcome {
             return String::new();
         };
         let name = goal.label();
-        let remaining = to_goal(self.total, apl.budget(goal));
-        match language {
-            UiLanguage::English => match remaining {
-                ToGoal::Left(0) => format!("Exactly {name}"),
-                ToGoal::Left(left) => format!("{} to {name}", count(left)),
-                ToGoal::Over(over) => format!("{} over {name}", count(over)),
-            },
-            UiLanguage::German => {
-                let name = match goal {
-                    Budget::Easy => "Leicht",
-                    Budget::Average => "Durchschnittlich",
-                    Budget::Challenging => "Herausfordernd",
-                    Budget::Hard => "Schwer",
-                    Budget::Epic => "Episch",
-                };
-                match remaining {
-                    ToGoal::Left(0) => format!("Genau „{name}“"),
-                    ToGoal::Left(left) => format!("{} EP bis „{name}“", count(left)),
-                    ToGoal::Over(over) => format!("{} EP über „{name}“", count(over)),
-                }
-            }
+        match to_goal(self.total, apl.budget(goal)) {
+            ToGoal::Left(0) => format!("Exactly {name}"),
+            ToGoal::Left(left) => format!("{} to {name}", count(left)),
+            ToGoal::Over(over) => format!("{} over {name}", count(over)),
         }
     }
 
@@ -512,6 +491,28 @@ impl Outcome {
         match to_goal(self.total, self.apl?.budget(self.goal?)) {
             ToGoal::Left(left) => Cr::of_xp(left),
             ToGoal::Over(_) => None,
+        }
+    }
+
+    /// The budget line in a creature rating filter with a party goal.
+    pub(crate) fn toward_in(&self, language: UiLanguage) -> String {
+        if language == UiLanguage::English {
+            return self.toward();
+        }
+        let (Some(apl), Some(goal)) = (self.apl, self.goal) else {
+            return String::new();
+        };
+        let name = match goal {
+            Budget::Easy => "Leicht",
+            Budget::Average => "Durchschnittlich",
+            Budget::Challenging => "Herausfordernd",
+            Budget::Hard => "Schwer",
+            Budget::Epic => "Episch",
+        };
+        match to_goal(self.total, apl.budget(goal)) {
+            ToGoal::Left(0) => format!("Genau „{name}“"),
+            ToGoal::Left(left) => format!("{} EP bis „{name}“", count(left)),
+            ToGoal::Over(over) => format!("{} EP über „{name}“", count(over)),
         }
     }
 

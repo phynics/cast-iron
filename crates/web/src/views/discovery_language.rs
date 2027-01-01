@@ -133,6 +133,16 @@ pub(super) fn translate(language: UiLanguage, english: &str) -> &str {
         "Archetypes" => "Archetypen",
         "Book" => "Buch",
         "Book sections" => "Buchabschnitte",
+        "Book unavailable" => "Buch nicht verfügbar",
+        "Chapter unavailable" => "Kapitel nicht verfügbar",
+        "This book isn't in your library. The link may be old or mistyped." => {
+            "Dieses Buch fehlt in deiner Bibliothek. Der Link ist möglicherweise veraltet oder falsch."
+        }
+        "This chapter isn't in this book. The link may be old or mistyped." => {
+            "Dieses Kapitel fehlt in diesem Buch. Der Link ist möglicherweise veraltet oder falsch."
+        }
+        "go to Home" => "zur Startseite",
+
         "Books" => "Bücher",
         "Browse all books" => "Alle Bücher anzeigen",
         "By CR" => "Nach HG",

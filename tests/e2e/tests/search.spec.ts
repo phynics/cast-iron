@@ -2012,6 +2012,8 @@ test("German discovery offline keeps English search and canonical filters and so
   await remove.click();
   await expect(missing).toHaveCount(0);
 
+  await page.goto("#/browse/kind/spell?source=no-such-book");
+  await expect(page.getByText("Dieses Buch fehlt in deiner Bibliothek. Die Liste zeigt daher alle Zauber.")).toBeVisible();
   await page.goto("#/browse/kind/feat?name=no-such-feat-1486");
   await expect(page.getByText("Talente: Keine Treffer für „no-such-feat-1486“.")).toBeVisible();
 
@@ -2043,6 +2045,9 @@ test("German discovery offline keeps English search and canonical filters and so
   await expect(core).toHaveAttribute("href", "#/browse/book/prpg-core-rulebook");
   await core.click();
   await expect(page.locator("#part-choice")).toContainText("Kapitel");
+  await page.goto("#/browse/book/prpg-core-rulebook/no-such-chapter");
+  await expect(page.getByRole("heading", { name: "Kapitel nicht verfügbar", exact: true })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Buch öffnen", exact: true })).toHaveAttribute("href", "#/browse/book/prpg-core-rulebook");
 
   await page.evaluate(() => localStorage.setItem("cast-iron-ui-language", "en"));
   await page.goto(sharedHash);

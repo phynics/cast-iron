@@ -266,14 +266,15 @@ const CHAPTER_UNAVAILABLE_TITLE: &str = "Chapter unavailable";
 
 #[component]
 pub fn BookUnavailable() -> impl IntoView {
-    set_title(BOOK_UNAVAILABLE_TITLE);
+    let title = ui_label(BOOK_UNAVAILABLE_TITLE);
+    crate::views::util::effect(move || set_title(title()));
     view! {
         <div class="wide book">
-            <h1>{BOOK_UNAVAILABLE_TITLE}</h1>
-            <p class="error" role="alert" data-testid="book-unavailable">{BOOK_UNAVAILABLE_LINE}</p>
+            <h1>{ui_label(BOOK_UNAVAILABLE_TITLE)}</h1>
+            <p class="error" role="alert" data-testid="book-unavailable">{ui_label(BOOK_UNAVAILABLE_LINE)}</p>
             <p>
-                <a href=Route::books().href()>{ui_label("Browse all books")}</a>" or "
-                <a href=Route::Home.href()>"go to Home"</a>"."
+                <a href=Route::books().href()>{ui_label("Browse all books")}</a>{crate::ui_language::label(" or ", " oder ")}
+                <a href=Route::Home.href()>{ui_label("go to Home")}</a>"."
             </p>
         </div>
     }
@@ -529,9 +530,9 @@ pub fn ChapterView(
                 lookup.with(|state| match state {
                     None => view! { <p class="status" role="status">{ui_label("Loading chapter…")}</p> }.into_any(),
                     Some(Err(error)) => {
-                        set_title(CHAPTER_UNAVAILABLE_TITLE);
+                        set_title(ui_label(CHAPTER_UNAVAILABLE_TITLE)());
                         view! {
-                            <h1>{CHAPTER_UNAVAILABLE_TITLE}</h1>
+                            <h1>{ui_label(CHAPTER_UNAVAILABLE_TITLE)}</h1>
                             {unreadable_book(error.to_string())}
                         }.into_any()
                     }
@@ -548,12 +549,12 @@ pub fn ChapterView(
                         let hide = hides_from_contents(&library);
                         let rows = chapter_rows(tree, &hide);
                         let Some(row) = rows.iter().find(|row| row.id == chapter) else {
-                            set_title(CHAPTER_UNAVAILABLE_TITLE);
+                            set_title(ui_label(CHAPTER_UNAVAILABLE_TITLE)());
                             return view! {
-                                <h1>{CHAPTER_UNAVAILABLE_TITLE}</h1>
-                                <p class="error" role="alert">"This chapter isn't in this book. The link may be old or mistyped."</p>
+                                <h1>{ui_label(CHAPTER_UNAVAILABLE_TITLE)}</h1>
+                                <p class="error" role="alert">{ui_label("This chapter isn't in this book. The link may be old or mistyped.")}</p>
                                 <p>
-                                    <a href=Route::Book { source: source.clone(), chapter: None }.href()>{ui_label("Open the book")}</a>" or "
+                                    <a href=Route::Book { source: source.clone(), chapter: None }.href()>{ui_label("Open the book")}</a>{crate::ui_language::label(" or ", " oder ")}
                                     <a href=Route::books().href()>{ui_label("Browse all books")}</a>"."
                                 </p>
                             }.into_any();
