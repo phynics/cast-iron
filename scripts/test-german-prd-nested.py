@@ -246,6 +246,12 @@ class SpellSnapshots(unittest.TestCase):
         result = self.run_import(self.source.replace("</section>", extra + "</section>"))[0]
         self.assertEqual(result["body_fallback"], "inconsistent paragraphs")
 
+    def test_rejects_unnumbered_material_after_the_description(self):
+        for extra in ("Andere Glocke.", "<strong>Andere Glocke.</strong>", "<ul><li>Text</li></ul>"):
+            result = self.run_import(self.source.replace("</section>", extra + "</section>"))[0]
+            self.assertEqual(result["body_fallback"], "unnumbered spell material")
+        self.assertIn("body", self.run_import(self.source.replace("</section>", "<br></section>"))[2])
+
     def test_only_confirmed_page_can_supply_a_link(self):
         other = "ref/spell/chime"
         self.contexts[other] = self.contexts[self.target]

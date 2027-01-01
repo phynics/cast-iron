@@ -326,6 +326,8 @@ class SpellTree(PassageTree):
         self.next_paragraph = 2
         super().__init__(source)
         require(self.next_paragraph > 2, "missing description")
+        require(all(not node.strip() if isinstance(node, str) else node.tag in {"p", "br"}
+                    for node in self.stack[0].children), "unnumbered spell material")
 
     def handle_starttag(self, tag, attrs):
         if tag == "p":
