@@ -89,10 +89,10 @@ fn school(english: &str) -> Option<String> {
             "charm" => "Bezauberung",
             "compulsion" => "Zwang",
             "creation" => "Erschaffung",
-            "figment" => "Täuschung",
-            "glamer" => "Einbildung",
+            "figment" => "Einbildung",
+            "glamer" => "Fehlgefühl",
             "healing" => "Heilung",
-            "pattern" => "Muster",
+            "pattern" => "Täuschung",
             "phantasm" => "Phantom",
             "polymorph" => "Gestaltwandel",
             "scrying" => "Ausspähung",
@@ -245,6 +245,21 @@ mod tests {
             value("Duration", "2 rounds/level").as_deref(),
             Some("2 Runden pro Zauberstufe")
         );
+    }
+
+    #[test]
+    fn illusion_subschools_have_distinct_german_terms() {
+        for (english, german) in [
+            ("illusion (figment)", "Illusion (Einbildung)"),
+            ("illusion (glamer)", "Illusion (Fehlgefühl)"),
+            ("illusion (pattern)", "Illusion (Täuschung)"),
+        ] {
+            let pair = Pair {
+                value: vec![Inline::text(english)],
+                ..Pair::default()
+            };
+            assert_eq!(plain_text(&localize(&pair, "School").unwrap()), german);
+        }
     }
 
     #[test]
