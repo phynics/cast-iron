@@ -5,14 +5,13 @@
 use crate::library::{Library, LibraryError, use_library};
 use crate::quick_reference::{GROUPS, Place, Rule, excerpt};
 use crate::route::{self, Route, use_route};
-use crate::views::crumbs::{Crumb, Crumbs};
 use crate::views::fresh::IntoFresh;
 use crate::views::icons;
 use crate::views::rich::RichBody;
 use crate::views::spellcasting::plain_click;
 use crate::views::tool::{derive, live, memo, on, segments};
 use crate::views::tool::{ui, words};
-use crate::views::util::{Shared, effect, local_resource, scroll_nearest, set_title};
+use crate::views::util::{Shared, effect, local_resource, scroll_nearest};
 use cast_iron_schema::{EntryId, RuleEntry};
 use leptos::prelude::*;
 use wasm_bindgen::JsCast;
@@ -23,6 +22,17 @@ const PANEL: &str = "quick-panel";
 /// Whether the library holds the entry of a rule. A name without one is not shown.
 pub(super) fn is_here(library: &Library, rule: &Rule) -> bool {
     rule.entry().is_some_and(|id| library.stub(&id).is_some())
+}
+
+pub(super) fn group_heading(english: &'static str) -> Signal<String> {
+    let german = match english {
+        "Conditions" => "Zustände",
+        "Actions" => "Aktionen",
+        "Combat modifiers" => "Kampfmodifikatoren",
+        "Every session" => "Für jede Spielsitzung",
+        _ => english,
+    };
+    ui(english, german)
 }
 
 fn element(id: &str) -> Option<web_sys::Element> {
@@ -62,12 +72,15 @@ pub fn QuickReference() -> impl IntoView {
             }
         });
     });
-    let headings: Vec<_> = GROUPS.iter().map(|group| group.heading).collect();
+    let headings: Vec<_> = GROUPS
+        .iter()
+        .map(|group| group_heading(group.heading))
+        .collect();
     view! {
         <div class="wide tool-page quick-page">
             <div class="quick-top">
                 <div class="tool-head">
-                    <Crumbs items=vec![Crumb::new("Tools", Route::Quick)] />
+                    {crate::views::tool::breadcrumb()}
                     <h1>{words(ui("Quick reference", "Kurzübersicht"))}</h1>
                 </div>
                 <div id="quick-bar" class="quick-bar">

@@ -8,7 +8,6 @@ use leptos::prelude::*;
 use crate::fractional_bonuses::*;
 use crate::library::use_library;
 use crate::route::Route;
-use crate::views::crumbs::{Crumb, Crumbs};
 use crate::views::fresh::IntoFresh;
 use crate::views::tool::*;
 use saved::{ClassRow, Classes, Field, MAX_LEVELS, OWN_CLASS};
@@ -29,7 +28,12 @@ const ADD: &str = "fractional-add";
 /// From this size the form of a class stands below its row, and needs no sheet.
 const WIDE: &str = "(min-width: 48rem) and (min-height: 40rem)";
 
-const BONUS_NAMES: [(&str, &str); 4] = [("BAB", "GAB"), ("Fortitude", "Zähigkeit"), ("Reflex", "Reflex"), ("Will", "Wille")];
+const BONUS_NAMES: [(&str, &str); 4] = [
+    ("BAB", "GAB"),
+    ("Fortitude", "Zähigkeit"),
+    ("Reflex", "Reflex"),
+    ("Will", "Wille"),
+];
 
 #[derive(Clone, Copy)]
 struct Page {
@@ -129,9 +133,12 @@ pub fn FractionalBonuses() -> impl IntoView {
     });
     let ask_delete = move |opener| {
         page.sheets.ask(
-            "Delete saved classes",
-            "Delete every class on this device? You cannot undo this.",
-            "Delete",
+            ui("Delete saved classes", "Gespeicherte Klassen löschen"),
+            ui(
+                "Delete every class on this device? You cannot undo this.",
+                "Alle Klassen auf diesem Gerät endgültig löschen?",
+            ),
+            ui("Delete", "Löschen"),
             move || session.reset(),
             opener,
         );
@@ -148,7 +155,7 @@ pub fn FractionalBonuses() -> impl IntoView {
     })];
     let head = view! {
         <div class="tool-head">
-            <Crumbs items=vec![Crumb::new("Tools", Route::Quick)] />
+            {crate::views::tool::breadcrumb()}
             <h1 id=TITLE tabindex="-1">{words(ui("Fractional bonuses", "Anteilige Boni"))}</h1>
         </div>
     };
@@ -176,11 +183,14 @@ pub fn FractionalBonuses() -> impl IntoView {
 fn main_parts(page: Page) -> AnyView {
     let classes = page.session.classes;
     let total = page.total;
-    let numbers = BONUS_NAMES.into_iter().enumerate().map(|(index, (en, de))| {
-        let name = move_ui(en, de);
-        let value = move || total.get().map_or("—".into(), |t| whole(t, index));
-        view! { <div><dt>{name}</dt><dd>{value}</dd></div> }
-    });
+    let numbers = BONUS_NAMES
+        .into_iter()
+        .enumerate()
+        .map(|(index, (en, de))| {
+            let name = move_ui(en, de);
+            let value = move || total.get().map_or("—".into(), |t| whole(t, index));
+            view! { <div><dt>{name}</dt><dd>{value}</dd></div> }
+        });
     let numbers: Vec<_> = numbers.collect();
     let any = derive(move || classes.with(|classes| !classes.rows.is_empty()));
     let reset = move |_| {
@@ -391,11 +401,26 @@ fn form(page: Page, id: u32) -> [Vec<AnyView>; 2] {
                 }
             });
         });
+        let label = match field {
+            Field::Attack => ui(field.label(), "Grundangriffsbonus"),
+            Field::Save(index) => {
+                let (en, de) = BONUS_NAMES[index + 1];
+                ui(en, de)
+            }
+        };
+        let options: Vec<_> = match field {
+            Field::Attack => vec![
+                ui("Full", "Voll"),
+                ui("Three-quarter", "Drei Viertel"),
+                ui("Half", "Halb"),
+            ],
+            Field::Save(_) => vec![ui("Good", "Gut"), ui("Poor", "Schlecht")],
+        };
         fields.push(segments_noted(
-            field.label(),
+            label,
             note,
             field != Field::Attack,
-            field.options(),
+            &options,
             choice,
             choose,
         ));

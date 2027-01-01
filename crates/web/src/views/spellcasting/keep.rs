@@ -189,7 +189,7 @@ fn copies_sheet(page: Page) -> AnyView {
         session.restore_previous();
     };
     let reset = move |opener| {
-        page.replace("Remove", opener, move || session.reset());
+        page.replace(("Remove", "Entfernen"), opener, move || session.reset());
     };
     let previous = derive(move || match session.backup() {
         Some(name) if name.is_empty() => "An empty page".into(),
@@ -228,16 +228,31 @@ fn copies_sheet(page: Page) -> AnyView {
 impl Page {
     /// Closes the sheets and does what puts the worksheet away. The device keeps one copy, so this
     /// asks first when an older one would go.
-    fn replace(self, action: &'static str, opener: Opener, run: impl Fn() + Send + Sync + 'static) {
+    fn replace(
+        self,
+        action: (&'static str, &'static str),
+        opener: Opener,
+        run: impl Fn() + Send + Sync + 'static,
+    ) {
         let Some((current, kept)) = self.session.loses() else {
             self.sheets.close_all(Close::Done);
             return run();
         };
-        let question = format!(
-            "This device keeps one previous worksheet. If you go on, it keeps {current} and deletes {kept}."
+        let language = crate::ui_language::use_ui_language();
+        let question = derive(move || match language.get() {
+            crate::ui_language::UiLanguage::English => format!(
+                "This device keeps one previous worksheet. If you go on, it keeps {current} and deletes {kept}."
+            ),
+            crate::ui_language::UiLanguage::German => format!(
+                "Dieses Gerät behält einen vorherigen Zauberbogen. Wenn du fortfährst, bleibt {current} erhalten und {kept} wird gelöscht."
+            ),
+        });
+        let title = ui(
+            "Replace the previous worksheet",
+            "Vorherigen Zauberbogen ersetzen",
         );
-        let title = "Replace the previous worksheet";
-        self.sheets.ask(title, question, action, run, opener);
+        self.sheets
+            .ask(title, question, ui(action.0, action.1), run, opener);
     }
 }
 
@@ -332,7 +347,7 @@ fn import_form(page: Page) -> AnyView {
     let save = move |()| {
         let text = form.with_untracked(|form| form.text.clone());
         match untrack(|| review(page, &text)) {
-            Ok(transfer) => page.replace("Import", None, move || {
+            Ok(transfer) => page.replace(("Import", "Importieren"), None, move || {
                 page.giving.set(None);
                 page.session.spell.set(None);
                 if page.session.with(|_| ()).is_none() {

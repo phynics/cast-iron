@@ -7,7 +7,7 @@ use std::sync::Arc;
 use leptos::prelude::*;
 use wasm_bindgen::JsCast;
 
-use super::rows::{Notice, Opener, button, keyed, new_toasts};
+use super::rows::{Notice, Opener, Words, button, keyed, new_toasts, words};
 use super::state::on;
 use crate::route;
 use crate::views::dialog_entries::DialogEntries;
@@ -385,13 +385,13 @@ impl Sheets {
     /// Asks before something that has no way back. `action` names the button that does it.
     pub(crate) fn ask(
         self,
-        title: &'static str,
-        question: impl Into<String>,
-        action: &'static str,
+        title: impl Into<Words>,
+        question: impl Into<Words>,
+        action: impl Into<Words>,
         run: impl Fn() + Send + Sync + 'static,
         opener: Opener,
     ) {
-        let question = question.into();
+        let (title, question, action) = (title.into(), question.into(), action.into());
         // Not a `Callback`, for the reason that `Sheet::closed` gives.
         let run: Arc<dyn Fn() + Send + Sync> = Arc::new(run);
         let view = move || {
@@ -406,10 +406,10 @@ impl Sheets {
                     ui("Cancel", "Abbrechen"),
                     on(move |_| self.close(Close::Done)),
                 ),
-                button("btn btn-primary tool-sheet-end", action, on(act)),
+                button("btn btn-primary tool-sheet-end", action.clone(), on(act)),
             ];
-            let question = view! { <p>{question.clone()}</p> }.into_any();
-            self.frame(title.into_any(), ().into_any(), vec![question], foot)
+            let question = view! { <p>{words(question.clone())}</p> }.into_any();
+            self.frame(words(title.clone()), ().into_any(), vec![question], foot)
         };
         self.open(Sheet::new(view).asks(), opener);
     }

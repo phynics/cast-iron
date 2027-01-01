@@ -423,7 +423,7 @@ pub(crate) struct Outcome {
 }
 
 impl Outcome {
-    fn cr(&self) -> Option<Cr> {
+    pub(crate) fn cr(&self) -> Option<Cr> {
         Cr::of_xp(self.total)
     }
 

@@ -177,9 +177,12 @@ fn reading_rows() -> AnyView {
         segments_noted("Spell rows", "", true, &densities, density, set_density),
         view! { <crate::ui_language::LanguageChoice /> }.into_any(),
         language,
-        Row::link(crate::ui_language::words("Books", "Bücher"), Route::books_manage().href())
-            .value(books)
-            .view(),
+        Row::link(
+            crate::ui_language::words("Books", "Bücher"),
+            Route::books_manage().href(),
+        )
+        .value(books)
+        .view(),
     ])
 }
 

@@ -5,8 +5,6 @@ use cast_iron_schema::EntryId;
 use leptos::prelude::*;
 
 use crate::attack_routine::*;
-use crate::route::Route;
-use crate::views::crumbs::{Crumb, Crumbs};
 use crate::views::fresh::IntoFresh;
 use crate::views::icons;
 use crate::views::tool::*;
@@ -213,7 +211,7 @@ pub(crate) fn AttackRoutine() -> impl IntoView {
     ];
     let head = view! {
         <div class="tool-head">
-            <Crumbs items=vec![Crumb::new("Tools", Route::Quick)] />
+            {crate::views::tool::breadcrumb()}
             <h1 id=TITLE tabindex="-1">{words(ui("Attack routine", "Angriffsfolge"))}</h1>
         </div>
     };

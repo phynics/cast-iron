@@ -8,7 +8,9 @@ use crate::views::fresh::IntoFresh;
 use crate::views::tool::{Row, derive, on, rows};
 use crate::views::tool::{ui, words};
 use crate::views::{
-    attack_routine, encounter, fractional_bonuses, quick_reference::is_here, spellcasting,
+    attack_routine, encounter, fractional_bonuses,
+    quick_reference::{group_heading, is_here},
+    spellcasting,
 };
 use leptos::prelude::*;
 
@@ -50,7 +52,7 @@ pub fn Quick() -> impl IntoView {
         .filter(|(_, group)| group.rules.iter().any(|rule| is_here(&library, rule)))
         .map(|(index, group)| {
             let place = Place::of_group(index);
-            Row::link(group.heading, Route::QuickReference(place).href()).view()
+            link(group_heading(group.heading), Route::QuickReference(place)).view()
         })
         .collect();
     let reference = (!groups.is_empty()).then(|| {

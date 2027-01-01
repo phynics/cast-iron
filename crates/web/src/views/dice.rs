@@ -1,10 +1,9 @@
 use super::{
-    crumbs::{Crumb, Crumbs},
     icons,
     util::{effect, scroll_nearest},
 };
 use crate::dice::{Die, LastRolls, POOL_LIMIT, Pool, Roll, roll, uniform_below};
-use crate::route::Route;
+use crate::ui_language::{UiLanguage, use_ui_language};
 use crate::views::tool::{move_ui, ui, words};
 use leptos::{html, prelude::*, tachys::renderer::Rndr};
 use std::time::Duration;
@@ -86,7 +85,6 @@ impl DieControls {
         let term = append(&remove, "span", "");
         let term_id = format!("dice-term-{}", die.label());
         attr(&remove, "type", "button");
-        attr(&remove, "aria-label", &format!("Remove {}", die.label()));
         attr(&remove, "aria-describedby", &term_id);
         attr(&term, "id", &term_id);
         // The mark says that a press takes one die away; the add button below has the same label.
@@ -143,10 +141,11 @@ struct DicePage {
     limit: Element,
     status: Element,
     press: Option<Press>,
+    language: ReadSignal<UiLanguage>,
 }
 
 impl DicePage {
-    fn new(root: &Element) -> Self {
+    fn new(root: &Element, language: ReadSignal<UiLanguage>) -> Self {
         let find = |selector| {
             root.query_selector(selector)
                 .expect("Dice selector")
@@ -171,15 +170,23 @@ impl DicePage {
             limit: find(".dice-limit"),
             status: find(".dice-status"),
             press: None,
+            language,
         };
         page.sync_pool();
         page
     }
 
     fn sync_pool(&self) {
+        let language = self.language.get_untracked();
         let size = self.pool.len();
         for control in &self.controls {
             control.sync(self.pool.count(control.die), size == POOL_LIMIT);
+            let die = control.die.label();
+            let label = match language {
+                UiLanguage::English => format!("Remove {die}"),
+                UiLanguage::German => format!("{die} entfernen"),
+            };
+            attr(&control.remove, "aria-label", &label);
         }
         toggle(&self.empty, "hidden", size > 0);
         toggle(&self.clear, "hidden", size == 0);
@@ -195,7 +202,11 @@ impl DicePage {
             self.fill_result(outcome);
             self.list_roll(outcome);
         } else {
-            append(&self.result, "span", "error").set_text_content(Some("Couldn't roll the dice."));
+            let message = self.language.get_untracked().text(
+                "Couldn't roll the dice.",
+                "Die Würfel konnten nicht geworfen werden.",
+            );
+            append(&self.result, "span", "error").set_text_content(Some(message));
         }
         // Large text or a small screen can have the result out of view when Roll is pressed. Its
         // first line is enough: to show every face would move the page further than needed.
@@ -206,12 +217,21 @@ impl DicePage {
 
     fn fill_result(&self, outcome: &Roll) {
         let body = append(&self.result, "div", "dice-outcome");
-        append(&body, "span", "sr-only").set_text_content(Some(&outcome.announcement()));
+        let language = self.language.get_untracked();
+        let spoken = match language {
+            UiLanguage::English => outcome.announcement(),
+            UiLanguage::German => outcome.announcement().replace(", total ", ", Summe "),
+        };
+        append(&body, "span", "sr-only").set_text_content(Some(&spoken));
         let visual = append(&body, "div", "");
         attr(&visual, "aria-hidden", "true");
         // The pool can change after the roll, so the result names its own dice.
-        append(&visual, "div", "dice-rolled")
-            .set_text_content(Some(&format!("Rolled {}", outcome.expression())));
+        let expression = outcome.expression();
+        let rolled = match language {
+            UiLanguage::English => format!("Rolled {expression}"),
+            UiLanguage::German => format!("{expression} gewürfelt"),
+        };
+        append(&visual, "div", "dice-rolled").set_text_content(Some(&rolled));
         append(&visual, "div", "dice-total").set_text_content(Some(&outcome.total.to_string()));
         // The total of a single die is its face.
         if outcome.faces.len() < 2 {
@@ -272,7 +292,14 @@ impl DicePage {
             self.pool.add(control.die);
         }
         self.sync_pool();
-        self.status.set_text_content(Some(&self.pool.status()));
+        let status = match (self.language.get_untracked(), self.pool.len()) {
+            (UiLanguage::German, 0) => "Würfelpool leer".into(),
+            (UiLanguage::German, POOL_LIMIT) => {
+                format!("{}. Höchstens {POOL_LIMIT} Würfel", self.pool.expression())
+            }
+            _ => self.pool.status(),
+        };
+        self.status.set_text_content(Some(&status));
     }
 }
 
@@ -372,8 +399,8 @@ struct MountedDice {
 type Mounted = StoredValue<Option<MountedDice>, LocalStorage>;
 
 impl MountedDice {
-    fn new(root: Element, mounted: Mounted) -> Self {
-        let page = DicePage::new(&root);
+    fn new(root: Element, mounted: Mounted, language: ReadSignal<UiLanguage>) -> Self {
+        let page = DicePage::new(&root, language);
         let listener = Closure::new(move |event: Event| {
             mounted.try_update_value(|current| {
                 if let Some(current) = current {
@@ -408,12 +435,21 @@ impl Drop for MountedDice {
 #[component]
 pub fn Dice() -> impl IntoView {
     crate::views::tool::title("Dice", "Würfel");
+    let language = use_ui_language();
     let root = NodeRef::<html::Div>::new();
     let mounted = StoredValue::new_local(None::<MountedDice>);
     effect(move || {
         if let Some(root) = root.get() {
-            mounted.set_value(Some(MountedDice::new(root.into(), mounted)));
+            mounted.set_value(Some(MountedDice::new(root.into(), mounted, language)));
         }
+    });
+    effect(move || {
+        language.track();
+        mounted.with_value(|mounted| {
+            if let Some(mounted) = mounted {
+                mounted.page.sync_pool();
+            }
+        });
     });
     on_cleanup(move || {
         mounted.try_update_value(|page| drop(page.take()));
@@ -425,7 +461,7 @@ pub fn Dice() -> impl IntoView {
             // moves only the result and the list, which take no focus.
             <div class="dice-view">
                 <div class="tool-head">
-                    <Crumbs items=vec![Crumb::new("Tools", Route::Quick)] />
+                    {crate::views::tool::breadcrumb()}
                     <h1>{words(ui("Dice", "Würfel"))}</h1>
                 </div>
                 // The result takes the height that the inputs leave, so neither the dice of the
@@ -441,7 +477,10 @@ pub fn Dice() -> impl IntoView {
                     </button>
                 </div>
                 <div class="dice-keys">
-                    <p class="hint dice-limit" hidden>{format!("{POOL_LIMIT} dice maximum")}</p>
+                    <p class="hint dice-limit" hidden>{move || match language.get() {
+                        UiLanguage::English => format!("{POOL_LIMIT} dice maximum"),
+                        UiLanguage::German => format!("Höchstens {POOL_LIMIT} Würfel"),
+                    }}</p>
                     <div class="dice-picker" role="group" aria-label=move_ui("Add dice", "Würfel hinzufügen")></div>
                     <button type="button" class="btn btn-primary dice-roll" disabled>{words(ui("Roll", "Würfeln"))}</button>
                 </div>

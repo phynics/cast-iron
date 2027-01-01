@@ -499,9 +499,12 @@ fn more_sheet(page: Page) -> AnyView {
 impl Page {
     pub(super) fn ask_reset(self, opener: Opener) {
         self.sheets.ask(
-            "Reset everything",
-            "Delete every character and weapon on this device? You cannot undo this.",
-            "Delete",
+            ui("Reset everything", "Alles zurücksetzen"),
+            ui(
+                "Delete every character and weapon on this device? You cannot undo this.",
+                "Alle Charaktere und Waffen auf diesem Gerät endgültig löschen?",
+            ),
+            ui("Delete", "Löschen"),
             move || self.session.reset(),
             opener,
         );

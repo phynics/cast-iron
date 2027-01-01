@@ -11,7 +11,6 @@ use leptos::{prelude::*, task::spawn_local};
 use crate::library::{Library, use_library};
 use crate::route::{self, Route};
 use crate::spellcasting::{Ability, CasterClass, Change, MAX_CLASSES, SlotKind, Style, Worksheet};
-use crate::views::crumbs::{Crumb, Crumbs};
 use crate::views::fresh::IntoFresh;
 use crate::views::icons;
 use crate::views::tool::*;
@@ -286,9 +285,15 @@ pub fn Spellcasting() -> impl IntoView {
     });
     let ask_delete = move |opener| {
         page.sheets.ask(
-            "Delete saved worksheet",
-            "Delete the worksheet on this device? You cannot undo this.",
-            "Delete",
+            ui(
+                "Delete saved worksheet",
+                "Gespeicherten Zauberbogen löschen",
+            ),
+            ui(
+                "Delete the worksheet on this device? You cannot undo this.",
+                "Den Zauberbogen auf diesem Gerät endgültig löschen?",
+            ),
+            ui("Delete", "Löschen"),
             move || session.delete(),
             opener,
         );
@@ -303,7 +308,7 @@ pub fn Spellcasting() -> impl IntoView {
     };
     let head = view! {
         <div class="tool-head">
-            <Crumbs items=vec![Crumb::new("Tools", Route::Quick)] />
+            {crate::views::tool::breadcrumb()}
             <h1 id=TITLE tabindex="-1">{words(ui("Spellcasting", "Zauberbogen"))}</h1>
             // The button keeps its room while nothing is spent, so that the first cast moves nothing.
             <div class="cast-restore" hidden=move || stage.get() != Some(true)

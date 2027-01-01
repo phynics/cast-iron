@@ -506,12 +506,19 @@ impl Step {
 /// Two to four short choices in one bar, under their name.
 pub(crate) fn segments(
     name: impl Into<Words>,
-    choices: &[&str],
+    choices: &[impl Clone + Into<Words>],
     value: Signal<usize>,
     set: Callback<usize>,
 ) -> AnyView {
     let class = "tool-row tool-segments";
-    segments_view(class, name.into(), "".into(), choices, value, set)
+    segments_view(
+        class,
+        name.into(),
+        "".into(),
+        choices.iter().cloned().map(Into::into).collect(),
+        value,
+        set,
+    )
 }
 
 /// `segments` with a note below the name. `beside` puts the bar at the end of the line where there is
@@ -520,7 +527,7 @@ pub(crate) fn segments_noted(
     name: impl Into<Words>,
     note: impl Into<Words>,
     beside: bool,
-    choices: &[&str],
+    choices: &[impl Clone + Into<Words>],
     value: Signal<usize>,
     set: Callback<usize>,
 ) -> AnyView {
@@ -529,27 +536,34 @@ pub(crate) fn segments_noted(
     } else {
         "tool-row tool-segments"
     };
-    segments_view(class, name.into(), note.into(), choices, value, set)
+    segments_view(
+        class,
+        name.into(),
+        note.into(),
+        choices.iter().cloned().map(Into::into).collect(),
+        value,
+        set,
+    )
 }
 
 fn segments_view(
     class: &'static str,
     name: Words,
     note: Words,
-    choices: &[&str],
+    choices: Vec<Words>,
     value: Signal<usize>,
     set: Callback<usize>,
 ) -> AnyView {
     let group = own_id();
     let choices: Vec<_> = choices
-        .iter()
+        .into_iter()
         .enumerate()
         .map(|(index, choice)| {
             view! {
                 <label>
                     <input type="radio" name=group.clone() prop:checked=move || value.get() == index
                         on:change=move |_| set.run(index) />
-                    <span>{choice.to_string()}</span>
+                    <span>{words(choice)}</span>
                 </label>
             }
         })

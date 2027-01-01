@@ -1,7 +1,7 @@
 //! Encounter: the result on top with the five budgets, then the party and the creatures by their
 //! rating. The encounters are saved.
 
-use crate::views::tool::{move_ui, ui, words};
+use crate::ui_language::{UiLanguage, use_ui_language};
 use cast_iron_schema::{EntryId, EntryStub};
 use leptos::prelude::*;
 
@@ -13,7 +13,6 @@ use crate::encounter::{Budget, Cr, Difficulty, Level};
 use crate::fmt::count;
 use crate::library::{Library, use_library};
 use crate::route::Route;
-use crate::views::crumbs::{Crumb, Crumbs};
 use crate::views::fresh::IntoFresh;
 use crate::views::icons;
 use crate::views::tool::*;
@@ -203,9 +202,15 @@ pub(crate) fn EncounterBuilder() -> impl IntoView {
     });
     let ask_delete = move |opener| {
         page.sheets.ask(
-            "Delete saved encounters",
-            "Delete every encounter on this device? You cannot undo this.",
-            "Delete",
+            ui(
+                "Delete saved encounters",
+                "Gespeicherte Begegnungen löschen",
+            ),
+            ui(
+                "Delete every encounter on this device? You cannot undo this.",
+                "Alle Begegnungen auf diesem Gerät endgültig löschen?",
+            ),
+            ui("Delete", "Löschen"),
             move || session.reset(),
             opener,
         );
@@ -223,7 +228,7 @@ pub(crate) fn EncounterBuilder() -> impl IntoView {
     let notices = vec![page.form_notice(), undo];
     let head = view! {
         <div class="tool-head">
-            <Crumbs items=vec![Crumb::new("Tools", Route::Quick)] />
+            {crate::views::tool::breadcrumb()}
             <h1 id=TITLE tabindex="-1">{words(ui("Encounter", "Begegnung"))}</h1>
             {live(move || ready.get().then(|| list::new_button(page)).into_any())}
         </div>
@@ -257,9 +262,16 @@ pub(crate) fn EncounterBuilder() -> impl IntoView {
 fn main_parts(page: Page) -> AnyView {
     let session = page.session;
     let creatures = session.of(Encounter::order);
-    let name = session.of(|encounter| match encounter.has_name() {
-        true => encounter.shown_name(),
-        false => "Creatures".into(),
+    let creatures_label = move_ui("Creatures", "Kreaturen");
+    let name = derive(move || {
+        session.saved.with(|saved| {
+            let encounter = saved.open();
+            if encounter.has_name() {
+                encounter.shown_name()
+            } else {
+                creatures_label().into()
+            }
+        })
     });
     // `Done` in the list puts the focus back on the row with this id.
     let add = Row::act(
@@ -286,9 +298,32 @@ fn main_parts(page: Page) -> AnyView {
     .into_fresh()
 }
 
+fn german_budget(budget: Budget) -> &'static str {
+    match budget {
+        Budget::Easy => "Leicht",
+        Budget::Average => "Durchschnittlich",
+        Budget::Challenging => "Herausfordernd",
+        Budget::Hard => "Schwer",
+        Budget::Epic => "Episch",
+    }
+}
+
 /// The difficulty, which opens its sum, and the budgets, of which one can be the goal.
 fn result(page: Page) -> AnyView {
     let result = page.result;
+    let language = use_ui_language();
+    let rating = move_ui("CR", "HG");
+    let difficulty = move || {
+        result.with(|outcome| match language.get() {
+            UiLanguage::English => outcome.word(),
+            UiLanguage::German => match outcome.difficulty() {
+                None => "—",
+                Some(Difficulty::BelowEasy) => "Unter leicht",
+                Some(Difficulty::Within(budget)) => german_budget(budget),
+                Some(Difficulty::BeyondEpic) => "Über episch",
+            },
+        })
+    };
     let of = move |get: fn(&Outcome) -> String| words(derive(move || result.with(get)));
     let none = derive(move || result.with(|result| result.difficulty().is_none()));
     let budgets = Budget::ALL.map(|budget| {
@@ -308,7 +343,7 @@ fn result(page: Page) -> AnyView {
         view! {
             <button type="button" aria-pressed=move || is_goal().to_string()
                 data-now=move || is_now().then_some("") on:click=press>
-                <span>{budget.label()}</span>" "<b>{words(xp)}</b>
+                <span>{move || language.get().text(budget.label(), german_budget(budget))}</span>" "<b>{words(xp)}</b>
             </button>
         }
         .into_any()
@@ -318,8 +353,8 @@ fn result(page: Page) -> AnyView {
         <section class="encounter-result" aria-label=move_ui("Result", "Ergebnis")>
             <button type="button" class="encounter-line" data-none=move || none.get().then_some("")
                 aria-haspopup="dialog" on:click=sum>
-                <b>{of(|result| result.word().into())}</b>" "
-                <b>{of(Outcome::cr_text)}{icons::chevron_right("tool-row-chevron")}</b>" "
+                <b>{difficulty}</b>" "
+                <b>{move || result.with(|outcome| format!("{} {}", rating(), outcome.cr().map_or("—", Cr::label)))}{icons::chevron_right("tool-row-chevron")}</b>" "
                 <span>{of(Outcome::xp_text)}</span>" "
                 <span>{of(Outcome::toward)}</span>
             </button>
