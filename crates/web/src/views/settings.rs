@@ -305,18 +305,18 @@ fn outside(
     name: impl Into<Words>,
     note: impl Into<Words>,
     href: Words,
-    label: Option<Signal<String>>,
+    accessible_name: Option<Signal<String>>,
 ) -> AnyView {
     let href = move || match &href {
         Words::Fixed(href) => href.clone(),
         Words::Live(href) => href.get(),
     };
-    let opens = label
+    let opens = accessible_name
         .is_none()
         .then(|| view! { <span class="sr-only">{label(" (opens in a new tab)", " (öffnet in einem neuen Tab)")}</span> });
     view! {
         <a class="tool-row" href=href target="_blank" rel="noopener noreferrer"
-            aria-label=move || label.map(|label| label.get())>
+            aria-label=move || accessible_name.map(|name| name.get())>
             <span class="tool-row-name">{words(name)}<small>{words(note)}</small></span>
             {opens}
             <span class="tool-row-chevron">{icons::external_link()}</span>
@@ -338,8 +338,9 @@ pub(super) fn act(
     let (note_id, value_id) = (format!("{id}-note"), format!("{id}-value"));
     let described = format!("{value_id} {note_id}");
     let named = format!("{id}-name");
+    let spoken = named.clone();
     view! {
-        <button type="button" class="tool-row" id=id aria-labelledby=named.clone()
+        <button type="button" class="tool-row" id=id aria-labelledby=spoken
             aria-describedby=described
             aria-disabled=move || busy.get().then_some("true")
             on:click=move |_| {
