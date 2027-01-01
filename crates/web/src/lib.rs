@@ -91,6 +91,7 @@ mod store;
 mod summon;
 mod theme;
 mod updates;
+pub mod ui_language;
 mod views;
 mod visitor;
 

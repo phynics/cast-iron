@@ -320,6 +320,7 @@ pub fn App() -> impl IntoView {
         normalize_location();
     }
     provide_route();
+    crate::ui_language::provide_ui_language();
     // The single file never uses the network, so to its screens it is never offline.
     let online = SINGLE_FILE || web_sys::window().is_none_or(|w| w.navigator().on_line());
     let app = AppCtx {
