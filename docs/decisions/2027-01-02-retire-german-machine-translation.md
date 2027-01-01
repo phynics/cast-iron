@@ -1,10 +1,10 @@
 ---
 title: "Retire German machine translation generation and selection"
-date: 2026-09-07
+date: 2027-01-02
 status: current
 superseded_by: []
 issues: [1511]
-prs: []
+prs: [1512]
 area: content
 ---
 
