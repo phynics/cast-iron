@@ -18,7 +18,11 @@ pub(super) fn text<'a>(german: bool, english: &'a str, deutsch: &'a str) -> &'a 
 
 // The original field name remains available as a tooltip and accessible description.
 pub(super) fn mechanic(english: &str, german: bool) -> AnyView {
-    let deutsch = match english.to_ascii_lowercase().as_str() {
+    if !german {
+        return english.to_owned().into_any();
+    }
+    let (label, colon) = english.strip_suffix(':').map_or((english, ""), |label| (label, ":"));
+    let deutsch = match label.to_ascii_lowercase().as_str() {
         "spell statistics" => "Zauberwerte",
         "school" => "Schule",
         "casting time" => "Zeitaufwand",
@@ -59,11 +63,11 @@ pub(super) fn mechanic(english: &str, german: bool) -> AnyView {
         "base atk" => "GAB",
         "cmb" => "KMB",
         "cmd" => "KMV",
-        _ => english,
+        _ => return english.to_owned().into_any(),
     };
-    if german && deutsch != english {
+    if deutsch != label {
         let english = english.to_owned();
-        let deutsch = deutsch.to_owned();
+        let deutsch = format!("{deutsch}{colon}");
         view! { <span lang="de" title=english>{deutsch}</span> }.into_any()
     } else {
         english.to_owned().into_any()

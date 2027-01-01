@@ -113,11 +113,25 @@ fn field_label(items: &[Inline]) -> String {
 /// Inlines with the quiet `changed` label after a stat label that a revision changed. The
 /// printed feat body puts its fields in one paragraph as bold labels, so this is where a
 /// revised page attaches the marker.
-fn inlines_with_changed(items: &[Inline], changed: &BTreeSet<String>) -> Vec<AnyView> {
+fn inlines_with_changed(
+    items: &[Inline],
+    changed: &BTreeSet<String>,
+    german_feat: bool,
+) -> Vec<AnyView> {
     items
         .iter()
         .map(|item| {
-            let node = inline(item);
+            let node = match item {
+                Inline::Strong { c } if german_feat => match c.as_slice() {
+                    [Inline::Text { v }]
+                        if matches!(v.as_str(), "Prerequisite:" | "Prerequisites:" | "Normal:" | "Special:") =>
+                    {
+                        view! { <strong>{super::rules_labels::mechanic(v, true)}</strong> }.into_any()
+                    }
+                    _ => inline(item),
+                },
+                _ => inline(item),
+            };
             let marked = matches!(item, Inline::Strong { c } if changed.contains(&field_label(c)));
             if marked {
                 view! {
@@ -1433,6 +1447,7 @@ impl Renderer {
                 None if label_changes => out.extend(inlines_with_changed(
                     std::slice::from_ref(item),
                     &self.changed,
+                    self.german_labels && self.feat,
                 )),
                 None => out.push(inline(item)),
             }
@@ -1728,11 +1743,13 @@ impl Renderer {
             .iter()
             .filter(|under| !replaced || !under.label.is_empty())
             .map(|under| {
-                let label = (!under.label.is_empty())
-                    .then(|| super::rules_labels::mechanic(&under.label, self.german_labels));
+                let label = (!under.label.is_empty()).then(|| {
+                    let shown = super::rules_labels::mechanic(&under.label, self.german_labels);
+                    view! { {shown}" " }
+                });
                 let changed = self.changed_tag(under);
                 view! {
-                    <dd class="stat-under">{label}" "{changed}{self.stat_value(under)}</dd>
+                    <dd class="stat-under">{label}{changed}{self.stat_value(under)}</dd>
                 }
                 .into_any()
             })

@@ -480,7 +480,7 @@ test("Local rules packs install, switch, update, recover and remove offline", as
   expect((await server.requests()).filter((name) => name !== "sw.js")).toEqual([]);
 });
 
-test("Provisional preview is opt-in, stays offline and resets on pack replacement", async ({ page, context, server }) => {
+test("Provisional preview is opt-in, stays offline and resets on pack replacement", async ({ page, context, server, browserName }, testInfo) => {
   test.setTimeout(180_000);
   await server.hook("content/manifest.json", "rewrite", {
     from: '"schema_version":', to: '"schema_version": ',
@@ -560,6 +560,17 @@ test("Provisional preview is opt-in, stays offline and resets on pack replacemen
   await expect(casting).toHaveAttribute("title", "Casting time");
   await expect(casting).toHaveAttribute("lang", "de");
   await expect(page.getByRole("button", { name: "Englisches Original", exact: true })).toHaveAttribute("title", "Show English");
+  for (const width of [390, 1280]) {
+    await page.setViewportSize({ width, height: 844 });
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+    if (browserName === "chromium") {
+      for (const colorScheme of ["light", "dark"] as const) {
+        await page.emulateMedia({ colorScheme });
+        await page.screenshot({ path: testInfo.outputPath(`localized-reader-${width}-${colorScheme}.png`) });
+      }
+    }
+  }
+  await page.setViewportSize(viewport);
   await expect(page.locator("article.entry > .rich > p[lang=de]")).toHaveText("Eine feurige Probe leuchtet kurz.");
   await page.getByRole("button", { name: "Englisches Original", exact: true }).click();
   await expect(heading).toHaveText("Burning Hands");
