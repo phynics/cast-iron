@@ -267,6 +267,32 @@ class SpellSnapshots(unittest.TestCase):
                 prd["add_spells"](Path(tmp), self.index, report, records, self.rows, self.contexts)
             self.assertEqual("body" in records[self.target][1], page == 9)
 
+    def test_contiguous_spell_between_separately_numbered_variants(self):
+        variant = '<!--include--><h3 id="h8-1" class="heading">Other</h3><!--/include--><br>'
+        source = self.source.replace('<a id="Klang"', variant + '<a id="Klang"')
+        source = source.replace('</section>', variant.replace('h8-', 'h9-') + '</section>')
+        self.assertIn("body", self.run_import(source.replace("Illusion;", "Illusionsmagie;"))[2])
+        self.assertNotIn("body", self.run_import(source.replace("h8-", "h7-"))[2])
+        self.assertNotIn("body", self.run_import(source.replace("</section>", "More</section>"))[2])
+        self.assertNotIn("body", self.run_import(source.replace("<!--/include-->", ""))[2])
+
+    def test_reviewed_rule_link_keeps_required_anchor(self):
+        item = dict(href="/Book/Rule", target=self.target, anchor="tone", evidence="checked",
+                    english_sha256="test")
+        mapping = prd["reviewed_links"]([item], self.contexts)
+        entry = self.contexts[self.target]["entry"]
+        entry["body"][0]["content"].append(dict(t="link", target=self.target, anchor="tone",
+                                               c=[dict(t="text", v="sound")]))
+        source = self.source.replace("Glocken", '<a href="/Book/Rule">Glocken</a>')
+        row = self.index[7] | {"title": "Klang"}
+        blocks = prd["spell_body"](source, 7, row, entry, mapping)
+        self.assertEqual(list(prd["bulk"]["PILOT"]["links"](blocks)), [(self.target, "tone")])
+        with self.assertRaises(ValueError):
+            prd["spell_body"](source, 7, row, entry, {"/Book/Rule": (self.target, None)})
+        for bad in ([item, item], [dict(item, english_sha256="stale")], [dict(item, href="/X/Zauber/A")]):
+            with self.assertRaises(ValueError):
+                prd["reviewed_links"](bad, self.contexts)
+
     def test_only_resolves_the_english_link(self):
         body = self.contexts[self.target]["entry"]["body"]
         body[0]["content"].append(dict(t="link", target=self.target, c=[dict(t="text", v="bells")]))

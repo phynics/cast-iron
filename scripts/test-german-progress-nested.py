@@ -26,10 +26,10 @@ class Progress(unittest.TestCase):
         new = tree(sections={"sec-tone": {"body": [
             {"type": "paragraph", "content": [{"type": "text", "text": "Ein hoher Ton."}]}]}})
         result = M["progress"]([ROW], old, new)
-        self.assertEqual(result["remaining"], {"titles": 1, "bodies": 1})
-        self.assertEqual(result["body_goals"]["item"]["beyond_format"], 4000)
+        self.assertEqual(result["remaining"], {"titles": 9000, "bodies": 4000})
+        self.assertEqual(M["TARGETS"], {"spell": 1600})
         self.assertEqual(result["change_counts"], {"lost": 1, "added": 1})
-        for group in ("core", "all", "kind/item"):
+        for group in ("core", "all", "kind/item", "book/core-rulebook", "book/other"):
             info = result["groups"][group]
             self.assertEqual(info["eligible"]["initial_body"], 0)
             self.assertEqual(info["after"]["bodies"], 0)
@@ -44,10 +44,10 @@ class Progress(unittest.TestCase):
                 M["progress"](rows, {}, records)
 
     def test_bound_lineage(self):
-        link = dict(field=["title"], selection="machine", field_sha256=M["R"]["digest"]("Glocke"))
+        link = dict(field=["title"], selection="prd", field_sha256=M["R"]["digest"]("Glocke"))
         lineage = {ID: dict(english_sha256=SHA, fields=[link])}
         result = M["progress"]([ROW], {}, tree(title="Glocke"), lineage)
-        self.assertEqual(result["source_fields"], {"machine": 1})
+        self.assertEqual(result["source_fields"], {"prd": 1})
         with self.assertRaises(ValueError):
             M["progress"]([ROW], {}, tree(title="Schelle"), lineage)
 

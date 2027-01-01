@@ -20,7 +20,10 @@ lineage must match the candidate. Source counts describe the selection step.
 The review state count describes entire records, so a mixed provisional record
 can include individual editorial choices. Neither count establishes rights.
 
-Title and body targets use all English IDs as the denominator. Body counts cover
+Milestone G measures source-only coverage against 9,000 titles and 4,000
+complete descriptions, including 1,600 spells. Each book group includes
+every ID that cites it. Count multi-book entries once in the overall total.
+The earlier Milestone F measurements below are historical. Body counts cover
 only the complete initial span. The `paragraphs` count measures individual
 paragraphs in mixed spans. The `mixed_entries` count measures IDs with such
 slots. A translated paragraph or section body adds to `any_prose` even
@@ -37,7 +40,7 @@ Among 2,761 Core Rulebook IDs these groups contain 1,966, 519 and 276 IDs.
 This measures the overlay format before testing a translation or source.
 Some eligible tables and styled paragraphs require further conversion support.
 
-The 95% title and 45% initial-body targets require 30,732 titles and 14,558
+The former 95% title and 45% initial-body targets required 30,732 titles and 14,558
 bodies. The individual targets for creatures, spells and classes exceed the
 current initial-span limits of 197, 2,394 and 48 respectively. See
 [#1501](https://github.com/phynics/cast-iron/issues/1501) for adjacent
