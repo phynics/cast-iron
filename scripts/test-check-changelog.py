@@ -48,6 +48,7 @@ class ChangelogTests(unittest.TestCase):
             if args[:2] == ('git', 'show'):
                 return {'BASE': old, 'HEAD': new, 'COMMIT': at_tag}[args[2].split(':')[0]]
             if args[:2] == ('git', 'ls-remote'):
+                self.assertEqual(args[4:], ('refs/tags/v*', 'refs/tags/library-v*'))
                 return ''.join(f'TAG\trefs/tags/{t}\nCOMMIT\trefs/tags/{t}^{{}}\n' for t in tags)
             if args[:2] == ('git', 'fetch'):
                 self.assertEqual(args[-1], 'COMMIT')
@@ -167,6 +168,33 @@ class ChangelogTests(unittest.TestCase):
         # Its live checks can fail; the replacement keeps the number and adds its note to the block.
         dated = BASE.replace('version = "1.1.0"', 'version = "1.1.0"\ndate = "2026-12-30"')
         self.assertEqual(self.invoke([APP], old=dated, new=dated.replace('"Second."', '"Second.", "A fix."')), 0)
+
+    def test_a_library_block_without_its_tag_is_open(self):
+        library = '[[release]]\ndate = "2027-01-09"\ncorpus = "v0.1.88"\nlibrary = ["A newer rule."]\n'
+        pin = 'sources/corpus.toml'
+        self.assertEqual(self.invoke([pin], old=RELEASED, new=library + RELEASED), 0)
+        # A new date alone is not a note, and a note more is one.
+        self.assertEqual(self.invoke([pin], old=library + RELEASED,
+                                     new=library.replace('01-09', '01-10') + RELEASED), 1)
+        self.assertIn('library release block', self.output)
+        self.assertEqual(self.invoke([pin], old=library + RELEASED,
+                                     new=library.replace('"A newer rule."', '"A newer rule.", "More."') + RELEASED), 0)
+
+    def test_a_released_library_block_does_not_change(self):
+        library = '[[release]]\ndate = "2027-01-09"\ncorpus = "v0.1.88"\nlibrary = ["A newer rule."]\n'
+        tags = ('v1.0.0', 'library-v0.1.88')
+        old = library + RELEASED
+        for new in (old.replace('A newer rule.', 'Another rule.'), RELEASED,
+                    old.replace('v0.1.88', 'v0.1.89')):
+            with self.subTest(new=new):
+                self.assertEqual(self.invoke([check.CHANGELOG], old=old, new=new, tags=tags, at_tag=old,
+                                             body='Reader change: none'), 1)
+                self.assertIn('library-v0.1.88 is released', self.output)
+        # The way back to the text at the tag.
+        wrong = old.replace('A newer rule.', 'Another rule.')
+        self.assertEqual(self.invoke([check.CHANGELOG], old=wrong, new=old, tags=tags, at_tag=old), 0)
+        # Its note no longer counts as the line of a change.
+        self.assertEqual(self.invoke([APP], old=old, new=old, tags=tags), 1)
 
     def test_a_note_in_a_released_block_is_not_the_line(self):
         new = BASE.replace('"A rule."', '"A rule.", "More."')
