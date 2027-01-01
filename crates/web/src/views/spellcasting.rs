@@ -92,6 +92,13 @@ fn ordinal(level: u8) -> String {
     }
 }
 
+fn ordinal_in(level: u8, language: UiLanguage) -> String {
+    match language {
+        UiLanguage::English => ordinal(level),
+        UiLanguage::German => format!("{level}."),
+    }
+}
+
 /// `1st level`, or `Cantrips`
 fn level_name(level: u8) -> String {
     match level {

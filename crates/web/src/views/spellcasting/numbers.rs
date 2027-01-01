@@ -2,6 +2,7 @@
 //! while the levels scroll.
 
 use super::*;
+use crate::ui_language::use_ui_language;
 use crate::views::tool::move_ui;
 
 /// The numbers of each class at each level. The bar is a copy of the numbers for the eye.
@@ -18,7 +19,10 @@ pub(super) fn numbers(page: Page, bar: bool) -> AnyView {
         with_slots.map(|class| class.id).collect::<Vec<_>>()
     });
     let count = derive(move || columns.with(Vec::len));
-    let head = |number: u32| view! { <span>{ordinal(number as u8)}</span> }.into_any();
+    let language = use_ui_language();
+    let head = move |number: u32| {
+        view! { <span>{move || ordinal_in(number as u8, language.get())}</span> }.into_any()
+    };
     let line = move |class_id: u32| {
         let name = page.of_class(class_id, CasterClass::summary_label);
         view! {
@@ -45,24 +49,28 @@ pub(super) fn numbers(page: Page, bar: bool) -> AnyView {
 /// What is left at a level. A press goes to the level.
 fn cell(page: Page, class_id: u32, number: u8, bar: bool) -> AnyView {
     let slots = page.of(move |sheet| sheet.slots(class_id, number));
+    let language = use_ui_language();
     let left = move || {
         slots
             .get()
             .map_or_else(String::new, |slots| slots.left.to_string())
     };
     let total = move || {
-        slots
-            .get()
-            .map_or_else(String::new, |slots| format!(" of {}", slots.total))
+        slots.get().map_or_else(String::new, |slots| {
+            let of = language.get().text("of", "von");
+            format!(" {of} {}", slots.total)
+        })
     };
     let name = move || {
         let slots = slots.get().unwrap_or_default();
-        format!(
-            "{}: {} of {} left",
-            level_name(number),
-            slots.left,
-            slots.total
-        )
+        let language = language.get();
+        let level = level_name_in(number, language);
+        let left = slots.left;
+        let total = slots.total;
+        match language {
+            UiLanguage::English => format!("{level}: {left} of {total} left"),
+            UiLanguage::German => format!("{level}: {left} von {total} übrig"),
+        }
     };
     let go = move |_| {
         go_to(&level_id(number));
@@ -72,7 +80,7 @@ fn cell(page: Page, class_id: u32, number: u8, bar: bool) -> AnyView {
             data-none=move || slots.get().is_none().then_some("")
             data-empty=move || slots.get().is_some_and(|slots| slots.left == 0).then_some("")
             disabled=move || slots.get().is_none() on:click=go>
-            <small>{ordinal(number)}</small>
+            <small>{move || ordinal_in(number, language.get())}</small>
             <span><b>{left}</b><small>{total}</small></span>
         </button>
     }

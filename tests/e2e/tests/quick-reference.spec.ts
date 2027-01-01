@@ -816,11 +816,13 @@ test("German Tools keeps saved calculator values when switching offline", async 
 
   await page.goto("#/quick/spellcasting");
   const spellLevel = page.getByRole("region", { name: "1. Grad", exact: true });
-  await expect(spellLevel.getByRole("button", { name: /^Domänenplatz/ })).toBeVisible();
-  await spellLevel.getByRole("button", { name: /^Zauberplatz 1/ }).click();
-  const picker = page.getByRole("dialog");
+  await spellLevel.getByRole("button", { name: "1. Grad ändern", exact: true }).click();
+  const slots = toolSheet(page);
+  await expect(slots.getByRole("button", { name: /^Domänenplatz/ })).toBeVisible();
+  await slots.getByRole("button", { name: /^Zauberplatz 1/ }).click();
+  const picker = toolSheet(page);
   await expect(picker.getByRole("heading", { name: "1. Grad", exact: true })).toBeVisible();
-  await expect(picker.getByRole("status")).toHaveText(/Zauberplatz 1 von [1-9]/);
+  await expect(picker.locator(".tool-sheet-result")).toHaveText(/Zauberplatz 1 von [1-9]/);
   await picker.getByRole("button", { name: "Fertig", exact: true }).click();
 
   await page.goto("#/quick/attack-routine");
