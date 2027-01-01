@@ -62,8 +62,9 @@ The converter must resolve the source independently and write the existing perma
 `source_locator` identifies the exact source record or passage, `source_revision` pins the snapshot,
 and `edition` identifies the printing or editorial edition. `rights_basis` records the asserted
 basis or pending determination. `notice` references a notice key. Treat provenance as plain text.
-The only review states are `draft` and `reviewed`. Reviewers must check equivalence to the targeted
-English rule and printing before marking a record reviewed. A pack can be compiled locally with
+The review states are `draft`, `reviewed` and `provisional`. Use `provisional` only for the
+local format 3 workflow below. Reviewers must check equivalence to the targeted English rule and
+printing before marking a record reviewed. A pack can be compiled locally with
 unresolved rights. Redistribution requires a separate source decision and applicable notices.
 
 ### Content fields
@@ -139,11 +140,12 @@ manifest hash. The English manifest, default install and standalone HTML do not 
 canonical compiler-generated shard, the digest can also be computed from the exact bytes of the
 entry object in the decoded array, without the surrounding separator or brackets. The digest
 covers the entire entry as a conservative review boundary, including its wording, fields, citations
-and mechanics. Keep a previously reviewed digest when rebasing a record. Record a new digest only
-after review. A stale record can remain in an otherwise compatible pack but supplies no overlay.
+and mechanics. Keep a previously reviewed digest when rebasing a record. A reviewed record may adopt a new
+digest only after review. For a new provisional record, take the current digest from verified
+conversion context for its uniquely resolved target. A stale record can remain in an otherwise compatible pack but supplies no overlay.
 Structural checks, including valid links, still apply to stale and draft records.
 
-Use an overlay only for a matching digest and `reviewed` status. If a record is missing, draft or
+The ordinary reader uses an overlay only for a matching digest and `reviewed` status. If a record is missing, draft or
 stale, use English for the whole entry. If a usable record supplies only some fields or sections, use
 English for the missing units and label English fallback where it appears. Follow English links,
 anchors and saved IDs regardless of the selected locale. Reading must work without a network
@@ -152,7 +154,7 @@ The reader integration described below supplies overlays for rendering and searc
 
 ## Compiled format 2 local pilot
 
-The same editable format 1 input produces either compiled format. The original `compile` and
+Editable format 1 input without provisional records can produce either format 1 or 2. The original `compile` and
 `check` commands retain their format 1 behavior. Use the editable records to rebuild an existing
 format 1 pack into format 2. Each verifier applies its own layout. The reader handoff below
 uses format 2. Neither format changes the English content schema or index.
@@ -242,3 +244,46 @@ in the reactive read instead of keeping the result from an earlier selection.
 - The current Settings flow verifies and selects packs. Entry rendering, fallback labels and
   search integration use the API in subsequent changes. Prepared Cast Iron has no pack controls
   or pack context.
+
+
+## Compiled format 3 local provisional preview
+
+```sh
+mkdir -p .cache/language-packs
+cargo xtask language-pack compile-provisional generated/content /local/editorial/de .cache/language-packs/de-local
+cargo xtask language-pack check-provisional generated/content .cache/language-packs/de-local
+```
+
+Only the explicit local compiler accepts `review = "provisional"`. Use this state for a safely
+converted display overlay whose equivalence to English has yet to be reviewed. A converter must
+resolve the target and edition unambiguously before emitting it. Withhold ambiguous mappings.
+Where there is a unique target but the record remains unsuitable for preview, keep it as a draft
+or leave it out. Never use a new digest to silently renew approval or automatically promote a
+provisional record to reviewed. The verifier checks the permanent target, English digest,
+nonempty source locator, revision, edition and rights basis, the named notice, and all typed
+field and link constraints. Duplicate target IDs fail verification. The pack carries the
+converter's provenance assertions. Verifying them against the external source is an editorial task.
+
+Format 3 uses the same chunk and hash layout and limits as format 2. Its manifest declares
+`format_version: 3` and `scope: "local-provisional"`. The existing `coverage` counts active
+reviewed records and reports all drafts and stale records, checking staleness first.
+`provisional_coverage` uses the same shape and English entry count, with its translated counts
+limited to active provisional records and its `draft` and `stale` counts set to zero.
+
+| Path | Contents |
+|---|---|
+| `titles.json` and `lookup.json` | Active reviewed records with titles, using the format 2 encoding. |
+| `provisional-titles.json` and `provisional-lookup.json` | Active provisional records with titles, using the same encoding. These files are required even when empty. |
+
+The verifier reconstructs both title and lookup pairs separately from the chunks and compares the
+exact bytes. Stale and draft records contribute to neither index. Format 1 and 2 compilers and
+verifiers refuse provisional records. The existing Settings flow accepts format 2 only.
+
+A preview-aware installer can use `PilotManifest::validate_local` and
+`PilotManifest::verify_local_records` after verifying all file sizes and hashes as in the reader
+handoff. The result supplies separate `reviewed` and optional `provisional` ID sets and name
+lookups. In the default mode, expose only the reviewed set and lookup. When the user explicitly
+enables preview, also expose the provisional set and merge title hits by permanent English ID.
+Use membership in the provisional set to label the overlay. Continue to use the English index,
+routes, mechanics and fallback in both modes. Keep these artifacts local and outside site,
+Prepared HTML and publication inputs.

@@ -5,7 +5,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::io::{Read, Write};
 use std::path::Path;
 
-pub(super) fn compile(english: &Path, source: &Path, output: &Path) -> Result {
+pub(super) fn compile(english: &Path, source: &Path, output: &Path, provisional: bool) -> Result {
     // Keep pilots out of the normal content, shell and Prepared build trees.
     let parent = output
         .parent()
@@ -20,9 +20,15 @@ pub(super) fn compile(english: &Path, source: &Path, output: &Path) -> Result {
     }
     let (base, _, entries) = english_base(english)?;
     let (pack, records) = read_source(source)?;
-    let (coverage, usable) =
-        validate_records(&pack, &entries, &records, entries.len(), review_digest)?;
-    let (titles, lookup) = title_data(&entries, &records, &usable)?;
+    let (reviewed, provisional) = validate_local_records(
+        &pack,
+        &entries,
+        &records,
+        entries.len(),
+        provisional,
+        review_digest,
+    )?;
+    let (titles, lookup) = title_data(&entries, &records, &reviewed.usable)?;
     let mut files = BTreeMap::new();
     let mut inventory = BTreeMap::new();
     let mut add_file = |path: String, payload: Vec<u8>, gzip: Option<Decoded>| -> Result {
@@ -65,13 +71,24 @@ pub(super) fn compile(english: &Path, source: &Path, output: &Path) -> Result {
     add_file(LOOKUP.into(), json(&lookup)?, None)?;
     add_file(NOTICES.into(), json(&pack.notices)?, None)?;
     add_file(TITLES.into(), json(&titles)?, None)?;
+    if let Some(set) = &provisional {
+        let (titles, lookup) = title_data(&entries, &records, &set.usable)?;
+        add_file(PROVISIONAL_LOOKUP.into(), json(&lookup)?, None)?;
+        add_file(PROVISIONAL_TITLES.into(), json(&titles)?, None)?;
+    }
+    let (format_version, scope) = if provisional.is_some() {
+        (PROVISIONAL_VERSION, PROVISIONAL_SCOPE)
+    } else {
+        (PILOT_VERSION, LOCAL_SCOPE)
+    };
     let manifest = PilotManifest {
-        format_version: PILOT_VERSION,
-        scope: LOCAL_SCOPE.into(),
+        format_version,
+        scope: scope.into(),
         locale: pack.locale,
         revision: pack.revision,
         base,
-        coverage,
+        coverage: reviewed.coverage,
+        provisional_coverage: provisional.map(|set| set.coverage),
         record_count: records.len(),
         files: inventory.into_values().collect(),
     };
@@ -129,11 +146,23 @@ fn decode(file: &PilotFile, stored: &[u8], expected: &Decoded) -> Result<Vec<u8>
 }
 
 pub(super) fn check(english: &Path, dir: &Path) -> Result<Lookup> {
+    Ok(check_local(english, dir, false)?.reviewed.lookup)
+}
+
+pub(super) fn check_local(
+    english: &Path,
+    dir: &Path,
+    allow_provisional: bool,
+) -> Result<VerifiedLocalRecords> {
     let manifest_path = dir.join("manifest.json");
     let manifest_bytes = bounded_read(&manifest_path, MAX_STORED)?;
     let manifest: PilotManifest = parse(&manifest_path, &manifest_bytes)?;
     let (base, _, entries) = english_base(english)?;
-    manifest.validate(&base, entries.len())?;
+    if allow_provisional {
+        manifest.validate_local(&base, entries.len())?;
+    } else {
+        manifest.validate(&base, entries.len())?;
+    }
     let chunk_count = manifest.chunk_count();
     let expected = manifest.files.iter().map(|file| file.path.as_str());
     let expected_names: BTreeSet<_> = expected
@@ -172,12 +201,20 @@ pub(super) fn check(english: &Path, dir: &Path) -> Result<Lookup> {
             sidecars.insert(file.path.as_str(), stored);
         }
     }
-    let (pack, _, lookup) = manifest.verify_records(
+    let provisional = manifest
+        .provisional_coverage
+        .as_ref()
+        .map(|_| TitleSidecars {
+            titles: &sidecars[PROVISIONAL_TITLES],
+            lookup: &sidecars[PROVISIONAL_LOOKUP],
+        });
+    let verified = manifest.verify_local_records(
         PilotSidecars {
             notices: &sidecars[NOTICES],
             titles: &sidecars[TITLES],
             lookup: &sidecars[LOOKUP],
         },
+        provisional,
         &entries,
         entries.len(),
         &records,
@@ -190,7 +227,10 @@ pub(super) fn check(english: &Path, dir: &Path) -> Result<Lookup> {
         "verified {} pilot: {coverage:?}\n\
          gzip chunks: {gzip_bytes} stored bytes, {decoded_bytes} decoded bytes\n\
          installed: {installed} bytes (retaining gzip), largest decoded chunk: {largest_chunk} bytes",
-        pack.locale
+        verified.source.locale
     );
-    Ok(lookup)
+    if let Some(coverage) = manifest.provisional_coverage {
+        eprintln!("verified provisional coverage: {coverage:?}");
+    }
+    Ok(verified)
 }

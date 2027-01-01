@@ -47,11 +47,21 @@ pub(super) fn command(args: &[String]) -> Result {
             compile(Path::new(english), Path::new(source), Path::new(output))
         }
         [action, english, pack] if action == "check" => check(Path::new(english), Path::new(pack)),
-        [action, english, source, output] if action == "compile-pilot" => {
-            pilot::compile(Path::new(english), Path::new(source), Path::new(output))
+        [action, english, source, output]
+            if matches!(action.as_str(), "compile-pilot" | "compile-provisional") =>
+        {
+            pilot::compile(
+                Path::new(english),
+                Path::new(source),
+                Path::new(output),
+                action == "compile-provisional",
+            )
         }
         [action, english, pack] if action == "check-pilot" => {
             pilot::check(Path::new(english), Path::new(pack)).map(|_| ())
+        }
+        [action, english, pack] if action == "check-provisional" => {
+            pilot::check_local(Path::new(english), Path::new(pack), true).map(|_| ())
         }
         [action, english, pack, title] if action == "lookup-pilot" => {
             let lookup = pilot::check(Path::new(english), Path::new(pack))?;
