@@ -1,0 +1,72 @@
+"""Synthetic fixtures, no model or network required."""
+from collections import Counter
+from pathlib import Path
+import runpy
+import sqlite3
+import unittest
+
+M = runpy.run_path(str(Path(__file__).with_name("german-machine-nested.py")))
+
+
+class Machine(unittest.TestCase):
+    def setUp(self):
+        db = sqlite3.connect(":memory:")
+        self.addCleanup(db.close)
+        self.cache = M["Cache"](db, "fixture", {"Bell": "Glocke"})
+
+    def test_resume_and_invalidate(self):
+        source = "  Ring.  Ring. "
+        self.cache.text(source, True)
+        self.assertEqual(list(self.cache.pending.values()), ["Ring."])
+        self.cache.generate(lambda batch: ["Läute."])
+        other = M["Cache"](self.cache.db, "fixture", {"Bell": "Glocke"})
+        self.assertEqual(other.text(source, False), "  Läute.  Läute. ")
+        other.text(source, True)
+        self.assertFalse(other.pending)
+        for model, terms, text in [("new", other.glossary, source), ("fixture", {}, source),
+                                   ("fixture", other.glossary, "Different.")]:
+            with self.assertRaises(M["Unsupported"]):
+                M["Cache"](other.db, model, terms).text(text, False)
+
+    def test_invalid_output(self):
+        for result in [None, "", "1d8", "1d8 und 2", "2 und 1d6", "1d6 und 2 <b>"]:
+            self.assertFalse(M["valid"]("1d6 plus 2", result))
+        self.assertTrue(M["valid"]("1d6 plus 2", "1d6 und 2"))
+
+    def test_terminology_and_dice(self):
+        cache = M["Cache"](self.cache.db, "fixture", {}, {"feat": "Talent"})
+        cache.text("Choose a feat.", True)
+        cache.generate(lambda batch: ["Wähle eine Leistung."])
+        with self.assertRaisesRegex(M["Unsupported"], "terminology"):
+            cache.text("Choose a feat.", False)
+        self.assertFalse(M["valid"]("Roll d6", "Würfle 6"))
+        self.assertFalse(M["valid"]("Roll d%", "Würfle"))
+
+    def test_preserve_typed_structure(self):
+        nodes = [{"t": "link", "c": [{"t": "text", "v": "Bell"}],
+                  "target": "ref/item/bell", "anchor": "sec-tone"}]
+        paragraph = {"t": "paragraph", "content": [{"t": "strong", "c": nodes}]}
+        table = {"t": "table", "head": [{"cells": [{"content": nodes}]}],
+                 "body": [{"cells": [{"content": [{"t": "text", "v": "42"}]}]}]}
+        row = {"entry": {"title": "Bell", "body": [{"t": "stat_block"}, paragraph,
+               {"t": "heading", "level": 1}, {"t": "list", "ordered": True, "items": [[table]]}]},
+               "headings": [["sec-tone", 2]]}
+        result = M["fields"](row, self.cache, False, Counter(), "all")
+        self.assertEqual(result["title"], "Glocke")
+        link = result["body"][0]["content"][0]["content"][0]
+        self.assertEqual(link, dict(type="link", target="ref/item/bell", anchor="sec-tone",
+                                    label="Glocke"))
+        item = result["sections"]["sec-tone"]["body"][0]["items"][0][0]
+        self.assertEqual(item["headings"][0][0], link)
+        self.assertEqual(item["rows"][0][0][0]["text"], "42")
+
+    def test_no_partial_or_unchanged_overlays(self):
+        paragraph = {"t": "paragraph", "content": [{"t": "text", "v": "Bell"}]}
+        for extra in [{"t": "quote"}, {"t": "stat_block"},
+                      {"t": "paragraph", "content": [{"t": "text", "v": "Missing"}]}]:
+            row = {"entry": {"title": "42", "body": [paragraph, extra]}, "headings": []}
+            self.assertFalse(M["fields"](row, self.cache, False, Counter(), "all"))
+
+
+if __name__ == "__main__":
+    unittest.main()
