@@ -14632,6 +14632,7 @@ button.cast-cell:enabled {
 .rule-language-fallback {
   text-indent: 0;
   display: inline-flex;
+  inline-size: max-content;
   align-items: center;
   vertical-align: .08em;
   color: var(--ink-muted);
