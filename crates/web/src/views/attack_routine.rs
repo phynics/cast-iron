@@ -1,6 +1,5 @@
 //! The attack worksheet: a session above the router, of which the characters are saved.
 
-use crate::views::tool::{move_ui, ui, words};
 use cast_iron_schema::EntryId;
 use leptos::prelude::*;
 
@@ -242,7 +241,10 @@ fn main_parts(page: Page) -> AnyView {
     let empty = memo(move || page.session.sheet.with(|s| s.weapons.is_empty()));
     let card = live(move || {
         if empty.get() {
-            let note = "Add a weapon and your base attack to see your rolls.";
+            let note = move_ui(
+                "Add a weapon and your base attack to see your rolls.",
+                "Füge eine Waffe und deinen Grundangriffsbonus hinzu, um die Würfe zu sehen.",
+            );
             view! { <p class="tool-rows attack-first">{note}</p> }.into_any()
         } else {
             rolls(page)

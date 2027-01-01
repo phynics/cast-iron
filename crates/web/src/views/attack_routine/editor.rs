@@ -312,13 +312,17 @@ const CRITS: [&str; 5] = ["×2", "19–20/×2", "18–20/×2", "×3", "×4"];
 fn weapon_form(page: Page) -> AnyView {
     let draft = page.draft;
     let submitted = RwSignal::new(false);
-    let title = read(draft, |d| {
-        match (d.id.is_some(), d.is_natural()) {
-            (_, true) => "Natural attack",
-            (true, false) => "Edit weapon",
-            (false, false) => "Add weapon",
-        }
-        .to_string()
+    let natural = move_ui("Natural attack", "Natürlicher Angriff");
+    let edit = move_ui("Edit weapon", "Waffe bearbeiten");
+    let add = move_ui("Add weapon", "Waffe hinzufügen");
+    let title = derive(move || {
+        draft
+            .with(|d| match (d.id.is_some(), d.is_natural()) {
+                (_, true) => natural(),
+                (true, false) => edit(),
+                (false, false) => add(),
+            })
+            .into()
     });
     let preview = page.preview();
     let result = derive(move || {
@@ -330,7 +334,10 @@ fn weapon_form(page: Page) -> AnyView {
     });
     let source = segments(
         ui("Where the weapon comes from", "Herkunft der Waffe"),
-        &["From the library", "My own"],
+        &[
+            ui("From the library", "Aus der Bibliothek"),
+            ui("My own", "Eigene Waffe"),
+        ],
         read(draft, |d| d.own as usize),
         write(draft, |d, index| d.own = index == 1),
     );
@@ -403,7 +410,11 @@ fn fields(page: Page, preview: Memo<Breakdown>, submitted: RwSignal<bool>) -> An
     let is_new_natural = draft.with_untracked(|d| d.id.is_none() && d.is_natural());
     let mut name = entry(
         "Name",
-        if is_new_natural { "Claw" } else { "Longsword" },
+        if is_new_natural {
+            ui("Claw", "Klaue")
+        } else {
+            ui("Longsword", "Langschwert")
+        },
         read(draft, |d| d.weapon.name.clone()),
         write(draft, |d, text| {
             d.weapon.name = text;

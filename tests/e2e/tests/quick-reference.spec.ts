@@ -812,6 +812,22 @@ test("German Tools keeps saved calculator values when switching offline", async 
     await page.locator("main").evaluate((main) => main.clientWidth),
   );
 
+  await page.goto("#/quick/attack-routine");
+  await page.getByRole("button", { name: "Waffe hinzufügen", exact: true }).click();
+  const weapon = page.getByRole("dialog");
+  await weapon.getByRole("radio", { name: "Eigene Waffe" }).check();
+  await weapon.getByRole("button", { name: "Speichern", exact: true }).click();
+  const weaponName = weapon.getByRole("textbox", { name: "Name", exact: true });
+  await expect(weaponName).toHaveAttribute("aria-invalid", "true");
+  await expect(weaponName).toHaveAccessibleDescription("Gib einen Namen ein.");
+  await weapon.getByRole("button", { name: "Abbrechen", exact: true }).click();
+
+  await page.goto("#/quick/dice");
+  await page.getByRole("button", { name: "d6", exact: true }).click();
+  await page.getByRole("button", { name: "Würfeln", exact: true }).click();
+  await expect(page.locator(".dice-rolled")).toHaveText("d6 gewürfelt");
+  await expect(page.locator(".dice-total")).toHaveText(/^[1-6]$/);
+
   await page.goto("#/settings");
   await page.locator("#ui-language").selectOption("en");
   await page.goto(fractional);

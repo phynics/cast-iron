@@ -96,7 +96,16 @@ pub(super) fn character_sheet(page: Page) -> AnyView {
     .into_iter()
     .map(|feat| {
         Row::switch(
-            feat.label(),
+            ui(
+                feat.label(),
+                match feat {
+                    Feat::Power => "Heftiger Angriff",
+                    Feat::Expertise => "Defensiver Kampf",
+                    Feat::Aim => "Tödliche Zielgenauigkeit",
+                    Feat::Rapid => "Schnelles Schießen",
+                    Feat::Many => "Mehrfachschuss",
+                },
+            ),
             read_for(sheet, feat, |s, feat| s.who.has.feat(feat)),
             write_for(sheet, feat, |s, on, feat| {
                 s.who.has.set_feat(feat, on);
@@ -168,10 +177,34 @@ pub(super) fn character_sheet(page: Page) -> AnyView {
     )
 }
 
+fn german_size(size: Size) -> &'static str {
+    match size {
+        Size::Fine => "Mini",
+        Size::Diminutive => "Winzig",
+        Size::Tiny => "Sehr klein",
+        Size::Small => "Klein",
+        Size::Medium => "Mittelgroß",
+        Size::Large => "Groß",
+        Size::Huge => "Riesig",
+        Size::Gargantuan => "Gigantisch",
+        Size::Colossal => "Kolossal",
+    }
+}
+
+fn german_fighting(fighting: Fighting) -> &'static str {
+    match fighting {
+        Fighting::None => "Kein Talent",
+        Fighting::Basic => "Kampf mit zwei Waffen",
+        Fighting::Improved => "Verbesserter Kampf mit zwei Waffen",
+        Fighting::Greater => "Mächtiger Kampf mit zwei Waffen",
+    }
+}
+
 /// One of the values of the character, from a list with all of them.
 struct Choices<T: 'static> {
     all: &'static [T],
     name: fn(T) -> &'static str,
+    german: fn(T) -> &'static str,
     note: fn(T) -> String,
     get: fn(&Worksheet) -> T,
     set: fn(&mut Worksheet, T),
@@ -183,6 +216,7 @@ impl<T: Copy + PartialEq + Send + Sync + 'static> Choices<T> {
         let Self {
             all,
             name,
+            german,
             note,
             get,
             set,
@@ -191,7 +225,7 @@ impl<T: Copy + PartialEq + Send + Sync + 'static> Choices<T> {
         let picks = all.iter().map(|&item| {
             Row::pick(
                 group.clone(),
-                name(item),
+                ui(name(item), german(item)),
                 derive(move || sheet.with(get) == item),
                 on(move |()| sheet.update(|s| set(s, item))),
             )
@@ -206,6 +240,7 @@ pub(super) fn size_sheet(page: Page) -> AnyView {
     let sizes = Choices {
         all: Size::ALL,
         name: Size::label,
+        german: german_size,
         note: |size| match size {
             Size::Fine => "+8 to hit".into(),
             size => signed(size.attack()),
@@ -227,6 +262,7 @@ pub(super) fn fighting_sheet(page: Page) -> AnyView {
     let feats = Choices {
         all: Fighting::ALL,
         name: Fighting::label,
+        german: german_fighting,
         note: |_| String::new(),
         get: |s| s.who.fighting,
         set: |s, feat| s.who.fighting = feat,
@@ -257,6 +293,11 @@ pub(super) fn flurry_sheet(page: Page) -> AnyView {
     let classes = Choices {
         all: Flurry::ALL,
         name: Flurry::label,
+        german: |flurry| match flurry {
+            Flurry::None => "Kein Schlaghagel",
+            Flurry::Original => "Mönch",
+            Flurry::Unchained => "Entfesselter Mönch",
+        },
         note: |_| String::new(),
         get: |s| s.who.flurry,
         set: |s, flurry| {

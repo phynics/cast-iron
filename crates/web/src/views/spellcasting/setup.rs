@@ -1,6 +1,7 @@
 //! What changes between the days of play: the classes with their slots, and the ways to the other
 //! sheets. The first visit is the form of a class on the page.
 
+use crate::ui_language::{UiLanguage, use_ui_language};
 use crate::views::tool::{move_ui, ui, words};
 use std::sync::Arc;
 
@@ -299,10 +300,12 @@ fn fields(page: Page) -> Vec<AnyView> {
         }
         names
     });
+    let choose_class = move_ui("Choose", "Auswählen");
+    let no_class = move_ui("No class", "Keine Klasse");
     let labels = derive(move || {
         let names = names.get().into_iter().map(|name| match name.as_str() {
-            "" if is_new => "Choose".into(),
-            "" => "No class".into(),
+            "" if is_new => choose_class().into(),
+            "" => no_class().into(),
             _ => name,
         });
         names.enumerate().collect::<Vec<_>>()
@@ -322,9 +325,10 @@ fn fields(page: Page) -> Vec<AnyView> {
             form.error.clear();
         });
     };
+    let ability_score = move_ui("Ability score", "Attributswert");
     let score_name = derive(move || {
         let name = form.with(|form| form.table().and_then(|table| table.ability));
-        name.unwrap_or("Ability score").to_string()
+        name.unwrap_or_else(&ability_score).to_string()
     });
     let score = step(
         score_name,
@@ -368,20 +372,38 @@ fn fields(page: Page) -> Vec<AnyView> {
         .value(of(page, slots_line))
         .view(),
     ]);
-    let styles = Style::ALL.map(Style::label);
+    let styles = Style::ALL.map(|style| {
+        ui(
+            style.label(),
+            match style {
+                Style::Individual => "Vorbereitet",
+                Style::Known => "Spontan",
+                Style::Hybrid => "Kombiniert",
+            },
+        )
+    });
     let style = of(page, |form| {
         let style = Style::ALL
             .iter()
             .position(|style| *style == form.draft.style);
         style.unwrap_or_default()
     });
-    let style_note = of(page, |form| {
-        match form.draft.style {
-            Style::Individual => "A spell in each slot",
-            Style::Known => "Every known spell, from the slots of its level",
-            Style::Hybrid => "The prepared spells, from the slots of their level",
-        }
-        .to_string()
+    let prepared = move_ui("A spell in each slot", "Ein Zauber pro Zauberplatz");
+    let known = move_ui(
+        "Every known spell, from the slots of its level",
+        "Bekannte Zauber nutzen einen Platz des passenden Grades",
+    );
+    let hybrid = move_ui(
+        "The prepared spells, from the slots of their level",
+        "Vorbereitete Zauber nutzen einen Platz des passenden Grades",
+    );
+    let style_note = derive(move || {
+        form.with(|form| match form.draft.style {
+            Style::Individual => prepared(),
+            Style::Known => known(),
+            Style::Hybrid => hybrid(),
+        })
+        .to_owned()
     });
     let more = rows(vec![
         segments_noted(
@@ -420,7 +442,7 @@ fn fields(page: Page) -> Vec<AnyView> {
         .view(),
         entry(
             "Name",
-            "As the class",
+            ui("As the class", "Wie die Klasse"),
             of(page, |form| form.draft.name.clone()),
             set(page, |draft, name| draft.name = name),
         )
@@ -439,8 +461,28 @@ fn fields(page: Page) -> Vec<AnyView> {
     } else {
         more
     };
+    let language = use_ui_language();
+    let error = move || {
+        form.with(|form| {
+            let message = form.error.as_str();
+            if language.get() == UiLanguage::English {
+                return message.to_owned();
+            }
+            match message {
+                "The class table is still being read." => "Die Klassentabelle wird noch geladen.",
+                "Give the class at least one spell slot." => {
+                    "Gib der Klasse mindestens einen Zauberplatz."
+                }
+                "Keep at least one spell slot on the worksheet." => {
+                    "Lass mindestens einen Zauberplatz auf dem Zauberbogen."
+                }
+                _ => message,
+            }
+            .to_owned()
+        })
+    };
     let error = view! {
-        <p class="error" role="alert" hidden=move || form.with(|form| form.error.is_empty())>{words(of(page, |form| form.error.clone()))}</p>
+        <p class="error" role="alert" hidden=move || form.with(|form| form.error.is_empty())>{error}</p>
     };
     vec![first, more, error.into_fresh()]
 }
@@ -646,7 +688,10 @@ fn page_numbers(page: Page) -> AnyView {
     live(move || {
         let slots = form.with(|form| form.draft.slots(&form.start, form.table()));
         if slots.is_empty() {
-            let hint = "Choose a class to see its slots. They are saved on this device.";
+            let hint = move_ui(
+                "Choose a class to see its slots. They are saved on this device.",
+                "Wähle eine Klasse, um ihre Zauberplätze zu sehen. Sie werden auf diesem Gerät gespeichert.",
+            );
             return view! { <p class="tool-note">{hint}</p> }.into_any();
         }
         let count = slots.len();
