@@ -6,15 +6,16 @@ import runpy
 
 R = runpy.run_path(str(Path(__file__).with_name("german-review-nested.py")))
 require = R["require"]
-TARGETS = {"spell": 2900, "feat": 2500, "class_option": 2000, "item": 4000,
-           "creature": 1500, "rule": 1500, "class": 49, "race": 76, "skill": 38}
+has_machine = runpy.run_path(str(Path(__file__).with_name("german-compose-nested.py")))["has_machine"]
+TARGETS = {"spell": 1600}
 
 
 def current(row, records):
     target = row["entry"]["id"]
     if target not in records:
         return {}
-    _, meta, content, _ = records[target]
+    _, meta, content, provenance = records[target]
+    require(not has_machine(provenance), f"machine translation on {target}")
     require(meta["english_sha256"] == row["english_sha256"], f"stale translation {target}")
     require(meta["review"] in ("reviewed", "provisional"), f"unexpected review state {target}")
     return R["german_fields"](content)
@@ -48,7 +49,8 @@ def progress(rows, baseline, candidate, lineage=None):
         old, new = current(row, baseline), current(row, candidate)
         require((old.keys() | new.keys()) <= eligible.keys(), f"unknown field on {key}")
         core = "core-rulebook" in entry["source_ids"]
-        for name in ["all", "kind/" + entry["kind"]] + (["core"] if core else []):
+        books = sorted({"book/" + book for book in entry["source_ids"]})
+        for name in ["all", "kind/" + entry["kind"], *books] + (["core"] if core else []):
             group = groups[name]
             tally(row, old, baseline, group["before"])
             tally(row, new, candidate, group["after"])
@@ -71,13 +73,13 @@ def progress(rows, baseline, candidate, lineage=None):
                 require(path not in bound, f"duplicate lineage path {key}")
                 bound[path] = field["field_sha256"]
                 if bound[path] is not None:
+                    require(field["selection"] != "machine", f"machine field on {key}")
                     sources[field["selection"]] += 1
             require({k: v for k, v in bound.items() if v is not None} ==
                     {k: R["digest"](v) for k, v in new.items()}, f"lineage mismatch {key}")
     require(seen and baseline.keys() <= seen and candidate.keys() <= seen, "unknown tree target")
     require(lineage is None or lineage.keys() == seen, "lineage target mismatch")
-    total = len(seen)
-    goals = {"titles": (total * 95 + 99) // 100, "bodies": (total * 45 + 99) // 100}
+    goals = {"titles": 9000, "bodies": 4000}
     remaining = {field: max(0, goal - groups["all"]["after"][field]) for field, goal in goals.items()}
     per_kind = {}
     for kind, goal in TARGETS.items():

@@ -136,3 +136,19 @@ Compile the resulting editable tree directly with `language-pack compile-provisi
 and verify it with `language-pack check-provisional`. The separate field
 composer applies its own narrower edition policy. These private research
 packs stay outside the site and the public library.
+
+## Verified references and variant pages
+
+The [indexed source comparison](german-indexed-sources.md) produces private
+title evidence. For other rules referenced in spells, the evidence file accepts
+an optional `spell_links` array. Each item records a decoded site-relative
+`href`, canonical English `target`, its `english_sha256`, a short review
+note in `evidence` and an optional `anchor`. A mapping can restore only a
+link required by English. Duplicate paths and stale references fail the run.
+Spell links continue to use the page identity map.
+
+A spell can precede or follow separately delimited variants. Only a single
+continuous main passage outside those includes is eligible. Ambiguous or
+interleaved passages, unverified statistics and changed numeric values still
+fall back to English. Alternate school labels refer to the same canonical
+school. The English statistics remain in place.

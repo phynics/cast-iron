@@ -13,6 +13,7 @@ from collections import Counter, defaultdict
 from functools import cache
 from html import unescape
 from pathlib import Path
+from urllib.parse import unquote
 import re
 import runpy
 import tempfile
@@ -316,7 +317,7 @@ PRINTED_CLASSES = {
     "MAG": "Wizard", "HXM": "Sorcerer", "BAR": "Bard", "KLE": "Cleric",
     "DRU": "Druid", "PAL": "Paladin", "WAL": "Ranger",
     "ALC": "Alchemist", "INQ": "Inquisitor", "HEX": "Witch", "PKM": "Summoner",
-    "ANP": "Antipaladin", "MYS": "Oracle", "KAM": "Magus",
+    "SHA": "Shaman", "WLD": "Ranger", "ANP": "Antipaladin", "MYS": "Oracle", "KAM": "Magus",
 }
 
 
@@ -337,6 +338,45 @@ class SpellTree(PassageTree):
         super().handle_starttag(tag, attrs)
 
 
+SCHOOL_LABELS = {
+    "Bannzauber": {"Bannmagie"}, "Erkenntnis": {"Erkenntnismagie", "Erkenntniszauber"},
+    "Illusion": {"Illusionsmagie", "Illusionen"}, "Verzauberung": {"Verzauberungsmagie"},
+    "Hervorrufung": {"Hervorrufungsmagie"}, "Beschwörung": {"Beschwörungsmagie"},
+    "Verwandlung": {"Verwandlungsmagie"}, "Allgemein": {"Universal"},
+}
+
+
+def standalone(section, page):
+    """Keep one continuous passage outside other, explicitly bounded spell variants."""
+    parts = re.split(r"<!--(/?include)-->", section)
+    require(len(parts) % 4 == 1, "incomplete spell variants")
+    passages = []
+    for i in range(0, len(parts), 4):
+        if i:
+            opening, variant, closing = parts[i - 3:i]
+            headings = re.findall(r'<h3 id="h(\d+)-1" class="heading">', variant)
+            require(opening == "include" and closing == "/include" and len(headings) == 1
+                    and int(headings[0]) != page, "unverified additional material")
+        text = re.sub(r"^(?:\s|<br>)+", "", parts[i])
+        if text:
+            passages.append(text)
+    require(len(passages) == 1, "interleaved spell material")
+    return passages[0]
+
+
+def reviewed_links(items, contexts):
+    links = {}
+    for item in items:
+        path, target = item["href"], item["target"]
+        require(re.fullmatch(r"/[^/\s][^\s<>]*", path) and path not in links
+                and not path.startswith("/Permalink") and "/Zauber/" not in path
+                and item["evidence"].strip() and target in contexts
+                and contexts[target]["english_sha256"] == item["english_sha256"],
+                "invalid, competing or stale cross-reference")
+        links[path] = (target, item.get("anchor"))
+    return links
+
+
 def spell_body(source, page, row, entry, destinations):
     """Extract one complete standalone spell. Never use the index summary as prose."""
     fields = entry["fields"]
@@ -349,22 +389,18 @@ def spell_body(source, page, row, entry, destinations):
             "missing or conflicting class levels")
     sections = re.findall(r'<section id="section-content"[^>]*>(.*?)</section>', source, re.S)
     require(len(sections) == 1, "expected one complete content section")
-    # Additional spell variants are separate entries. Reject interleaved prose.
-    pieces = sections[0].split("<!--include-->")
-    for extra in pieces[1:]:
-        part, separator, tail = extra.partition("<!--/include-->")
-        variant = re.search(r'<h3 id="h(\d+)-1" class="heading">', part)
-        require(separator and variant and int(variant[1]) != page and not tail.strip(),
-                "unverified additional material")
+    passage = standalone(sections[0], page)
     match = re.fullmatch(
         r'\s*<a [^>]+ class="anchor" title=""></a>\s*'
         fr'<h3 id="h{page}-1" class="heading"><span class="cl-stat-block-title">([^<>]+)</span>'
         fr'<a class="self-link" href="#h{page}-1"></a></h3>\s*<br>\s*'
-        fr'<p id="p{page}-1" class="auto">((?:(?!</?p\b).)*)</p>(.*)', pieces[0], re.S)
+        fr'<p id="p{page}-1" class="auto">((?:(?!</?p\b).)*)</p>(.*)', passage, re.S)
     require(match and page_title(unescape(match[1])) == page_title(row["title"]),
             "different spell heading or layout")
     stats = " ".join(unescape(re.sub("<[^>]+>", "", match[2])).split())
-    require(re.match(r"Schule: " + re.escape(school) + r"\b", stats) and "Grad:" in stats,
+    labels = {school} | SCHOOL_LABELS.get(school, set())
+    require(any(re.match(r"Schule: " + re.escape(label) + r"\b", stats) for label in labels)
+            and "Grad:" in stats,
             "spell header differs from index")
     grades = stats.split("Grad:", 1)[1].split("Zeitaufwand:", 1)[0]
     observed = [(levels[name], int(level)) for group, level in
@@ -378,15 +414,14 @@ def spell_body(source, page, row, entry, destinations):
     remaining = expected.copy()
 
     def resolve(form, address, label, at):
-        # A PRD-only cross-reference retains its visible label. Restore a canonical
-        # link only for a unique, same-page spell match required by English.
-        href = tree.links[int(address)]
-        target = destinations.get(href)
+        href = unquote(tree.links[int(address)])
+        destination = destinations.get(href)
         if re.fullmatch(r"/[^/]+/Zauber/[^/#?]+", href):
-            target = destinations.get(tree.link_ids[int(address)])
-        if target and remaining[target, None]:
-            remaining[target, None] -= 1
-            return dict(type="link", target=target, label=label)
+            destination = destinations.get(tree.link_ids[int(address)])
+        if destination and remaining[destination]:
+            remaining[destination] -= 1
+            target, anchor = destination
+            return dict(type="link", target=target, label=label) | ({"anchor": anchor} if anchor else {})
         return dict(type="text", text=label)
 
     root = tree.stack[0]
@@ -396,7 +431,7 @@ def spell_body(source, page, row, entry, destinations):
     return blocks
 
 
-def add_spells(directory, index, report, records, rows, contexts):
+def add_spells(directory, index, report, records, rows, contexts, links=()):
     """Only fill missing bodies for one-to-one Foundry title, kind and book leads."""
     owners = defaultdict(list)
     for target, result in report.items():
@@ -404,11 +439,11 @@ def add_spells(directory, index, report, records, rows, contexts):
             pages = [result["page"]] if result["status"] == "confirmed" else result["leads"]
             for page in pages:
                 owners[page].append(target)
-    destinations = {}
+    destinations = reviewed_links(links, contexts)
     for page, targets in owners.items():
         if len(targets) == 1 and report[targets[0]]["status"] in {"lead", "confirmed"}:
-            destinations[f"a-{page}"] = targets[0]
-            destinations[f"/Permalink?page_id={page}"] = targets[0]
+            destinations[f"a-{page}"] = (targets[0], None)
+            destinations[f"/Permalink?page_id={page}"] = (targets[0], None)
     for target, result in report.items():
         if result["kind"] != "spell" or result["status"] != "lead" or "body" not in result["missing"]:
             continue
@@ -468,7 +503,8 @@ def main():
     apply_reviews(report, records, rows, books, contexts, evidence["reviews"], args.pages)
     if args.spell_pages:
         index = decode((args.indexes / "spell.json").read_bytes())["data"]
-        add_spells(args.spell_pages, {row["ID"]: row for row in index}, report, records, rows, contexts)
+        add_spells(args.spell_pages, {row["ID"]: row for row in index}, report, records, rows, contexts,
+                   evidence.get("spell_links", []))
     totals = defaultdict(Counter)
     coverage = defaultdict(Counter)
     for result in report.values():
