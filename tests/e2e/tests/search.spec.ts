@@ -1958,3 +1958,61 @@ test("A link that follows the typing at once opens its page, and Back keeps the 
   await typeAndFollow("#book-find", "core", 'header a[href="#/settings"]');
   await expect(page.getByRole("heading", { name: "Settings", level: 1 })).toBeVisible();
 });
+
+test("German discovery offline keeps English search and canonical filters and sort keys", async ({ page, context, server }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await installLibrary(page);
+  await waitControlled(page);
+  await page.evaluate(() => localStorage.setItem("cast-iron-ui-language", "de"));
+  await goOffline(context, server);
+  await page.reload();
+  await expect(page.locator("html")).toHaveAttribute("lang", "de");
+  const spells = page.getByRole("link", { name: /^Zauber(?: [\d,]+)?$/ }).first();
+  await expect(spells).toBeVisible();
+
+  await page.goto("#/search?q=fireball");
+  await waitResults(page, "fireball");
+  await expect(searchField(page)).toHaveAttribute("placeholder", "Suchen oder Link einfügen");
+  await page.locator("#part-choice .named-field").click();
+  await searchKind(page, "Zauber").click();
+  const schools = await openSearchFilter(page, "school");
+  const evocation = schools.getByRole("checkbox", { name: /^Schule Hervorrufung, / });
+  await evocation.check();
+  await expect.poll(() => page.evaluate(() => decodeURIComponent(location.hash))).toMatch(/facet=school:evocation/i);
+  await expect.poll(() => hitTitles(page)).toContain("Fireball");
+  const sharedHash = new URL(page.url()).hash;
+  await page.reload();
+  await waitResults(page, "fireball");
+  expect(new URL(page.url()).hash).toBe(sharedHash);
+  await expect.poll(() => hitTitles(page)).toContain("Fireball");
+
+  await page.goto("#/browse/kind/creature?sort=cr");
+  await expect(page.getByRole("heading", { name: "Kreaturen", exact: true })).toBeVisible();
+  await expect(page.locator(".creature-bar")).toContainText("HG");
+
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.goto("#/browse/kind/item");
+  await expect(page.getByRole("heading", { name: "Gegenstände", exact: true })).toBeVisible();
+  const sort = page.getByRole("combobox", { name: "Sortieren" });
+  await sort.selectOption({ label: "Niedrigster Preis" });
+  await expect(sort).toHaveValue("price");
+  await expect.poll(() => new URL(page.url()).hash).toContain("sort=price");
+  await page.setViewportSize({ width: 390, height: 844 });
+
+  await page.goto("#/books");
+  await expect(page.getByRole("heading", { name: "Bücher", exact: true })).toBeVisible();
+  await expect(page.getByRole("searchbox", { name: "Buch suchen" })).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+  const core = page.locator('[data-book-id="prpg-core-rulebook"] a.book-directory-row');
+  await expect(core).toHaveAttribute("href", "#/browse/book/prpg-core-rulebook");
+  await core.click();
+  await expect(page.locator("#part-choice")).toContainText("Kapitel");
+
+  await page.evaluate(() => localStorage.setItem("cast-iron-ui-language", "en"));
+  await page.goto(sharedHash);
+  await page.reload();
+  await waitResults(page, "fireball");
+  await expect(page.locator("html")).toHaveAttribute("lang", "en");
+  await expect(searchField(page)).toHaveAttribute("placeholder", "Search or paste a link");
+  await expect.poll(() => hitTitles(page)).toContain("Fireball");
+});

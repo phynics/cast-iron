@@ -14,7 +14,10 @@ use crate::fmt;
 use crate::list_filter::RowFacets;
 use crate::rating;
 use crate::route::{self, GroupKey, ListSort, Route, push};
+use crate::ui_language::{UiLanguage, use_ui_language};
 use crate::views::categories;
+use crate::views::discovery_language::label as ui_label;
+use crate::views::discovery_language::{facet as ui_facet, facet_matches, translate as ui_text};
 use crate::views::filter_menu::{
     MenuSpec, MenuState, MultiFilterMenuPanel, MultiOption, button_id, focus_without_scroll,
     menu_button, multi_trigger_text, needs_find, one_open, panel_id, row_name, toggled_choice,
@@ -223,6 +226,7 @@ pub(crate) fn field_strip(
     spec: MenuSpec,
     ordered: Option<Ordered>,
 ) -> AnyView {
+    let language = use_ui_language();
     let chosen = {
         let applied = controls.applied;
         Memo::new(move |_| applied.with(|applied| chosen_in(applied, spec.field)))
@@ -248,7 +252,7 @@ pub(crate) fn field_strip(
         Signal::derive(move || controls.href(spec.field, &values))
     };
     let first = strip_item(
-        "All".into_any(),
+        ui_label("All").into_any(),
         all,
         controls.noun,
         href(Vec::new()),
@@ -296,7 +300,9 @@ pub(crate) fn field_strip(
                         })
                     });
                     strip_item(
-                        facet_label(spec.field, &value).into_any(),
+                        ui_facet(language.get(), spec.field, &facet_label(spec.field, &value))
+                            .to_owned()
+                            .into_any(),
                         count,
                         controls.noun,
                         Signal::derive({
@@ -317,7 +323,7 @@ pub(crate) fn field_strip(
         loaded.with(|_| ());
     });
     strip_frame(
-        spec.list_label.to_string(),
+        ui_text(language.get(), spec.list_label).to_string(),
         "",
         view! { {first}{rest} }.into_any(),
         track,
@@ -371,6 +377,7 @@ pub(super) fn choice_menu(
     on_change: Callback<Vec<String>>,
     all_href: Option<Signal<String>>,
 ) -> (AnyView, AnyView) {
+    let language = use_ui_language();
     let applied = controls.applied;
     let facets = controls.facets;
     let chosen = Signal::derive(move || applied.with(|applied| chosen_in(applied, spec.field)));
@@ -395,7 +402,7 @@ pub(super) fn choice_menu(
                         )
                 })
                 .collect();
-            Some(multi_trigger_text(&spec, &labels))
+            Some(multi_trigger_text(language.get(), &spec, &labels))
         })
     };
     let narrowed = Signal::derive(move || chosen.with(|chosen| !chosen.is_empty()));
@@ -486,7 +493,7 @@ fn cr_panel(
                 on:click=move |_| {
                     on_change.run(Vec::new());
                     focus_without_scroll(&button_id(&spec));
-                }>"Clear"</button>
+                }>{ui_label("Clear")}</button>
         </div>
     }
     .into_any()
@@ -499,6 +506,7 @@ fn cr_grid(
     on_change: Callback<Vec<String>>,
     noun: (&'static str, &'static str),
 ) -> AnyView {
+    let language = use_ui_language();
     let cells = rating::SCALE
         .into_iter()
         .enumerate()
@@ -513,7 +521,12 @@ fn cr_grid(
             view! {
                 <button type="button" class="cr-cell" class:choice-empty=move || count.get() == 0
                     aria-pressed=move || on().to_string()
-                    aria-label=move || format!("CR {rating}, {}", fmt::pluralize(count.get(), noun.0, noun.1))
+                    aria-label=move || {
+                        let language = language.get();
+                        let cr = ui_text(language, "CR");
+                        let count = fmt::pluralize(count.get(), ui_text(language, noun.0), ui_text(language, noun.1));
+                        format!("{cr} {rating}, {count}")
+                    }
                     on:click=move |_| on_change.run(rating::tapped(&chosen.get_untracked(), at))>
                     <span>{rating}</span>
                     <span class="cr-count">{move || fmt::count(count.get())}</span>
@@ -521,7 +534,7 @@ fn cr_grid(
             }
         })
         .collect_view();
-    view! { <div class="cr-grid" role="group" aria-label="Challenge rating">{cells}</div> }
+    view! { <div class="cr-grid" role="group" aria-label=ui_label("Challenge rating")>{cells}</div> }
         .into_any()
 }
 
@@ -578,7 +591,7 @@ pub(crate) fn controls_row(controls: &Controls, filters: Filters, field: AnyView
         let facets = controls.facets;
         move || {
             facets.with(|loaded| matches!(loaded, Some(Err(_)))).then(|| {
-                view! { <p class="hint">"The filters could not be loaded. Search still works."</p> }
+                view! { <p class="hint">{ui_label("The filters could not be loaded. Search still works.")}</p> }
             })
         }
     };
@@ -695,6 +708,7 @@ fn named_filters(
 
 impl Fields {
     fn buttons(this: &Shared<Self>, editing: bool) -> AnyView {
+        let language = use_ui_language();
         let more = !this.filters.menus.is_empty()
             || this.filters.order.is_some()
             || this.filters.spell_rows.is_some();
@@ -711,7 +725,7 @@ impl Fields {
                         fields.controls.applied.get()
                     };
                     if let Some(spec) = spec {
-                        return fields.value(spec, &choices);
+                        return fields.value(language.get(), spec, &choices);
                     }
                     let order = if editing {
                         fields.draft.sort.get()
@@ -726,12 +740,17 @@ impl Fields {
                         .count()
                         + usize::from(order != ListSort::Name);
                     if used == 0 {
-                        "Filters".into()
+                        ui_text(language.get(), "Filters").into()
                     } else {
-                        format!("{used} in use")
+                        format!("{used} {}", language.get().text("in use", "aktiv"))
                     }
                 });
-                let active = Signal::derive(move || summary.with(|v| v != "Any" && v != "Filters"));
+                let active = Signal::derive(move || {
+                    summary.with(|v| {
+                        v != ui_text(language.get(), "Any")
+                            && v != ui_text(language.get(), "Filters")
+                    })
+                });
                 let fields = this.clone();
                 let open = on(move |opener| {
                     tab.set(at);
@@ -757,7 +776,7 @@ impl Fields {
         view! { <div class="field-row">{buttons}</div> }.into_any()
     }
 
-    fn value(&self, spec: MenuSpec, choices: &Facets) -> String {
+    fn value(&self, language: UiLanguage, spec: MenuSpec, choices: &Facets) -> String {
         let chosen = chosen_in(choices, spec.field);
         if spec.field == "cr"
             && let Some(range) = rating::range_label(&chosen)
@@ -765,22 +784,22 @@ impl Fields {
             return range;
         }
         match chosen.len() {
-            0 => "Any".into(),
+            0 => ui_text(language, "Any").into(),
             1 | 2 => self
                 .controls
                 .fields()
                 .options(spec.field, &chosen)
                 .into_iter()
                 .filter(|(v, _)| chosen.iter().any(|c| c.eq_ignore_ascii_case(v)))
-                .map(|(_, label)| label)
+                .map(|(_, label)| ui_facet(language, spec.field, &label).to_owned())
                 .collect::<Vec<_>>()
-                .join(" or "),
-            n => format!("{} {}", fmt::count(n), spec.plural),
+                .join(language.text(" or ", " oder ")),
+            n => format!("{} {}", fmt::count(n), ui_text(language, spec.plural)),
         }
     }
 
     fn sheet(this: &Shared<Self>) -> AnyView {
-        let title = format!("Filter {}", this.controls.noun.1);
+        let title = filter_title(use_ui_language().get(), this.controls.noun.1);
         let (draft, sheets) = (this.draft, this.filters.sheets);
         let tabs = Self::buttons(this, true);
         let fields = this.clone();
@@ -852,15 +871,22 @@ fn actions(
     clear: Callback<Opener>,
 ) -> Vec<AnyView> {
     let sheets = filters.sheets;
+    let language = use_ui_language();
     let spell_rows = filters.spell_rows;
     let count = {
         let controls = controls.fields();
         Signal::derive(move || {
             let n = draft.choices.with(|choices| controls.rows(choices));
-            format!(
-                "Show {}",
-                fmt::pluralize(n, controls.noun.0, controls.noun.1)
-            )
+            let language = language.get();
+            let count = fmt::pluralize(
+                n,
+                ui_text(language, controls.noun.0),
+                ui_text(language, controls.noun.1),
+            );
+            match language {
+                UiLanguage::English => format!("Show {count}"),
+                UiLanguage::German => format!("{count} anzeigen"),
+            }
         })
     };
     let show = {
@@ -887,7 +913,11 @@ fn actions(
         })
     };
     vec![
-        button("text-btn", "Clear", clear),
+        button(
+            "text-btn",
+            crate::ui_language::words("Clear", "Leeren"),
+            clear,
+        ),
         button("btn btn-primary tool-sheet-end", count, show),
     ]
 }
@@ -940,6 +970,13 @@ pub(crate) fn chip(label: String, on: Signal<bool>, press: Callback<()>) -> AnyV
     .into_any()
 }
 
+fn filter_title(language: UiLanguage, noun: &str) -> String {
+    match language {
+        UiLanguage::English => format!("Filter {noun}"),
+        UiLanguage::German => format!("{} filtern", ui_text(language, noun)),
+    }
+}
+
 fn filter_sheet(
     controls: &Controls,
     filters: &Filters,
@@ -948,7 +985,7 @@ fn filter_sheet(
 ) -> AnyView {
     let (body, fields) = filter_body(controls, filters, specs, draft);
     let sheets = filters.sheets;
-    let title = format!("Filter {}", controls.noun.1);
+    let title = filter_title(use_ui_language().get(), controls.noun.1);
     sheets.frame(
         title.into_any(),
         ().into_any(),
@@ -963,6 +1000,7 @@ fn filter_body(
     specs: &[MenuSpec],
     draft: Draft,
 ) -> (Vec<AnyView>, Vec<&'static str>) {
+    let language = use_ui_language();
     let sheets = filters.sheets;
     let mut body = Vec::new();
     let mut long = Vec::new();
@@ -1003,10 +1041,14 @@ fn filter_body(
                         .with_untracked(|choices| chosen_in(choices, spec.field));
                     set.run(toggled_choice(&now, &value));
                 });
-                chip(label, on, press)
+                chip(
+                    ui_facet(language.get(), spec.field, &label).to_owned(),
+                    on,
+                    press,
+                )
             })
             .collect();
-        body.push(chip_group(spec.group, chips));
+        body.push(chip_group(ui_text(language.get(), spec.group), chips));
     }
     if let Some((field, orders)) = filters.order
         && untrack(|| controls.fields().holds(field))
@@ -1015,13 +1057,16 @@ fn filter_body(
             .chain(orders)
             .map(|order| {
                 chip(
-                    sort_label(order, &orders).to_string(),
+                    ui_text(language.get(), sort_label(order, &orders)).to_string(),
                     Signal::derive(move || draft.sort.get() == order),
                     Callback::new(move |()| draft.sort.set(order)),
                 )
             })
             .collect();
-        body.push(chip_group("Order", chips));
+        body.push(chip_group(
+            language.get().text("Order", "Reihenfolge"),
+            chips,
+        ));
     }
     if let Some(rows) = filters.spell_rows {
         body.push(rows.chips());
@@ -1038,11 +1083,14 @@ fn filter_body(
                 Signal::derive(move || {
                     let chosen = draft.choices.with(|choices| chosen_in(choices, spec.field));
                     match chosen.as_slice() {
-                        [] => format!("All {total}"),
+                        [] => format!("{} {total}", ui_text(language.get(), "All")),
                         [one] => labels
                             .iter()
                             .find(|(value, _)| value.eq_ignore_ascii_case(one))
-                            .map_or_else(|| one.clone(), |(_, label)| label.clone()),
+                            .map_or_else(
+                                || one.clone(),
+                                |(_, label)| ui_facet(language.get(), spec.field, label).to_owned(),
+                            ),
                         many => fmt::count(many.len()),
                     }
                 })
@@ -1125,14 +1173,16 @@ fn choice_list(
     noun: (&'static str, &'static str),
     class: &'static str,
 ) -> AnyView {
+    let language = use_ui_language();
     let query = RwSignal::new(String::new());
     let list = {
         let options = options.clone();
         move || {
             let wanted = query.with(|query| normalize(query));
+            let current_language = language.get();
             let found: Vec<AnyView> = options
                 .iter()
-                .filter(|(_, label)| normalize(label).contains(&wanted))
+                .filter(|(_, label)| facet_matches(current_language, spec.field, label, &wanted))
                 .map(|(value, label)| {
                     let (own, tick, name) = (value.clone(), value.clone(), label.clone());
                     let count_value = value.clone();
@@ -1146,10 +1196,10 @@ fn choice_list(
                         <li>
                             <label class="choice-row" class:choice-empty=move || count.get() == 0>
                                 <input type="checkbox"
-                                    aria-label=move || row_name(&spec, &name, Some(count.get()), noun)
+                                    aria-label=move || row_name(language.get(), &spec, &name, Some(count.get()), noun)
                                     prop:checked=move || chosen.with(|c| c.iter().any(|v| v.eq_ignore_ascii_case(&own)))
                                     on:change=move |_| toggle.run(tick.clone()) />
-                                <span class="choice-label">{label.clone()}</span>
+                                <span class="choice-label">{ui_facet(current_language, spec.field, label).to_owned()}</span>
                                 <span class="choice-count">{move || fmt::count(count.get())}</span>
                             </label>
                         </li>
@@ -1160,7 +1210,7 @@ fn choice_list(
             if found.is_empty() {
                 let text = query.get();
                 return view! {
-                    <li class="hint">{format!("No {} match \"{}\".", spec.plural, text.trim())}</li>
+                    <li class="hint">{super::filter_menu::find_status(current_language, &spec, 0, &text)}</li>
                 }
                 .into_any();
             }
@@ -1169,15 +1219,15 @@ fn choice_list(
     };
     let find = needs_find(options.len()).then(|| {
         view! {
-            <input type="search" class="filter-find-input" placeholder=spec.find_label
-                aria-label=spec.find_label autocomplete="off" autocapitalize="off"
+            <input type="search" class="filter-find-input" placeholder=ui_label(spec.find_label)
+                aria-label=ui_label(spec.find_label) autocomplete="off" autocapitalize="off"
                 spellcheck="false" prop:value=move || query.get()
                 on:input=move |event| query.set(event_target_value(&event)) />
         }
     });
     view! {
         {find}
-        <ul class=class aria-label=spec.list_label>{list}</ul>
+        <ul class=class aria-label=ui_label(spec.list_label)>{list}</ul>
     }
     .into_any()
 }
@@ -1209,7 +1259,7 @@ impl GroupJump {
         };
         view! {
             <button type="button" class="group-jump" aria-haspopup="dialog" on:click=open>
-                {title}{icons::chevron_down("filter-btn-chevron")}
+                {ui_label(title)}{icons::chevron_down("filter-btn-chevron")}
             </button>
         }
         .into_any()

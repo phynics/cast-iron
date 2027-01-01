@@ -3,6 +3,7 @@
 use super::{live_list::LoadedFacets, share_entry, share_set::page_address};
 use crate::focus_guard::focus_by_id;
 use crate::route::{self, Route};
+use crate::views::discovery_language::label as ui_label;
 use crate::{habitat, rating, store};
 use cast_iron_schema::EntryKind;
 use leptos::prelude::*;
@@ -193,7 +194,7 @@ fn editor(target: Editor, cancel: Callback<()>, done: Callback<Vec<Saved>>) -> A
                     });
                 }
             }>
-            <label>"Search name"
+            <label>{ui_label("Search name")}
                 <input type="text" node_ref=input autocomplete="off" required maxlength="100"
                     aria-describedby=note_id prop:value=initial />
             </label>
@@ -203,10 +204,10 @@ fn editor(target: Editor, cancel: Callback<()>, done: Callback<Vec<Saved>>) -> A
                     {if old.is_some() { "Rename" } else { "Save" }}
                 </button>
                 <button class="btn" disabled=move || busy.get() type="button"
-                    on:click=move |_| cancel.run(())>"Cancel"</button>
+                    on:click=move |_| cancel.run(())>{ui_label("Cancel")}</button>
                 {old.map(|row| view! {
                     <button class="text-btn" disabled=move || busy.get() type="button"
-                        on:click=move |_| commit.run(Change::Remove(row.clone()))>"Remove search"</button>
+                        on:click=move |_| commit.run(Change::Remove(row.clone()))>{ui_label("Remove search")}</button>
                 })}
             </div>
             <span class="error" role="alert">{move || error.get()}</span>
@@ -264,14 +265,14 @@ pub(super) fn saved() -> AnyView {
                         <button type="button" class="text-btn" id=format!("edit-search-{i}")
                             aria-label=format!("Edit {}", row.name)
                             aria-expanded=move || (editing.get() == Some(i)).to_string()
-                            on:click=move |_| editing.set(Some(i))>"Edit"</button>
+                            on:click=move |_| editing.set(Some(i))>{ui_label("Edit")}</button>
                         {move || (editing.get() == Some(i)).then(|| editor(Editor::Existing(row.clone()), close, done))}
                     </li>
                 }
             }).collect_view();
             view! {
                 <section aria-labelledby="saved-heading">
-                    <h2 id="saved-heading">"Saved searches"</h2>
+                    <h2 id="saved-heading">{ui_label("Saved searches")}</h2>
                     <ul class="saved-searches">{items}</ul>
                 </section>
             }
@@ -400,15 +401,15 @@ pub(super) fn actions(
         <div class="search-actions" hidden=move || href.with(Option::is_none)>
             <button type="button" class="text-btn" id="save-search"
                 aria-expanded=move || active(Panel::Save).to_string()
-                on:click=move |_| toggle(Panel::Save)>"Save search"</button>
+                on:click=move |_| toggle(Panel::Save)>{ui_label("Save search")}</button>
             <button type="button" class="text-btn" id="share-list"
                 aria-expanded=move || active(Panel::Share).to_string()
-                on:click=move |_| toggle(Panel::Share)>"Share list"</button>
+                on:click=move |_| toggle(Panel::Share)>{ui_label("Share list")}</button>
             <span role="status">{move || message.get()}</span>
             {content}
         </div>
         {move || parameters.get().shared.then(|| view! {
-            <p class="hint">"This list uses your active books. Your results may differ."</p>
+            <p class="hint">{ui_label("This list uses your active books. Your results may differ.")}</p>
         })}
         {move || (parameters.get().dropped || invalid.get()).then(|| view! {
             <p class="notice" role="status">"Some filters are unavailable in this library. Check the filters or reset the list."</p>

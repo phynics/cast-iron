@@ -3,7 +3,9 @@
 use super::*;
 use crate::focus_guard::{FocusTicket, Verdict};
 use crate::habitat::{self, FIELDS, PARTY, TERRAINS, has};
+use crate::ui_language::use_ui_language;
 use crate::views::browse::focus_heading_later;
+use crate::views::discovery_language::{label as ui_label, translate as ui_text};
 use crate::views::encounter::{Adding, limit};
 use crate::views::tool::{derive, live, memo};
 use cast_iron_search::HABITAT_FACET;
@@ -236,7 +238,7 @@ impl Edit {
             .collect();
         view! {
             {climate}
-            <p class="sheet-group-title">"Terrain"</p>
+            <p class="sheet-group-title">{ui_label("Terrain")}</p>
             {self.options(controls,TERRAIN)}
             <div hidden=move || !self.choices.with(|a| habitat::active(a))>{rows(switches)}</div>
         }
@@ -359,23 +361,33 @@ fn editor(
                 if n == 0 { String::new() } else { n.to_string() }
             })
         });
-        let label = move || match key {
-            TYPE => "Type",
-            TERRAIN => "Terrain",
-            MORE => "More filters",
-            _ if applied.with(|a| party(a).is_some()) => "CR, party XP",
-            _ => "CR",
+        let language = use_ui_language();
+        let label = move || {
+            ui_text(
+                language.get(),
+                match key {
+                    TYPE => "Type",
+                    TERRAIN => "Terrain",
+                    MORE => "More filters",
+                    _ if applied.with(|a| party(a).is_some()) => "CR, party XP",
+                    _ => "CR",
+                },
+            )
         };
         let text = move || {
             if value.with(String::is_empty) {
-                "Any".into()
+                ui_text(language.get(), "Any").into()
             } else {
                 value.get()
             }
         };
         let accessible = move || match (key, value.get()) {
             (MORE, v) if v.is_empty() => label().to_owned(),
-            (MORE, v) => format!("More filters, {v} in use"),
+            (MORE, v) => format!(
+                "{}, {v} {}",
+                label(),
+                language.get().text("in use", "aktiv")
+            ),
             _ => format!("{}: {}", label(), text()),
         };
         let contents = if key == MORE {
@@ -443,7 +455,7 @@ fn editor(
                 };
                 view! {
                     {body(key, &controls, edit, adding)}
-                    <button type="button" class="text-btn" on:click=clear>"Clear"</button>
+                    <button type="button" class="text-btn" on:click=clear>{ui_label("Clear")}</button>
                 }.into_any()
             };
             let ticket = FocusTicket::take();
@@ -470,7 +482,7 @@ fn editor(
                 close();
             }
         }>
-            <div class="creature-bar" role="group" aria-label="Filters">{cells}</div>
+            <div class="creature-bar" role="group" aria-label=ui_label("Filters")>{cells}</div>
             {parts}
         </div>
     }.into_any()
@@ -624,6 +636,6 @@ pub(in crate::views) fn empty(
         <p>{line}</p>
         {scope.suggestion()}
         {(!ways.is_empty()).then(||rows(ways))}
-        <p class="empty-actions"><a class="count-action" href=Route::books_manage().href()>"Manage books"</a></p>
+        <p class="empty-actions"><a class="count-action" href=Route::books_manage().href()>{ui_label("Manage books")}</a></p>
     }.into_any()
 }

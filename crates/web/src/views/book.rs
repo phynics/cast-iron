@@ -24,6 +24,7 @@ use crate::views::book_list;
 use crate::views::chapter::chapter_body;
 use crate::views::continue_reading;
 use crate::views::crumbs::{Crumb, Crumbs};
+use crate::views::discovery_language::label as ui_label;
 use crate::views::icons;
 use crate::views::sources::aon_line;
 use crate::views::spellcasting::plain_click;
@@ -103,7 +104,7 @@ fn off_line() -> impl IntoView {
     view! {
         <p class="muted book-off-line" data-testid="book-off-line">
             {BOOK_OFF_LINE}" "
-            <a class="count-action" href=Route::books_manage().href()>"Manage books"</a>
+            <a class="count-action" href=Route::books_manage().href()>{ui_label("Manage books")}</a>
         </p>
     }
 }
@@ -133,7 +134,7 @@ fn kind_section(library: &Library, source: &str, node: &BookNode) -> Option<AnyV
                 <li>
                     <details data-keep=kind.slug() on:toggle=on_toggle>
                         <summary class="jump">
-                            <span class="book-kind-label">{kind.label()}</span>" "
+                            <span class="book-kind-label">{ui_label(kind.label())}</span>" "
                             <span class="book-kind-count">{count}</span>
                             {icons::chevron_right("disclosure-chevron")}
                         </summary>
@@ -149,7 +150,7 @@ fn kind_section(library: &Library, source: &str, node: &BookNode) -> Option<AnyV
     Some(
         view! {
             <section class="book-in-this-book" aria-labelledby="chapter-in-this-chapter-head">
-                <h2 id="chapter-in-this-chapter-head">"In this chapter"</h2>
+                <h2 id="chapter-in-this-chapter-head">{ui_label("In this chapter")}</h2>
                 <ul class="jump-list book-kinds">{rows}</ul>
             </section>
         }
@@ -262,7 +263,7 @@ pub fn BookUnavailable() -> impl IntoView {
             <h1>{BOOK_UNAVAILABLE_TITLE}</h1>
             <p class="error" role="alert" data-testid="book-unavailable">{BOOK_UNAVAILABLE_LINE}</p>
             <p>
-                <a href=Route::books().href()>"Browse all books"</a>" or "
+                <a href=Route::books().href()>{ui_label("Browse all books")}</a>" or "
                 <a href=Route::Home.href()>"go to Home"</a>"."
             </p>
         </div>
@@ -376,13 +377,13 @@ pub fn BookView(source: String) -> impl IntoView {
                 let source = source.clone();
                 let library = library.clone();
                 lookup.with(|state| match state {
-                    None => view! { <p class="status" role="status">"Loading contents…"</p> }.into_any(),
+                    None => view! { <p class="status" role="status">{ui_label("Loading contents…")}</p> }.into_any(),
                     Some(Err(error)) => unreadable_book(error.to_string()),
                     Some(Ok(None)) => old_library(NO_ORDER),
                     Some(Ok(Some(books))) => match books.books().iter().position(|b| b.source == source) {
                         Some(index) => contents(Shared::from_rc(books.clone()), &library, index, target),
                         None => view! {
-                            <p class="notice">"This library has no chapter order for this book."</p>
+                            <p class="notice">{ui_label("This library has no chapter order for this book.")}</p>
                         }.into_any(),
                     },
                 })
@@ -390,7 +391,7 @@ pub fn BookView(source: String) -> impl IntoView {
             <footer class="colophon">
                 {notices}
                 {aon}
-                <p class="muted"><a class="touch-link" href=Route::Legal.href()>"Legal and attribution"</a></p>
+                <p class="muted"><a class="touch-link" href=Route::Legal.href()>{ui_label("Legal and attribution")}</a></p>
             </footer>
         </div>
     }
@@ -517,7 +518,7 @@ pub fn ChapterView(
                 let source = source_for_view.clone();
                 let library = library.clone();
                 lookup.with(|state| match state {
-                    None => view! { <p class="status" role="status">"Loading chapter…"</p> }.into_any(),
+                    None => view! { <p class="status" role="status">{ui_label("Loading chapter…")}</p> }.into_any(),
                     Some(Err(error)) => {
                         set_title(CHAPTER_UNAVAILABLE_TITLE);
                         view! {
@@ -529,7 +530,7 @@ pub fn ChapterView(
                     Some(Ok(Some(books))) => {
                         let Some(tree) = books.book(&source) else {
                             return view! {
-                                <p class="notice">"This library has no chapter order for this book."</p>
+                                <p class="notice">{ui_label("This library has no chapter order for this book.")}</p>
                             }.into_any();
                         };
                         if !knows_chapters(tree) {
@@ -543,8 +544,8 @@ pub fn ChapterView(
                                 <h1>{CHAPTER_UNAVAILABLE_TITLE}</h1>
                                 <p class="error" role="alert">"This chapter isn't in this book. The link may be old or mistyped."</p>
                                 <p>
-                                    <a href=Route::Book { source: source.clone(), chapter: None }.href()>"Open the book"</a>" or "
-                                    <a href=Route::books().href()>"Browse all books"</a>"."
+                                    <a href=Route::Book { source: source.clone(), chapter: None }.href()>{ui_label("Open the book")}</a>" or "
+                                    <a href=Route::books().href()>{ui_label("Browse all books")}</a>"."
                                 </p>
                             }.into_any();
                         };
@@ -788,7 +789,7 @@ fn chapter_steps(
     }
     Some(
         view! {
-            <nav class="book-bar" aria-label="Chapters" data-testid="chapter-steps">
+            <nav class="book-bar" aria-label=ui_label("Chapters") data-testid="chapter-steps">
                 <p class="book-where">{where_line(&tree.review)}</p>
                 <div class="book-steps">{before}{after}</div>
             </nav>
@@ -848,7 +849,7 @@ fn chapter_list(
         .collect_view();
     view! {
         <section class="book-part" aria-labelledby="book-part-head">
-            <h2 class="sr-only" id="book-part-head">"Chapters"</h2>
+            <h2 class="sr-only" id="book-part-head">{ui_label("Chapters")}</h2>
             <ol class="entry-list book-rows">{items}</ol>
             {review_line(&tree.review).map(|line| view! { <p class="muted review-line">{line}</p> })}
         </section>
@@ -989,7 +990,7 @@ pub fn BookPosition(library: Library, id: EntryId, book: Option<String>) -> impl
                 })
             };
             view! {
-                <nav class="book-bar" aria-label="Position in the book" data-testid="book-bar">
+                <nav class="book-bar" aria-label=ui_label("Position in the book") data-testid="book-bar">
                     <p class="book-where">{where_line(&book.review)}</p>
                     <div class="book-steps">
                         {step(before.as_ref(), false)}

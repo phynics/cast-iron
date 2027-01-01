@@ -21,9 +21,12 @@ use crate::route::{
     ListSort, Route, late_part, push, replace, returns_to_place, scroll_to_anchor, use_route,
 };
 use crate::row_parents;
+use crate::ui_language::{UiLanguage, use_ui_language};
 use crate::views::book::go_to_row;
 use crate::views::browse::{RowParents, arranged, row_parents_of};
 use crate::views::categories;
+use crate::views::discovery_language::label as ui_label;
+use crate::views::discovery_language::translate as ui_text;
 use crate::views::icons;
 use crate::views::live_list::sort_select;
 use crate::views::name_filter::name_field;
@@ -69,6 +72,11 @@ pub fn kind_count(kind: EntryKind, n: usize) -> String {
         &kind_name(kind).to_lowercase(),
         &kind.label().to_lowercase(),
     )
+}
+
+fn localized_count(language: UiLanguage, kind: EntryKind, n: usize) -> String {
+    let (one, many) = categories::count_noun(kind);
+    fmt::pluralize(n, ui_text(language, one), ui_text(language, many))
 }
 
 /// What the page of one book shares between its parts.
@@ -249,6 +257,7 @@ impl Part {
 
 /// The order goes with the reader to the next kind. The text does not.
 fn strip(book: &Book, parts: &[(Part, usize)], open: Memo<Part>, state: State) -> AnyView {
+    let language = use_ui_language();
     let wide = crate::views::util::at_least_64rem();
     let book = Shared::new(book.clone());
     let parts = Shared::new(parts.to_vec());
@@ -266,7 +275,11 @@ fn strip(book: &Book, parts: &[(Part, usize)], open: Memo<Part>, state: State) -
                     .iter()
                     .find(|(p, _)| *p == part)
                     .map_or(0, |(_, n)| *n);
-                format!("{} {}", part.label(), fmt::count(n))
+                format!(
+                    "{} {}",
+                    ui_text(language.get(), part.label()),
+                    fmt::count(n)
+                )
             });
             return super::list_choices::single(
                 sections,
@@ -280,7 +293,7 @@ fn strip(book: &Book, parts: &[(Part, usize)], open: Memo<Part>, state: State) -
         let row = NodeRef::<leptos::html::Ul>::new();
         reveal_current(row, move || open.track());
         view! {
-            <nav class="book-strip" id="part-choice" tabindex="-1" aria-label="Parts of this book">
+            <nav class="book-strip" id="part-choice" tabindex="-1" aria-label=ui_label("Parts of this book")>
                 <ul class="opt-chips" node_ref=row>{links()}</ul>
             </nav>
         }
@@ -298,7 +311,7 @@ fn part_links(book: &Book, parts: &[(Part, usize)], open: Memo<Part>, state: Sta
                 book.route(part, state.with(|state| state.2), String::new())
                     .href()
             };
-            let label = part.label();
+            let label = ui_label(part.label());
             view! {
                 <li class:book-strip-chapters=part == Part::Chapters>
                     <a class="jump" href=href
@@ -327,7 +340,13 @@ fn kind_part(book: &Book, kind: EntryKind, state: State) -> AnyView {
     let field = {
         let book = book.clone();
         name_field(
-            format!("Find in {}", kind_count(kind, total)),
+            match use_ui_language().get() {
+                UiLanguage::English => format!("Find in {}", kind_count(kind, total)),
+                UiLanguage::German => format!(
+                    "In {} suchen",
+                    localized_count(UiLanguage::German, kind, total)
+                ),
+            },
             name.into(),
             move |route, name| {
                 let sort = match &route {
@@ -359,7 +378,7 @@ fn kind_part(book: &Book, kind: EntryKind, state: State) -> AnyView {
         );
         view! {
             <a class="page-link" href=href aria-label=label>
-                <span>"Filter"</span>
+                <span>{ui_label("Filter")}</span>
                 {icons::chevron_right_large()}
             </a>
         }
@@ -412,17 +431,37 @@ fn kind_part(book: &Book, kind: EntryKind, state: State) -> AnyView {
             Some(rows)
         })
     };
+    let language = use_ui_language();
     let status = move || {
+        let language = language.get();
         let Some(rows) = shown.with(|rows| rows.as_ref().map(Vec::len)) else {
-            return "Loading page numbers…".to_string();
+            return language
+                .text("Loading page numbers…", "Seitenzahlen werden geladen …")
+                .to_string();
         };
         if wanted.with(String::is_empty) {
             String::new()
         } else if rows == 0 {
-            let kinds = kind.label().to_lowercase();
-            name.with(|name| format!("No {kinds} match \"{}\".", name.trim()))
+            name.with(|name| {
+                let name = name.trim();
+                match language {
+                    UiLanguage::English => {
+                        format!("No {} match \"{name}\".", kind.label().to_lowercase())
+                    }
+                    UiLanguage::German => format!("Keine Treffer für „{name}“."),
+                }
+            })
         } else {
-            format!("{} of {}", fmt::count(rows), kind_count(kind, total))
+            match language {
+                UiLanguage::English => {
+                    format!("{} of {}", fmt::count(rows), kind_count(kind, total))
+                }
+                UiLanguage::German => format!(
+                    "{} von {}",
+                    fmt::count(rows),
+                    localized_count(language, kind, total)
+                ),
+            }
         }
     };
     let row = row_maker(book, kind, &stubs, facts);
@@ -437,7 +476,7 @@ fn kind_part(book: &Book, kind: EntryKind, state: State) -> AnyView {
     };
     view! {
         <section class="book-part" aria-labelledby="book-part-head">
-            <h2 class="sr-only" id="book-part-head">{kind.label()}</h2>
+            <h2 class="sr-only" id="book-part-head">{ui_label(kind.label())}</h2>
             <div class="book-part-tools">
                 {field}
                 <div class="book-part-order">{order}{filter}</div>
@@ -510,7 +549,8 @@ fn one_list(book: Book) -> AnyView {
     };
     let stubs: Vec<_> = book.stubs().collect();
     if stubs.is_empty() {
-        return view! { <p class="muted">"This book has no entries to show."</p> }.into_any();
+        return view! { <p class="muted">{ui_label("This book has no entries to show.")}</p> }
+            .into_any();
     }
     let groups = short_groups(tree, &stubs);
     let stubs: Vec<EntryStub> = stubs.into_iter().cloned().collect();
@@ -521,7 +561,8 @@ fn one_list(book: Book) -> AnyView {
         .into_iter()
         .map(|(kind, rows)| {
             let row = row_maker(&book, kind, &stubs, facts);
-            let head = headed.then(|| view! { <h2 class="book-kind-head">{kind.label()}</h2> });
+            let head =
+                headed.then(|| view! { <h2 class="book-kind-head">{ui_label(kind.label())}</h2> });
             let marked = book.marked;
             // An old address names its row a moment after the list is drawn.
             let items = move || {

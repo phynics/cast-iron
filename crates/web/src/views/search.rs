@@ -13,9 +13,12 @@ use crate::route::{self, Route, navigate, replace, use_route};
 use crate::search_run::{
     Found, Options, RunCache, SearchHit, find, materialize_search_hits, next_hits, section_rows,
 };
+use crate::ui_language::{UiLanguage, use_ui_language};
 use crate::views::book_series::adventure_sections;
 use crate::views::book_tier::Tier;
 use crate::views::categories as menus;
+use crate::views::discovery_language::label as ui_label;
+use crate::views::discovery_language::{facet as ui_facet, translate as ui_text};
 use crate::views::filter_menu::{
     FilterMenuButton, MenuSpec, MenuState, MultiFilterMenuPanel, MultiOption, button_id,
     focus_without_scroll, multi_trigger_text, one_open, panel_id,
@@ -183,11 +186,15 @@ fn menu_name(spec: &MenuSpec) -> &'static str {
 }
 
 /// What the button of a menu says: `Level: All levels`, `Level 3`, `Level: 2 chosen`.
-fn menu_text(spec: &MenuSpec, labels: &[String]) -> String {
-    let text = multi_trigger_text(spec, labels);
+fn menu_text(language: UiLanguage, spec: &MenuSpec, labels: &[String]) -> String {
+    let text = multi_trigger_text(language, spec, labels);
     match labels {
         [] => text,
-        _ if text.ends_with(" chosen") => text,
+        _ if labels.len() > 1
+            && (spec.field != "cr" || crate::rating::range_label(labels).is_none()) =>
+        {
+            text
+        }
         _ => text.replacen(": ", " ", 1),
     }
 }
@@ -213,8 +220,15 @@ fn set_field_values(
 }
 
 /// The accessible name of a chip with its count.
-fn chip_name(label: &str, count: usize) -> String {
-    format!("{label}, {}", fmt::pluralize(count, "entry", "entries"))
+fn chip_name(language: UiLanguage, label: &str, count: usize) -> String {
+    format!(
+        "{label}, {}",
+        fmt::pluralize(
+            count,
+            ui_text(language, "entry"),
+            ui_text(language, "entries")
+        )
+    )
 }
 
 /// The publications a reader can see, grouped by product-line tier, and the counts for the
@@ -283,12 +297,14 @@ impl PublicationGroup {
 
     /// The heading: the tier and how many publications with results it holds. An open group
     /// that lists only some of them says so, so the number never claims chips that are absent.
-    fn heading(&self) -> String {
-        let label = self.tier.label();
+    fn heading(&self, language: UiLanguage) -> String {
+        let label = ui_text(language, self.tier.label());
         if self.open && self.listed_with_results < self.with_results {
             format!(
-                "{label} ({} of {})",
-                self.listed_with_results, self.with_results
+                "{label} ({} {} {})",
+                self.listed_with_results,
+                language.text("of", "von"),
+                self.with_results
             )
         } else {
             format!("{label} ({})", self.with_results)
@@ -526,12 +542,34 @@ fn publication_page(
 /// is not counted as shown either, so the line never claims a chip the reader cannot see.
 /// While matches in inactive books are hidden, a miss says which results it looked at (#974).
 fn publication_summary_line(
+    language: UiLanguage,
     page: &PublicationPage,
     filter: &str,
     show_all: bool,
     hidden: bool,
 ) -> String {
     let filter = filter.trim();
+    if language == UiLanguage::German {
+        if !filter.is_empty() {
+            return match page.matches {
+                0 if hidden => format!("Keine aktive Publikation mit Treffern für „{filter}“."),
+                0 => format!("Keine Publikation für „{filter}“ gefunden."),
+                n => format!(
+                    "{} mit Treffern für „{filter}“",
+                    fmt::pluralize(n, "Publikation", "Publikationen")
+                ),
+            };
+        }
+        let total = fmt::pluralize(page.with_results, "Publikation", "Publikationen");
+        return if show_all && page.shown_with_results == page.with_results {
+            format!("Alle {total} mit Treffern")
+        } else {
+            format!(
+                "{} von {total} mit Treffern",
+                fmt::count(page.shown_with_results)
+            )
+        };
+    }
     if !filter.is_empty() {
         return match page.matches {
             0 if hidden => format!("No publication in your active results matches “{filter}”."),
@@ -623,11 +661,18 @@ impl SearchState {
     }
 
     /// The hint in the field. A limited search looks through the entries that the page lists.
-    fn placeholder(&self) -> String {
+    fn placeholder(&self, language: UiLanguage) -> String {
         match (&self.linked, self.kinds.as_slice()) {
-            (None, _) => "Search or paste a link".to_string(),
-            (Some(_), [kind]) => format!("Search these {}", kind.label().to_lowercase()),
-            (Some(_), _) => "Search these entries".to_string(),
+            (None, _) => language
+                .text("Search or paste a link", "Suchen oder Link einfügen")
+                .to_string(),
+            (Some(_), [kind]) => match language {
+                UiLanguage::English => format!("Search these {}", kind.label().to_lowercase()),
+                UiLanguage::German => format!("{} durchsuchen", ui_text(language, kind.label())),
+            },
+            (Some(_), _) => language
+                .text("Search these entries", "Diese Einträge durchsuchen")
+                .to_string(),
         }
     }
 }
@@ -652,7 +697,7 @@ fn did_you_mean(state: &SearchState, fixed: &str) -> impl IntoView + use<> {
     let href = next.route().href();
     view! {
         <p class="did-you-mean" data-testid="did-you-mean">
-            "Did you mean "
+            {crate::ui_language::label("Did you mean ", "Meintest du ")}
             <a class="count-action" href=href>{fixed.to_owned()}</a>
             "?"
         </p>
@@ -854,6 +899,7 @@ async fn note_rules(
 
 #[component]
 pub fn Search() -> impl IntoView {
+    let language = use_ui_language();
     let library = use_library();
     let route = use_route();
     set_title("Search");
@@ -862,7 +908,11 @@ pub fn Search() -> impl IntoView {
     let field = use_search_field();
     let text = field.text;
     text.set(state.with_untracked(|s| s.q.clone()));
-    crate::views::util::effect(move || field.placeholder.set(state.with(SearchState::placeholder)));
+    crate::views::util::effect(move || {
+        field
+            .placeholder
+            .set(state.with(|state| state.placeholder(language.get())))
+    });
     // The last text that this screen wrote to the route. A route change with another text came
     // from outside (back or forward) and replaces the box.
     let written = StoredValue::new(text.get_untracked());
@@ -1523,8 +1573,9 @@ pub fn Search() -> impl IntoView {
                         type="checkbox"
                         prop:checked=checked
                         aria-label=move || {
-                            let off = if off.get() { ", inactive" } else { "" };
-                            chip_name(&format!("{name_title}{off}"), n.get())
+                            let language = language.get();
+                            let off = if off.get() { language.text(", inactive", ", inaktiv") } else { "" };
+                            chip_name(language, &format!("{name_title}{off}"), n.get())
                         }
                         on:change=move |ev| {
                             ticked.set_value(focused_target(&ev).map(|input| (input, now())));
@@ -1545,8 +1596,10 @@ pub fn Search() -> impl IntoView {
     };
     let group_heading = move |tier: Tier| {
         publication_view.with(|page| {
-            page.group(tier)
-                .map_or_else(|| tier.label().to_string(), PublicationGroup::heading)
+            page.group(tier).map_or_else(
+                || ui_text(language.get(), tier.label()).to_string(),
+                |group| group.heading(language.get()),
+            )
         })
     };
     let group_ids = move |tier: Tier| {
@@ -1643,14 +1696,20 @@ pub fn Search() -> impl IntoView {
         let page = publication_view.get();
         let filter = publication_filter.with(|filter| filter.clone());
         let hidden = !reveal.get() && inactive.get() > 0;
-        publication_summary_line(&page, &filter, publications_open.get(), hidden)
+        publication_summary_line(
+            language.get(),
+            &page,
+            &filter,
+            publications_open.get(),
+            hidden,
+        )
     };
     let publication_tools = view! {
         <label class="publication-filter">
-            <span class="sr-only">"Filter publications by name"</span>
+            <span class="sr-only">{ui_label("Filter publications by name")}</span>
             <input
                 type="search"
-                placeholder="Find a publication"
+                placeholder=ui_label("Find a publication")
                 autocomplete="off"
                 spellcheck="false"
                 prop:value=move || publication_filter.get()
@@ -1680,9 +1739,13 @@ pub fn Search() -> impl IntoView {
             >
                 {move || {
                     if publications_open.get() {
-                        "Show fewer publications".to_string()
+                        language.get().text("Show fewer publications", "Weniger Publikationen anzeigen").to_string()
                     } else {
-                        format!("Show all publications ({} more)", publication_view.with(|page| page.more))
+                        let more = publication_view.with(|page| page.more);
+                        match language.get() {
+                            UiLanguage::English => format!("Show all publications ({more} more)"),
+                            UiLanguage::German => format!("Alle Publikationen anzeigen ({more} weitere)"),
+                        }
                     }
                 }}
             </button>
@@ -1758,7 +1821,7 @@ pub fn Search() -> impl IntoView {
                     refiltered.set_value(true);
                     book_menu.open.set(false);
                 }>
-                <span>{label}</span>" "
+                <span>{ui_label(label)}</span>" "
                 {move || count.get().map(|count| view! {
                     <span class="jump-count">{fmt::count(count)}</span>
                 })}
@@ -1800,16 +1863,23 @@ pub fn Search() -> impl IntoView {
         if !wide.get() {
             let value = Signal::derive(move || {
                 if shows_sections.get() {
-                    return format!("Book sections {}", fmt::count(section_total.get()));
+                    return format!(
+                        "{} {}",
+                        ui_text(language.get(), "Book sections"),
+                        fmt::count(section_total.get())
+                    );
                 }
                 let kinds = state.with(|s| s.kinds.clone());
                 let (label, count) = if kinds.is_empty() {
-                    ("All kinds".to_string(), all_rows.get())
+                    (
+                        ui_text(language.get(), "All kinds").to_string(),
+                        all_rows.get(),
+                    )
                 } else {
                     // Older addresses may name more than one kind.
                     let names = kinds
                         .iter()
-                        .map(|k| k.label())
+                        .map(|k| ui_text(language.get(), k.label()))
                         .collect::<Vec<_>>()
                         .join(", ");
                     let count = kind_rows.with(|rows| {
@@ -1835,7 +1905,12 @@ pub fn Search() -> impl IntoView {
             state.track();
             strip_kinds.track();
         });
-        strip_frame("Kinds".into(), "search-strip", items.into_any(), track)
+        strip_frame(
+            ui_text(language.get(), "Kinds").into(),
+            "search-strip",
+            items.into_any(),
+            track,
+        )
     };
 
     // One button of the row: the menu, and a cross that takes its choice away.
@@ -1904,7 +1979,7 @@ pub fn Search() -> impl IntoView {
                     })
                     .collect()
             });
-            Some(menu_text(&spec, &names))
+            Some(menu_text(language.get(), &spec, &names))
         });
         let narrowed = Signal::derive(move || chosen.with(|values| !values.is_empty()));
         // `All` keeps the typed text and every other field's choices.
@@ -1949,7 +2024,7 @@ pub fn Search() -> impl IntoView {
         Some(match names.as_slice() {
             // The title of a book needs no word before it.
             [title] => title.clone(),
-            names => menu_text(&book_spec, names),
+            names => menu_text(language.get(), &book_spec, names),
         })
     });
     let book_cell = move || {
@@ -1958,7 +2033,7 @@ pub fn Search() -> impl IntoView {
         menu_cell(book_spec, book_menu, book_text, narrowed, clear)
     };
     let book_panel = view! {
-        <div id=panel_id(&book_spec) class="filter-panel search-books" role="group" aria-label="Book"
+        <div id=panel_id(&book_spec) class="filter-panel search-books" role="group" aria-label=ui_label("Book")
             hidden=move || !book_menu.open.get()
             on:keydown=move |event| {
                 if event.key() == "Escape" {
@@ -2002,7 +2077,10 @@ pub fn Search() -> impl IntoView {
                 let library = library.clone();
                 move || {
                     let name = limit_label(&library)?;
-                    let remove = format!("Remove limit: {name}");
+                    let remove = match language.get() {
+                        UiLanguage::English => format!("Remove limit: {name}"),
+                        UiLanguage::German => format!("Einschränkung entfernen: {name}"),
+                    };
                     Some(view! {
                         <button type="button" class="filter-btn filter-btn-on search-limit"
                             aria-label=remove
@@ -2034,7 +2112,7 @@ pub fn Search() -> impl IntoView {
                 <div class="search-none" data-testid="no-limit">
                     <p>{message}</p>
                     {no_index.then(super::util::update_link)}
-                    <p><a class="count-action" href=whole.route().href()>"Search without this limit"</a></p>
+                    <p><a class="count-action" href=whole.route().href()>{ui_label("Search without this limit")}</a></p>
                 </div>
             }
             .into_any()
@@ -2071,7 +2149,7 @@ pub fn Search() -> impl IntoView {
             let advice = empty_advice(correction.is_some(), hidden, current.filter_count() > 0);
             let did_you_mean = correction.map(|fixed| did_you_mean(&current, &fixed));
             view! {
-                <div class="search-none">{did_you_mean}<p>{advice}</p></div>
+                <div class="search-none">{did_you_mean}<p>{ui_label(advice)}</p></div>
             }
             .into_any()
         }
@@ -2119,8 +2197,12 @@ pub fn Search() -> impl IntoView {
                     .map(|label| addon_name(label).to_string())
                     .or(group)
                     .unwrap_or_else(|| {
+                        let language = language.get();
                         EntryKind::from_slug(&hit.kind)
-                            .map_or("", kind_name)
+                            .map_or("", |kind| match language {
+                                UiLanguage::English => kind_name(kind),
+                                UiLanguage::German => ui_text(language, menus::count_noun(kind).0),
+                            })
                             .to_string()
                     })
             };
@@ -2130,9 +2212,10 @@ pub fn Search() -> impl IntoView {
                     .ok()
                     .and_then(|id| row_parent(&rows.library, &id));
                 match only {
-                    Some(EntryKind::Spell) => {
-                        result.school.clone().unwrap_or_else(|| kind_label(hit))
-                    }
+                    Some(EntryKind::Spell) => result.school.as_ref().map_or_else(
+                        || kind_label(hit),
+                        |school| ui_facet(language.get(), "school", school).to_owned(),
+                    ),
                     // The printings under the row name their books.
                     Some(_) if !result.variants.is_empty() => String::new(),
                     Some(_) => parent.unwrap_or_else(|| rows.book(hit)),
@@ -2174,16 +2257,20 @@ pub fn Search() -> impl IntoView {
     // The number of rows, above a narrowed list. For a search over everything the strip has it, and
     // the line is for a screen reader alone.
     let count_text = Memo::new(move |_| match phase.get() {
-        Phase::LoadingIndex => "Loading search index…".to_string(),
-        Phase::NoLimit { .. } => "No results".to_string(),
+        Phase::LoadingIndex => ui_text(language.get(), "Loading search index…").to_string(),
+        Phase::NoLimit { .. } => ui_text(language.get(), "No results").to_string(),
         Phase::Done { groups, .. } => {
             let n = match shows_sections.get() {
                 true => section_total.get(),
                 false => groups,
             };
             match n {
-                0 => "No results".to_string(),
-                n => fmt::pluralize(n, "result", "results"),
+                0 => ui_text(language.get(), "No results").to_string(),
+                n => fmt::pluralize(
+                    n,
+                    ui_text(language.get(), "result"),
+                    ui_text(language.get(), "results"),
+                ),
             }
         }
         _ => String::new(),
@@ -2204,6 +2291,7 @@ pub fn Search() -> impl IntoView {
         crate::views::util::effect(move || {
             option_groups.track();
             let line = count_text.get();
+            let language = language.get();
             let scope = state.with(|s| search_scope(&library, s));
             // The same number for other words is news too.
             state.track();
@@ -2213,6 +2301,9 @@ pub fn Search() -> impl IntoView {
                 js::sleep(ANNOUNCE_MS).await;
                 if turn.try_get_value() == Some(id) {
                     announced.try_set(match scope {
+                        Some(scope) if !line.is_empty() && language == UiLanguage::German => {
+                            format!("{line} · {}", scope.localized_label(language))
+                        }
                         Some(scope) if !line.is_empty() => scope.results_line(&line),
                         _ => line,
                     });
@@ -2232,7 +2323,7 @@ pub fn Search() -> impl IntoView {
                 <p class="search-hint" role="status" data-testid="missing-book-hint">
                     <span>{MISSING_BOOK_LINE}</span>" "
                     <button class="count-action" type="button"
-                        aria-label="Remove the missing book from this search"
+                        aria-label=ui_label("Remove the missing book from this search")
                         on:click=move |_| {
                             change_filters(&|s| {
                                 s.sources.retain(|id| known.source(id).is_some());
@@ -2252,8 +2343,11 @@ pub fn Search() -> impl IntoView {
         (count > 0 && !shows_sections.get()).then(|| {
             let shown = reveal.get();
             let label = match shown {
-                true => "Hide inactive books".to_string(),
-                false => format!("+{} in inactive books", fmt::count(count)),
+                true => ui_text(language.get(), "Hide inactive books").to_string(),
+                false => match language.get() {
+                    UiLanguage::English => format!("+{} in inactive books", fmt::count(count)),
+                    UiLanguage::German => format!("+{} in inaktiven Büchern", fmt::count(count)),
+                },
             };
             // They stand after the rows of the active books, which can be far below.
             let below = shown
@@ -2272,7 +2366,7 @@ pub fn Search() -> impl IntoView {
                     {label}
                 </button>
                 {below.then(|| view! {
-                    <button class="count-action" type="button" aria-label="Jump to inactive matches"
+                    <button class="count-action" type="button" aria-label=ui_label("Jump to inactive matches")
                         on:click=move |_| focus_search_element(".results .inactive-hit > :is(a, details > summary)")>
                         "Go to them"
                     </button>
@@ -2402,12 +2496,12 @@ pub fn Search() -> impl IntoView {
     let narrowed = move || state.with(|s| !s.kinds.is_empty() || s.linked.is_some());
     view! {
         <div class="search-page">
-            <h1 class="sr-only">"Search"</h1>
+            <h1 class="sr-only">{ui_label("Search")}</h1>
             <Show when=move || editing_link.get()>
                 <div class="open-link">
-                    <button type="submit" form="search-form" id="open-search-link" class="btn btn-primary">"Open link"</button>
+                    <button type="submit" form="search-form" id="open-search-link" class="btn btn-primary">{ui_label("Open link")}</button>
                     {move || invalid_link.get().then(|| view! {
-                        <p class="error" role="alert">"Use a Cast Iron link to a rule, heading or filtered list."</p>
+                        <p class="error" role="alert">{ui_label("Use a Cast Iron link to a rule, heading or filtered list.")}</p>
                     })}
                 </div>
             </Show>
@@ -2418,7 +2512,7 @@ pub fn Search() -> impl IntoView {
                 <section
                     class="results-region"
                     id=LIST_ID
-                    aria-label="Results"
+                    aria-label=ui_label("Results")
                     data-search-loading=move || phase.with(|p| matches!(p, Phase::LoadingIndex).then_some(""))
                     data-search-ms=move || search_ms.get().map(|ms| format!("{ms:.2}"))
                     data-index-ms=move || index_ms.get().map(|ms| format!("{ms:.1}"))
@@ -2514,12 +2608,12 @@ fn more_rows(shown: usize, all: usize, pages: RwSignal<usize>) -> Option<AnyView
     (shown < all).then(|| {
         view! {
             <p class="search-more">
-                <span class="muted">{fmt::count(shown)}" of "{fmt::count(all)}</span>
+                <span class="muted">{fmt::count(shown)}{crate::ui_language::label(" of ", " von ")}{fmt::count(all)}</span>
                 <button class="btn" type="button" on:click=move |_| {
                     pages.update(|p| *p += 1);
                     route::keep_shown(pages.get_untracked() as u32);
                 }>
-                    "Show more results"
+                    {crate::ui_language::label("Show more results", "Weitere Ergebnisse anzeigen")}
                 </button>
             </p>
         }
@@ -3320,10 +3414,19 @@ mod tests {
 
     #[test]
     fn chip_names_carry_their_counts() {
-        assert_eq!(chip_name("Spells", 12), "Spells, 12 entries");
-        assert_eq!(chip_name("Feats", 1), "Feats, 1 entry");
-        assert_eq!(chip_name("Rules", 0), "Rules, 0 entries");
-        assert_eq!(chip_name("Feats", 1324), "Feats, 1,324 entries");
+        assert_eq!(
+            chip_name(UiLanguage::English, "Spells", 12),
+            "Spells, 12 entries"
+        );
+        assert_eq!(chip_name(UiLanguage::English, "Feats", 1), "Feats, 1 entry");
+        assert_eq!(
+            chip_name(UiLanguage::English, "Rules", 0),
+            "Rules, 0 entries"
+        );
+        assert_eq!(
+            chip_name(UiLanguage::English, "Feats", 1324),
+            "Feats, 1,324 entries"
+        );
     }
 
     #[test]
@@ -3634,17 +3737,17 @@ mod tests {
         assert_eq!(page.ids(), ["b", "a"]);
         assert_eq!(page.matches, 1);
         assert_eq!(
-            publication_summary_line(&page, "alpha", false, false),
+            publication_summary_line(UiLanguage::English, &page, "alpha", false, false),
             "Showing the one matching publication with results."
         );
         let none = page_of(&sources, &counts, &["b"], "gamma", false);
         assert_eq!(none.matches, 0);
         assert_eq!(
-            publication_summary_line(&none, "gamma", false, false),
+            publication_summary_line(UiLanguage::English, &none, "gamma", false, false),
             "No publication matches “gamma”."
         );
         assert_eq!(
-            publication_summary_line(&none, "gamma", false, true),
+            publication_summary_line(UiLanguage::English, &none, "gamma", false, true),
             "No publication in your active results matches “gamma”."
         );
     }
@@ -3661,13 +3764,13 @@ mod tests {
             .collect();
         let page = page_of(&sources, &counts, &[], "", false);
         assert_eq!(
-            publication_summary_line(&page, "", false, false),
+            publication_summary_line(UiLanguage::English, &page, "", false, false),
             "Showing 12 of 20 publications with results."
         );
         // The wording follows the page it describes: a page with chips left out never says "all".
         let all = page_of(&sources, &counts, &[], "", true);
         assert_eq!(
-            publication_summary_line(&all, "", true, false),
+            publication_summary_line(UiLanguage::English, &all, "", true, false),
             "Showing all 20 publications with results."
         );
     }
@@ -3755,7 +3858,9 @@ mod tests {
         assert_eq!(tiers, [Tier::Rulebooks, Tier::ThirdParty]);
         assert_eq!(group_ids(&page, Tier::ThirdParty), ["indie"]);
         assert_eq!(
-            page.group(Tier::ThirdParty).unwrap().heading(),
+            page.group(Tier::ThirdParty)
+                .unwrap()
+                .heading(UiLanguage::English),
             "Third party (1)"
         );
     }
@@ -3817,7 +3922,10 @@ mod tests {
         assert!(companions.ids.is_empty());
         assert_eq!(companions.with_results, 10);
         assert!(!companions.open, "a group with no chip starts closed");
-        assert_eq!(companions.heading(), "Player Companions (10)");
+        assert_eq!(
+            companions.heading(UiLanguage::English),
+            "Player Companions (10)"
+        );
         assert_eq!(page.more, 25 - PUBLICATION_TOP);
         // The largest rulebooks come first inside the group.
         assert_eq!(group_ids(&page, Tier::Rulebooks)[0], "rb14");
@@ -3831,7 +3939,10 @@ mod tests {
         // Open, with seven of ten listed, the heading says so.
         let companions = page.group(Tier::PlayerCompanions).unwrap();
         assert!(companions.open);
-        assert_eq!(companions.heading(), "Player Companions (7 of 10)");
+        assert_eq!(
+            companions.heading(UiLanguage::English),
+            "Player Companions (7 of 10)"
+        );
     }
 
     #[test]
@@ -3847,7 +3958,7 @@ mod tests {
         let adventures = page.group(Tier::Adventures).expect("adventures group");
         assert!(adventures.ids.is_empty());
         assert_eq!(adventures.with_results, 15);
-        assert_eq!(adventures.heading(), "Adventures (15)");
+        assert_eq!(adventures.heading(UiLanguage::English), "Adventures (15)");
         assert_eq!(group_ids(&page, Tier::Other).len(), PUBLICATION_TOP - 4);
         assert_eq!(page.more, 31 - PUBLICATION_TOP);
         // "Show all" lists them and opens the group, so nothing it lists is hidden.
@@ -3906,7 +4017,11 @@ mod tests {
         let tiers: Vec<Tier> = page.groups.iter().map(|group| group.tier).collect();
         // This library has no third-party book, so that group is absent.
         assert_eq!(tiers, Tier::ALL[..5].to_vec());
-        let headings: Vec<String> = page.groups.iter().map(PublicationGroup::heading).collect();
+        let headings: Vec<String> = page
+            .groups
+            .iter()
+            .map(|group| group.heading(UiLanguage::English))
+            .collect();
         assert_eq!(
             headings,
             [
@@ -3933,7 +4048,7 @@ mod tests {
         let held: usize = page.groups.iter().map(|group| group.with_results).sum();
         assert_eq!(held, page.with_results);
         assert_eq!(
-            publication_summary_line(&page, "", false, false),
+            publication_summary_line(UiLanguage::English, &page, "", false, false),
             "Showing 12 of 34 publications with results."
         );
     }
@@ -3961,14 +4076,17 @@ mod tests {
         let companions = page.group(Tier::PlayerCompanions).unwrap();
         assert!(companions.open);
         assert_eq!(companions.ids.len(), 6);
-        assert_eq!(companions.heading(), "Player Companions (6)");
+        assert_eq!(
+            companions.heading(UiLanguage::English),
+            "Player Companions (6)"
+        );
         // The other tiers and the Rulebook budget are untouched.
         assert_eq!(group_ids(&page, Tier::Rulebooks).len(), PUBLICATION_TOP);
         assert!(page.group(Tier::Adventures).unwrap().ids.is_empty());
         assert_eq!(page.shown_with_results, PUBLICATION_TOP + 6);
         assert_eq!(page.more, 34 - PUBLICATION_TOP - 6);
         assert_eq!(
-            publication_summary_line(&page, "", false, false),
+            publication_summary_line(UiLanguage::English, &page, "", false, false),
             "Showing 18 of 34 publications with results."
         );
         // Closing it again hides the chips from the count.
@@ -4003,11 +4121,14 @@ mod tests {
         assert_eq!(closed.shown_with_results, 1);
         assert_eq!(closed.more, 2);
         assert_eq!(
-            closed.group(Tier::PlayerCompanions).unwrap().heading(),
+            closed
+                .group(Tier::PlayerCompanions)
+                .unwrap()
+                .heading(UiLanguage::English),
             "Player Companions (2)"
         );
         assert_eq!(
-            publication_summary_line(&closed, "", false, false),
+            publication_summary_line(UiLanguage::English, &closed, "", false, false),
             "Showing 1 of 3 publications with results."
         );
         // "Show all" does not claim everything while a group the reader closed hides chips.
@@ -4020,7 +4141,7 @@ mod tests {
             &[(Tier::PlayerCompanions, false)],
         );
         assert_eq!(
-            publication_summary_line(&all_closed, "", true, false),
+            publication_summary_line(UiLanguage::English, &all_closed, "", true, false),
             "Showing 1 of 3 publications with results."
         );
         assert_eq!(all_closed.more, 0, "the button reads 'Show fewer'");
@@ -4033,10 +4154,14 @@ mod tests {
         assert_eq!(page.shown_with_results, 34);
         assert_eq!(page.more, 0);
         assert_eq!(
-            publication_summary_line(&page, "", true, false),
+            publication_summary_line(UiLanguage::English, &page, "", true, false),
             "Showing all 34 publications with results."
         );
-        let headings: Vec<String> = page.groups.iter().map(PublicationGroup::heading).collect();
+        let headings: Vec<String> = page
+            .groups
+            .iter()
+            .map(|group| group.heading(UiLanguage::English))
+            .collect();
         assert_eq!(headings[0], "Rulebooks (15)");
         // A tier's own answer still wins.
         let reader = broad_page(&[], "", true, &[(Tier::Adventures, false)]);
@@ -4050,7 +4175,10 @@ mod tests {
         assert!(adventures.holds_selected);
         assert!(adventures.open, "a selection overrides the reader's answer");
         assert_eq!(adventures.ids, ["ap03"]);
-        assert_eq!(adventures.heading(), "Adventures (1 of 8)");
+        assert_eq!(
+            adventures.heading(UiLanguage::English),
+            "Adventures (1 of 8)"
+        );
         // The selection spends one slot of the budget, as before.
         assert_eq!(group_ids(&page, Tier::Rulebooks).len(), PUBLICATION_TOP - 1);
         // Opened by the reader, the tier lists everything and the selection spends no slot.
@@ -4140,11 +4268,14 @@ mod tests {
         let adventures = page.group(Tier::Adventures).expect("an adventures group");
         assert!(adventures.open, "the only tier with results opens");
         assert_eq!(adventures.ids.len(), PUBLICATION_TOP);
-        assert_eq!(adventures.heading(), "Adventures (12 of 15)");
+        assert_eq!(
+            adventures.heading(UiLanguage::English),
+            "Adventures (12 of 15)"
+        );
         assert_eq!(page.shown_with_results, PUBLICATION_TOP);
         assert_eq!(page.more, 15 - PUBLICATION_TOP);
         assert_eq!(
-            publication_summary_line(&page, "", false, false),
+            publication_summary_line(UiLanguage::English, &page, "", false, false),
             "Showing 12 of 15 publications with results."
         );
     }
@@ -4179,7 +4310,10 @@ mod tests {
         let third_party = page.group(Tier::ThirdParty).expect("a third-party group");
         assert!(third_party.open, "the only tier with results opens");
         assert_eq!(third_party.ids.len(), PUBLICATION_TOP);
-        assert_eq!(third_party.heading(), "Third party (12 of 15)");
+        assert_eq!(
+            third_party.heading(UiLanguage::English),
+            "Third party (12 of 15)"
+        );
         assert_eq!(page.shown_with_results, PUBLICATION_TOP);
         // A reader who closed the group keeps it closed.
         let page = page_choosing(
@@ -4220,12 +4354,12 @@ mod tests {
         assert_eq!(page.with_results, 20);
         assert_eq!(page.more, 20 - PUBLICATION_TOP);
         assert_eq!(
-            publication_summary_line(&page, "", false, false),
+            publication_summary_line(UiLanguage::English, &page, "", false, false),
             "Showing 12 of 20 publications with results."
         );
         let all = page_of(&sources, &counts, &[], "", true);
         assert_eq!(
-            publication_summary_line(&all, "", true, false),
+            publication_summary_line(UiLanguage::English, &all, "", true, false),
             "Showing all 20 publications with results."
         );
         // A pinned selection at zero is not counted, so the line never reads "1 of 0".

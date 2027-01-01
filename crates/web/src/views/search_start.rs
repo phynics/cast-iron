@@ -4,6 +4,7 @@ use crate::library::use_library;
 use crate::route::{self, Route};
 use crate::store;
 use crate::views::continue_reading::{self, Stop};
+use crate::views::discovery_language::label as ui_label;
 use crate::views::recent;
 use crate::views::recent_searches::{self, RecentSearch};
 use crate::views::search_field::use_search_field;
@@ -29,9 +30,9 @@ fn row(href: String, name: impl IntoView, value: impl IntoView, stop: Option<Sto
 fn head(id: &'static str, title: &'static str, clear: Callback<()>) -> AnyView {
     view! {
         <div class="search-start-head">
-            <h2 id=id>{title}</h2>
+            <h2 id=id>{ui_label(title)}</h2>
             <button type="button" class="text-btn" aria-label=format!("Clear {}", title.to_lowercase())
-                on:click=move |_| clear.run(())>"Clear"</button>
+                on:click=move |_| clear.run(())>{ui_label("Clear")}</button>
         </div>
     }
     .into_any()
@@ -43,6 +44,7 @@ pub fn SearchStart() -> impl IntoView {
     let recents = crate::app::use_app().recents;
     let field = use_search_field();
     // `None` until the device has answered, so a line for a new reader does not flash.
+    let language = crate::ui_language::use_ui_language();
     let searches = RwSignal::new(None::<Vec<RecentSearch>>);
     let stop = RwSignal::new(None::<Stop>);
     let revision = library.selection_revision();
@@ -79,7 +81,7 @@ pub fn SearchStart() -> impl IntoView {
             return Some(
                 view! {
                     <p class="muted search-first">
-                        "Choose a kind, or type a name or words from the text."
+                        {crate::ui_language::label("Choose a kind, or type a name or words from the text.", "Wähle eine Kategorie oder gib einen Namen oder Wörter aus dem Regeltext ein.")}
                     </p>
                 }
                 .into_any(),
@@ -87,8 +89,18 @@ pub fn SearchStart() -> impl IntoView {
         }
         let words = (!searches.is_empty()).then(|| {
             let links = searches.iter().map(|search| {
-                let name = search.name();
-                let scope = search.scope_label();
+                let language = language.get();
+                let scope = search
+                    .scope
+                    .as_ref()
+                    .map(|scope| scope.localized_label(language));
+                let name = match language {
+                    crate::ui_language::UiLanguage::English => search.name(),
+                    crate::ui_language::UiLanguage::German => scope.as_ref().map_or_else(
+                        || search.text.clone(),
+                        |scope| format!("{} · {scope}", search.text),
+                    ),
+                };
                 view! {
                     <li><a class="jump" href=search.route().href() aria-label=name>
                         {search.text.clone()}
