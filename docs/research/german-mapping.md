@@ -30,9 +30,12 @@ heavy python3 scripts/test-german-mapping-nested.py
 
 The mapper verifies the archive and staged file hashes, joins records by
 `(source_path, key)`, checks every staged value against the archive, and verifies
-the English context against the manifest and its entry shards. Use the app's
-conversion-context command to obtain the canonical section keys and compiled
-entry digests.
+the English context line for line against freshly regenerated native conversion
+output. The native command verifies the manifest and entry shards, then computes
+the canonical section keys and compiled entry digests. Keep the context JSONL
+as emitted by the native command. Use `--xtask /path/to/xtask` to reuse a trusted
+Cast Iron executable compatible with the supplied library. The default invokes
+`heavy cargo xtask`.
 
 ## Read the ledger
 

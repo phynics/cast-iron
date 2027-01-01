@@ -3,10 +3,12 @@
 
 import argparse
 from collections import Counter, defaultdict
+from itertools import zip_longest
 import json
 import os
 from pathlib import Path
 import runpy
+import subprocess
 import tempfile
 import tomllib
 
@@ -51,24 +53,36 @@ def read_stage(directory, files, german):
     return manifest, rows
 
 
-def read_english(context, library, pin, corpus):
+def verified_context(supplied, canonical, expected_header):
+    header = next(canonical, "")
+    if next(supplied, "") != header or decode(header or "null") != expected_header:
+        raise ValueError("conversion context does not describe the supplied English library")
+    for line, canonical_line in zip_longest(supplied, canonical):
+        if line is None or canonical_line is None:
+            raise ValueError("conversion context and canonical context have different entry counts")
+        expected = decode(canonical_line)
+        if line != canonical_line:
+            raise ValueError(f"conversion context differs from canonical output: {expected['entry']['id']}")
+        yield expected
+
+
+def read_english(context, library, pin, corpus, xtask):
     manifest_raw = (library / "manifest.json").read_bytes()
     manifest = decode(manifest_raw)
     base = dict(manifest_sha256=sha(manifest_raw), content_version=manifest["content_version"],
                 schema_version=manifest["schema_version"])
     english = []
     compiled_pilot = set()
-    entries = coverage["entries"](library, manifest, pin)
-    by_id = {row["id"]: staged_digest(row) for row in entries}
-    with context.open(encoding="utf-8") as stream:
-        if decode(next(stream)) != {"base": base, "corpus_tag": pin["tag"]}:
-            raise ValueError("conversion context does not describe the supplied English library")
-        for line in stream:
-            row = decode(line)
+    command = [str(xtask.resolve())] if xtask else ["heavy", "cargo", "xtask"]
+    with (tempfile.TemporaryFile(mode="w+", encoding="utf-8") as canonical,
+          context.open(encoding="utf-8") as stream):
+        subprocess.run([*command, "language-pack", "conversion-context", str(library)],
+                       stdout=canonical, check=True)
+        canonical.seek(0)
+        rows = verified_context(stream, canonical, {"base": base, "corpus_tag": pin["tag"]})
+        for row in rows:
             entry = row["entry"]
             identity = entry["id"]
-            if by_id.pop(identity, None) != staged_digest(entry):
-                raise ValueError(f"conversion context and compiled entry differ: {identity}")
             headings = {index: anchor for anchor, index in row["headings"] if index is not None}
             if entry["kind"] in KINDS:
                 original = corpus[identity]
@@ -85,7 +99,7 @@ def read_english(context, library, pin, corpus):
                 english.append(dict(unit, edition=EDITION, anchor=anchor,
                                     english_sha256=row["english_sha256"],
                                     corpus_source_sha256=corpus.get(identity, {}).get("english_sha256")))
-    if by_id or compiled_pilot != corpus.keys():
+    if compiled_pilot != corpus.keys():
         raise ValueError("English inventories disagree on entry IDs")
     return base, sorted(english, key=lambda row: (row["english_id"], row["path"]))
 
@@ -296,6 +310,7 @@ def main():
         parser.add_argument("--" + name, type=Path, required=True)
     parser.add_argument("--pin", type=Path, default=Path("sources/corpus.toml"))
     parser.add_argument("--overrides", type=Path)
+    parser.add_argument("--xtask", type=Path, help="path to a trusted Cast Iron xtask executable")
     args = parser.parse_args()
     try:
         pin = tomllib.loads(args.pin.read_text())
@@ -305,7 +320,7 @@ def main():
         stage_manifest, staged = read_stage(args.stage, files, german)
         base = inventory["read_base"](args.base, include_pages=True)
         corpus, _ = inventory["read_corpus"](args.corpus, pin)
-        library, english = read_english(args.context, args.library, pin, corpus)
+        library, english = read_english(args.context, args.library, pin, corpus, args.xtask)
         raw_overrides = args.overrides.read_bytes() if args.overrides else b"{}"
         sources = source_rows(base, german, staged, stage_manifest["files"])
         english, sources = classify(english, sources, decode(raw_overrides), corpus, german, base)
@@ -321,7 +336,7 @@ def main():
             stream.flush()
             # Publish the complete report atomically and keep any previous output.
             os.link(stream.name, args.output)
-    except (OSError, KeyError, ValueError, StopIteration) as error:
+    except (OSError, KeyError, ValueError, subprocess.CalledProcessError) as error:
         parser.exit(1, f"mapping failed: {error}\n")
 
 

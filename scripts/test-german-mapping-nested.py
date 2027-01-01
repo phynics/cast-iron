@@ -1,4 +1,5 @@
 """Original fixtures for the offline German mapping ledger."""
+import io
 import json
 from pathlib import Path
 import runpy
@@ -91,6 +92,27 @@ class MappingTests(unittest.TestCase):
         self.assertEqual(sources[0]["reviewed_targets"][0]["english_sha256"], "compiled")
         with self.assertRaisesRegex(ValueError, "stale reviewed mapping"):
             classify(entries, sources, {"mappings": [dict(review, english_sha256="old")]}, corpus, german, base)
+
+    def test_context_rejects_changed_compiled_entry_digest(self):
+        self.check_context_change(english_sha256="stale-compiled-digest")
+
+    def test_context_rejects_changed_canonical_heading(self):
+        for headings in ([["changed-heading", 0]], [["sec-bell", 2]], [["sec-bell", False]]):
+            with self.subTest(headings=headings):
+                self.check_context_change(headings=headings)
+
+    def check_context_change(self, **changed):
+        header = {"base": {"manifest_sha256": "fixture"}, "corpus_tag": "v1.0.0"}
+        row = {"entry": {"id": "ref/silver-bell"}, "english_sha256": "compiled",
+               "headings": [["sec-bell", 0]]}
+
+        def stream(entry):
+            return io.StringIO(json.dumps(header) + "\n" + json.dumps(entry) + "\n")
+
+        verify = mapping["verified_context"]
+        self.assertEqual(list(verify(stream(row), stream(row), header)), [row])
+        with self.assertRaisesRegex(ValueError, "differs from canonical output: ref/silver-bell"):
+            list(verify(stream(dict(row, **changed)), stream(row), header))
 
     def test_stage_join_rejects_duplicate_missing_and_changed_values(self):
         pack, key, path = "pf1.items", "Silver Bell", "translations/pf1.items.json"
