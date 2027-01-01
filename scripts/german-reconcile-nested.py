@@ -21,6 +21,7 @@ BOOKS = {
     "PZO1132": "occult-adventures",
     "PZO1134": "ultimate-intrigue",
     "PZO1135": "horror-adventures",
+    "PZO1139": "book-of-the-damned",
     "PZO1140": "ultimate-wilderness",
 }
 KINDS = {"spell", "feat", "item", "class_option"}
@@ -54,6 +55,7 @@ def read_evidence(archive_path, wanted):
     import yaml
 
     result = {}
+    loader = getattr(yaml, "CSafeLoader", yaml.SafeLoader)
     with tarfile.open(archive_path, "r|*") as archive:
         for member in archive:
             parts = PurePosixPath(member.name).parts
@@ -65,14 +67,14 @@ def read_evidence(archive_path, wanted):
             record = f"{pack}.{parts[-1].removesuffix('.yaml').rsplit('.', 1)[-1]}"
             if record not in wanted:
                 continue
-            document = yaml.safe_load(archive.extractfile(member))
+            document = yaml.load(archive.extractfile(member), Loader=loader)
             if document["_key"] != "!items!" + record.rsplit(".", 1)[-1]:
                 raise ValueError(f"Foundry file and record ID differ: {record}")
             system = document.get("system", {})
             citations = [
                 dict(product=source["id"], publication=BOOKS.get(source["id"]),
                      page=str(source.get("pages") or ""))
-                for source in system.get("sources", [])
+                for source in system.get("sources") or []
             ]
             result[record] = dict(citations=citations, ability_type=system.get("abilityType"),
                                   classes=system.get("associations", {}).get("classes", []),
