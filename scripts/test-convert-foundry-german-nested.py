@@ -140,6 +140,7 @@ class Conversion(unittest.TestCase):
 
     def test_description_uses_a_verified_page_and_preserves_the_anchor(self):
         bulk = runpy.run_path(str(Path(__file__).with_name("german-convert-bulk-nested.py")))
+        pilot = bulk["PILOT"]
         records = {"fixture.rules.journal": {"pack": "fixture.rules", "title": "Rules",
                                               "category": "journal", "pages": {"bell": "Bell", "other": "Other"}}}
         target = {"english_id": "ref/lantern", "anchor": "glow"}
@@ -153,8 +154,8 @@ class Conversion(unittest.TestCase):
         context = {"headings": [], "entry": {
             "body": [{"t": "paragraph", "content": [text("1 note, see "), link("Bell", "glow"), text(".")]}],
             "fields": {"kind": "spell", "levels": [{"class": "Wizard", "level": 1}]}}}
-        content, _ = CONVERT["differences"]({"key": "Note"}, value, system, context, resolve)
-        self.assertEqual(list(CONVERT["links"](content["body"])), [("ref/lantern", "glow")])
+        content, _ = pilot["differences"]({"key": "Note"}, value, system, context, resolve)
+        self.assertEqual(list(pilot["links"](content["body"])), [("ref/lantern", "glow")])
         description = value["description"]
         for changed, reason in [
             (description.replace(".bell]", ".other]"), "no verified mapping"),
@@ -164,14 +165,14 @@ class Conversion(unittest.TestCase):
             (description.replace("1 Ton", "2 Töne"), "numeric discrepancy"),
         ]:
             with self.subTest(reason=reason):
-                content, issues = CONVERT["differences"](
+                content, issues = pilot["differences"](
                     {"key": "Note"}, value | {"description": changed}, system, context, resolve)
                 self.assertEqual(content, {"title": "Ton"})
                 self.assertTrue(any(reason in issue["reason"] for issue in issues))
 
         conflicting = unit[:2] + (target | {"anchor": "other"}, {})
         ambiguous = bulk["link_resolver"]([unit, conflicting], records, contexts)
-        content, issues = CONVERT["differences"]({"key": "Note"}, value, system, context, ambiguous)
+        content, issues = pilot["differences"]({"key": "Note"}, value, system, context, ambiguous)
         self.assertEqual(content, {"title": "Ton"})
         self.assertIn("ambiguous mappings", issues[0]["reason"])
 
