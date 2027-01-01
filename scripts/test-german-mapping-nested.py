@@ -1,0 +1,156 @@
+"""Original fixtures for the offline German mapping ledger."""
+import io
+import json
+from pathlib import Path
+import runpy
+import tempfile
+import unittest
+
+mapping = runpy.run_path(str(Path(__file__).with_name("german-mapping-nested.py")))
+classify = mapping["classify"]
+digest = mapping["staged_digest"]
+
+
+def english(identity, title="Silver Bell", kind="spell", path="entry", anchor=None, edition="PF1"):
+    return dict(english_id=f"ref/{identity}", title=title, kind=kind, path=path, anchor=anchor,
+                edition=edition, english_sha256="compiled", books=["fixture-book"])
+
+
+def source(key="Silver Bell", records=("pf1.spells.bell",), kind="spell", translated=True,
+           pack="pf1.spells", path="", edition="PF1"):
+    return dict(key=key, title=key, kind=kind, records=list(records), has_translation=translated,
+                pack=pack, source_path=f"translations/{pack}.json", path=path, edition=edition,
+                translation_sha256="translation", unit_sha256="unit")
+
+
+class MappingTests(unittest.TestCase):
+    def test_exact_typed_edge_works_in_both_directions(self):
+        spells = [english("bell"), english("feat-bell", kind="feat")]
+        sources = [source()]
+        classify(spells, sources, {}, {}, {}, {})
+        self.assertEqual([row["status"] for row in spells], ["provisional", "unmatched"])
+        self.assertEqual(sources[0]["status"], "provisional")
+        self.assertEqual(spells[0]["candidates"][0]["key"], "Silver Bell")
+        self.assertEqual(sources[0]["candidates"][0]["english_id"], "ref/bell")
+        self.assertEqual(sources[0]["books"], ["fixture-book"])
+        self.assertFalse(sources[0]["reviewed"])
+
+    def test_both_directions_keep_conflicts(self):
+        entries = [english("bell"), english("other-bell")]
+        sources = [source(), source(records=("pf1.spells.second",), path="/alternative")]
+        classify(entries, sources, {}, {}, {}, {})
+        self.assertEqual([row["status"] for row in entries + sources], ["conflict"] * 4)
+
+    def test_one_english_target_cannot_claim_two_source_keys(self):
+        entries = [english("bell")]
+        sources = [source(), source(records=("pf1.spells.second",), path="/alternative")]
+        classify(entries, sources, {}, {}, {}, {})
+        self.assertEqual([row["status"] for row in entries + sources], ["conflict"] * 3)
+
+    def test_reviewed_exclusion_is_preserved_without_a_candidate(self):
+        pack, key = "pf1.spells", "Silver Bell"
+        entries, sources = [english("bell")], [source()]
+        exclude = dict(pack=pack, key=key, evidence="Fixture printing differs")
+        classify(entries, sources, {"exclusions": [exclude]}, {}, {pack: {key: {}}}, {})
+        self.assertEqual(sources[0]["status"], "excluded")
+        self.assertEqual(sources[0]["evidence"], exclude["evidence"])
+        self.assertEqual(entries[0]["status"], "unmatched")
+        self.assertFalse(entries[0]["candidates"])
+
+    def test_kind_edition_and_weak_titles(self):
+        entries = [english("bell", title="Silver Bell II"), english("wrong-edition", edition="PF2")]
+        sources = [source(), source(key="Silver Bell II", kind="feat", pack="pf1.feats")]
+        classify(entries, sources, {}, {}, {}, {})
+        self.assertEqual([row["status"] for row in entries + sources], ["unmatched"] * 4)
+        self.assertEqual(entries[0]["leads"][0]["method"], "family")
+        self.assertFalse(entries[1]["leads"])
+
+    def test_anchored_section_and_missing_translation(self):
+        entry = english("rules", "Silver Bell", "rule", "body/2", "bell-on-use")
+        table = english("tables", "Stone Whistle", "table", "body/7")
+        sources = [source(kind="rule", pack="pf1.rules", path="/pages/Silver Bell", translated=False),
+                   source(key="Stone Whistle", kind="table", pack="pf1.roll-tables")]
+        classify([entry, table], sources, {}, {}, {}, {})
+        self.assertEqual(entry["status"], "missing_translation")
+        self.assertEqual(sources[0]["candidates"][0]["anchor"], "bell-on-use")
+        self.assertEqual(table["status"], "excluded")
+        self.assertFalse(sources[1]["candidates"])
+        self.assertEqual(sources[1]["leads"][0]["path"], "body/7")
+
+    def test_reviewed_overrides_keep_evidence_and_reject_stale_digests(self):
+        pack, key, record = "pf1.spells", "Silver Bell", "pf1.spells.bell"
+        value = {"name": "Fixture label"}
+        base = {record: dict(title=key, pack=pack, type="spell", category="items", record=record)}
+        german = {pack: {key: value}}
+        corpus = {"ref/bell": dict(kind="spell", english_sha256="original")}
+        review = dict(english_id="ref/bell", pack=pack, key=key, record=record,
+                      english_sha256="original", translation_sha256=digest(value), evidence="Fixture first printing")
+        entries, sources = [english("bell")], [source()]
+        classify(entries, sources, {"mappings": [review]}, corpus, german, base)
+        self.assertEqual([row["status"] for row in entries + sources], ["reviewed"] * 2)
+        self.assertEqual(sources[0]["reviewed"], [review])
+        self.assertEqual(sources[0]["reviewed_targets"][0]["english_sha256"], "compiled")
+        with self.assertRaisesRegex(ValueError, "stale reviewed mapping"):
+            classify(entries, sources, {"mappings": [dict(review, english_sha256="old")]}, corpus, german, base)
+
+    def test_context_rejects_changed_compiled_entry_digest(self):
+        self.check_context_change(english_sha256="stale-compiled-digest")
+
+    def test_context_rejects_changed_canonical_heading(self):
+        for headings in ([["changed-heading", 0]], [["sec-bell", 2]], [["sec-bell", False]]):
+            with self.subTest(headings=headings):
+                self.check_context_change(headings=headings)
+
+    def check_context_change(self, **changed):
+        header = {"base": {"manifest_sha256": "fixture"}, "corpus_tag": "v1.0.0"}
+        row = {"entry": {"id": "ref/silver-bell"}, "english_sha256": "compiled",
+               "headings": [["sec-bell", 0]]}
+
+        def stream(entry):
+            return io.StringIO(json.dumps(header) + "\n" + json.dumps(entry) + "\n")
+
+        verify = mapping["verified_context"]
+        self.assertEqual(list(verify(stream(row), stream(row), header)), [row])
+        with self.assertRaisesRegex(ValueError, "differs from canonical output: ref/silver-bell"):
+            list(verify(stream(dict(row, **changed)), stream(row), header))
+
+    def test_stage_join_rejects_duplicate_missing_and_changed_values(self):
+        pack, key, path = "pf1.items", "Silver Bell", "translations/pf1.items.json"
+        value = {"name": "Fixture label"}
+        files = {path: dict(pack=pack, sha256="file-digest", entries=1)}
+        german = {pack: {key: value}}
+        manifest = dict(schema_version=1, revision="11.5.2", archive_sha256=mapping["GERMAN_SHA"],
+                        files=[dict(source_path=path, pack=pack, sha256="file-digest", entry_count=1)])
+        row = dict(source_path=path, pack=pack, key=key, value=value, translation_sha256=digest(value))
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "manifest.json").write_text(json.dumps(manifest))
+            records = root / "records.jsonl"
+            line = json.dumps(row) + "\n"
+            records.write_text(line)
+            self.assertEqual(mapping["read_stage"](root, files, german)[1][path, key], row)
+            for bad_records in ("", line * 2, json.dumps(dict(row, value={"name": "Wrong"}))):
+                with self.subTest(bad_records=bad_records):
+                    records.write_text(bad_records)
+                    with self.assertRaises(ValueError):
+                        mapping["read_stage"](root, files, german)
+
+    def test_nested_units_keep_escaped_locations_and_no_payload(self):
+        key, pack, path = "Silver Bell", "pf1.rules", "translations/pf1.rules.json"
+        value = {"pages": {"A / B~C": {"name": "Fixture page", "text": "Fixture text"}},
+                 "actions": [{"conditionals": [{"name": "Fixture action"}]}]}
+        record = dict(record="pf1.rules.bell", pack=pack, title=key, category="journal", type="",
+                      pages={"page-id": "A / B~C"})
+        german = {"pf1.spells": {}, "pf1.feats": {}, pack: {key: value}}
+        staged = {(path, key): dict(value=value, translation_sha256=digest(value), issues=[])}
+        rows = mapping["source_rows"]({record["record"]: record}, german, staged,
+                                      [dict(pack=pack, source_path=path)])
+        by_path = {row["path"]: row for row in rows}
+        self.assertEqual(by_path[""]["exclusion"], "journal_container")
+        self.assertEqual(by_path["/pages/A ~1 B~0C"]["records"], ["pf1.rules.bell.page-id"])
+        self.assertEqual(by_path["/actions/0/conditionals/0/name"]["unit_sha256"], digest("Fixture action"))
+        self.assertNotIn("Fixture text", json.dumps(rows))
+
+
+if __name__ == "__main__":
+    unittest.main()
