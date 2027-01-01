@@ -418,11 +418,17 @@ impl Picker {
             let rules = spell::rules(page, id.clone());
             let label = {
                 let id = id.clone();
-                derive(move || match self.purpose.get_value() {
-                    Purpose::Slot(_) | Purpose::One { .. } => "Choose",
-                    _ if self.taken.with(|taken| taken.contains(&id)) => "Remove",
-                    Purpose::Book => "Record",
-                    Purpose::Known { .. } => "Add",
+                let language = use_ui_language();
+                derive(move || {
+                    let (english, german) = match self.purpose.get_value() {
+                        Purpose::Slot(_) | Purpose::One { .. } => ("Choose", "Auswählen"),
+                        _ if self.taken.with(|taken| taken.contains(&id)) => {
+                            ("Remove", "Entfernen")
+                        }
+                        Purpose::Book => ("Record", "Eintragen"),
+                        Purpose::Known { .. } => ("Add", "Hinzufügen"),
+                    };
+                    language.get().text(english, german).to_owned()
                 })
             };
             let choose = move |_| {
@@ -435,11 +441,7 @@ impl Picker {
                     ui("Back", "Zurück"),
                     on(move |_| page.sheets.close(Close::Done)),
                 ),
-                button(
-                    "btn btn-primary tool-sheet-end",
-                    derive(move || label.get().to_string()),
-                    on(choose),
-                ),
+                button("btn btn-primary tool-sheet-end", label, on(choose)),
             ];
             let title = page.title(&id);
             (page.sheets).frame(words(title), ().into_any(), vec![rules], foot)

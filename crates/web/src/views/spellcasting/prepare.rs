@@ -264,14 +264,31 @@ fn slot_form(page: Page) -> AnyView {
     let spell = page.title_of(target);
     let title = if own_slot { words(title) } else { words(spell) };
     let note = entry(
-        "Note",
-        "None",
+        ui("Note", "Notiz"),
+        ui("None", "Keine"),
         read(form, |form| form.notes.label.clone()),
         write(form, |form, label| form.notes.label = label),
     );
     let mut fields = Vec::new();
     if own_slot {
-        let kinds = SlotKind::ALL.iter().map(|kind| kind.label().to_string());
+        let language = use_ui_language();
+        let kinds = derive(move || {
+            let language = language.get();
+            SlotKind::ALL
+                .into_iter()
+                .enumerate()
+                .map(|(index, kind)| {
+                    let german = match kind {
+                        SlotKind::Standard => "Standard",
+                        SlotKind::Bonus => "Bonus",
+                        SlotKind::Domain => "Domäne",
+                        SlotKind::School => "Schule",
+                        SlotKind::Spirit => "Geist",
+                    };
+                    (index, language.text(kind.label(), german).to_owned())
+                })
+                .collect::<Vec<_>>()
+        });
         let kind = read(form, |form| {
             let kind = SlotKind::ALL
                 .iter()
@@ -282,7 +299,6 @@ fn slot_form(page: Page) -> AnyView {
             let kind = SlotKind::ALL.get(index).copied();
             form.notes.set_kind(kind.unwrap_or_default());
         });
-        let kinds = derive(move || kinds.clone().enumerate().collect());
         fields.push(choice(ui("Kind", "Art"), kinds, kind, set));
     } else if style == Some(Style::Known) {
         fields.push(
