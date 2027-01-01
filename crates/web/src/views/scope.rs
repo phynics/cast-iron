@@ -4,7 +4,9 @@
 
 use crate::facets::facet_label;
 use crate::route::Route;
+use crate::ui_language::UiLanguage;
 use crate::views::categories::{BOOK_MENU, applied_facets};
+use crate::views::discovery_language::{facet as ui_facet, translate as ui_text};
 use crate::views::icons;
 use cast_iron_schema::EntryKind;
 use cast_iron_schema::item_slots::OTHER_SLOT;
@@ -271,6 +273,35 @@ impl Scope {
     /// The scope as a name: `Feats`, `Combat feats`.
     pub fn label(&self) -> String {
         upper_first(&self.phrase())
+    }
+
+    pub(super) fn localized_label(&self, language: UiLanguage) -> String {
+        if language == UiLanguage::English {
+            return self.label();
+        }
+        let mut label = ui_text(language, self.kind.label()).to_owned();
+        if let Some(title) = &self.source_title {
+            label.push_str(" in ");
+            label.push_str(title);
+        }
+        let facets: Vec<String> = self
+            .facets
+            .iter()
+            .map(|(field, value)| {
+                if let Some(prefix) = numeric_facet_name(field)
+                    && !is_cantrips(field, value)
+                {
+                    return format!("{} {value}", ui_text(language, prefix));
+                }
+                let english = facet_label(field, value);
+                ui_facet(language, field, &english).to_owned()
+            })
+            .collect();
+        if !facets.is_empty() {
+            label.push_str(" · ");
+            label.push_str(&facets.join(", "));
+        }
+        label
     }
 
     /// The results page's count line with the scope named: `12 results in Combat feats`,

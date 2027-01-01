@@ -19,6 +19,7 @@ use crate::rating;
 use crate::revisions::EffectiveRevisions;
 use crate::route::{GroupKey, ListSort, Route, navigate, replace, use_route};
 use crate::row_parents;
+use crate::ui_language::{UiLanguage, use_ui_language};
 use crate::views::browse::{
     AzList, CHAIN_MARK_MIN, ChainMarks, FeatRowInfo, FeatRows, GROUP_THRESHOLD, LetterNav, RowTag,
     arranged, book_count_line, book_empty_line, browse_all_label, focus_first_filter,
@@ -28,6 +29,8 @@ use crate::views::browse::{
 };
 use crate::views::categories::{self, Lens, applied_facets};
 use crate::views::crumbs::{Crumb, Crumbs, book_route};
+use crate::views::discovery_language::label as ui_label;
+use crate::views::discovery_language::translate as ui_text;
 use crate::views::encounter::{Adding, Adds};
 use crate::views::icons;
 use crate::views::list_controls::{
@@ -70,7 +73,13 @@ pub(super) fn with_choices(applied: &Facets, field: &str, values: &[String]) -> 
 
 /// What the list says when no row is left: `No Combat feats match "xyz".` with a name, else `No
 /// Combat feats in your active books.` or `… in Core Rulebook.`
-pub fn empty_line(kind: EntryKind, applied: &Facets, name: &str, book: Option<&str>) -> String {
+pub fn empty_line(
+    language: UiLanguage,
+    kind: EntryKind,
+    applied: &Facets,
+    name: &str,
+    book: Option<&str>,
+) -> String {
     let scope = Scope {
         kind,
         facets: applied
@@ -81,12 +90,24 @@ pub fn empty_line(kind: EntryKind, applied: &Facets, name: &str, book: Option<&s
         source: None,
         source_title: None,
     };
-    let label = scope.phrase();
     let name = name.trim();
+    let of_books = applied.len() > scope.facets.len();
+    if language == UiLanguage::German {
+        let label = scope.localized_label(language);
+        if !name.is_empty() {
+            return format!("{label}: Keine Treffer für „{name}“.");
+        }
+        let books = book.unwrap_or(if of_books {
+            "den ausgewählten Büchern"
+        } else {
+            "deinen aktiven Büchern"
+        });
+        return format!("{label}: Keine Einträge in {books}.");
+    }
+    let label = scope.phrase();
     if !name.is_empty() {
         return format!("No {label} match \"{name}\".");
     }
-    let of_books = applied.len() > scope.facets.len();
     let books = book.unwrap_or(match of_books {
         true => "the chosen books",
         false => "your active books",
@@ -184,8 +205,8 @@ pub fn LiveList(
         facts.with(|loaded| match loaded {
             None => view! {
                 <div class="wide list-page">
-                    <h1 tabindex="-1">{title}</h1>
-                    <p class="muted list-count" role="status" aria-live="polite">"Loading…"</p>
+                    <h1 tabindex="-1">{ui_label(title)}</h1>
+                    <p class="muted list-count" role="status" aria-live="polite">{ui_label("Loading…")}</p>
                 </div>
             }
             .into_any(),
@@ -300,10 +321,16 @@ fn page(
     let wanted = Memo::new(move |_| name.with(|name| needle(name)));
     let narrowed = move || applied.with(|a| !a.is_empty()) || wanted.with(|n| !n.is_empty());
     let companions = Memo::new(move |_| applied.with(|a| animal_companion::is_list(kind, a)));
-    let title = move || match () {
-        () if adds => ADD_CREATURES,
-        () if companions.get() => animal_companion::LABEL,
-        () => kind.label(),
+    let interface_language = use_ui_language();
+    let title = move || {
+        let title = if adds {
+            ADD_CREATURES
+        } else if companions.get() {
+            animal_companion::LABEL
+        } else {
+            kind.label()
+        };
+        ui_text(interface_language.get(), title)
     };
     crate::views::util::effect(move || set_title(title()));
 
@@ -572,7 +599,7 @@ fn page(
         view! {
             <a class="page-link" href=route.href()>
                 <span>
-                    {label}
+                    {ui_label(label)}
                     {move || count.and_then(|loaded| loaded.get().flatten()).map(|n| view! {
                         <span class="list-related-count">
                             " "{fmt::count(n)}<span class="sr-only">" in active books"</span>
@@ -585,7 +612,7 @@ fn page(
     };
     let links = (!links.is_empty()).then(|| {
         let links = links.into_iter().map(&page_link).collect_view();
-        view! { <nav class="list-related" aria-label="Related lists">{links}</nav> }
+        view! { <nav class="list-related" aria-label=ui_label("Related lists")>{links}</nav> }
     });
     let companion_rules = {
         let overview = animal_companion::overview_id();
@@ -597,10 +624,13 @@ fn page(
     };
 
     // ---- the count line ----
-    let all_label = if creatures {
-        "Reset filters".to_string()
-    } else {
-        format!("Show all {}", kind.label().to_lowercase())
+    let all_label = move || match (interface_language.get(), creatures) {
+        (language, true) => ui_text(language, "Reset filters").to_string(),
+        (UiLanguage::English, false) => format!("Show all {}", kind.label().to_lowercase()),
+        (UiLanguage::German, false) => format!(
+            "Alle {} anzeigen",
+            ui_text(UiLanguage::German, kind.label())
+        ),
     };
     // The order is no filter, so it stays.
     let all_href = Signal::derive({
@@ -615,7 +645,6 @@ fn page(
         }
     });
     let count_line = {
-        let all_label = all_label.clone();
         let in_book = book.is_some();
         move || {
             let narrowed = narrowed();
@@ -623,9 +652,21 @@ fn page(
                 if stats.is_some_and(|s| s.error().is_some()) {
                     return ().into_any();
                 }
-                return "Loading…".into_any();
+                return ui_label("Loading…").into_any();
             };
-            let line = if companions.get() {
+            let line = if interface_language.get() == UiLanguage::German {
+                let (one, many) = categories::count_noun(kind);
+                let total = fmt::pluralize(
+                    total,
+                    ui_text(UiLanguage::German, one),
+                    ui_text(UiLanguage::German, many),
+                );
+                if narrowed {
+                    format!("{} von {total}", fmt::count(count))
+                } else {
+                    total
+                }
+            } else if companions.get() {
                 fmt::pluralize(count, "animal companion", "animal companions")
             } else if in_book {
                 book_count_line(kind, count, total, narrowed)
@@ -639,9 +680,9 @@ fn page(
             let show_all = (if creatures { applied.with(|a| !a.is_empty()) } else {narrowed && count > 0}).then(|| {
                 view! {
                     " · "
-                    <a class="count-action" href=move || all_href.get() aria-label=all_label.clone()
+                    <a class="count-action" href=move || all_href.get() aria-label=all_label
                         on:click=focus_heading_later>
-                        {if creatures { "Reset filters" } else if companions.get() { "All class options" } else { "Show all" }}
+                        {ui_label(if creatures { "Reset filters" } else if companions.get() { "All class options" } else { "Show all" })}
                     </a>
                 }
             });
@@ -777,8 +818,14 @@ fn page(
                     kind,
                     total,
                     book.as_deref(),
-                    &empty_line(kind, &applied, &name, book.as_deref()),
-                    &all_label,
+                    &empty_line(
+                        interface_language.get(),
+                        kind,
+                        &applied,
+                        &name,
+                        book.as_deref(),
+                    ),
+                    &all_label(),
                     &all_href.get(),
                 );
             }
@@ -922,10 +969,16 @@ fn page(
     };
 
     // ---- the page ----
+    let remove_filter = move |title: &str| {
+        let label = interface_language
+            .get()
+            .text("Remove filter", "Filter entfernen");
+        format!("{label}: {title}")
+    };
     let pill = book.clone().map(|title| {
         view! {
             <div class="book-filter">
-                <FilterPill label=title.clone() name=format!("Remove filter: {title}")
+                <FilterPill label=title.clone() name=remove_filter(&title)
                     on_remove=Callback::new(move |()| {
                         request_filter_focus();
                         navigate(&route.get_untracked().with_source(None));
@@ -942,7 +995,7 @@ fn page(
                 .map_or_else(|| class.to_string(), |stub| stub.title.clone());
             Some(view! {
                 <div class="book-filter">
-                    <FilterPill label=title.clone() name=format!("Remove filter: {title}")
+                    <FilterPill label=title.clone() name=remove_filter(&title)
                         on_remove=Callback::new(move |()| {
                             let mut next = route.get_untracked();
                             if let Route::BrowseKind { facets, .. } = &mut next {
@@ -955,8 +1008,15 @@ fn page(
             })
         }
     };
-    let notice = unknown
-        .then(|| view! { <p class="notice" role="status">{unknown_source_notice(kind)}</p> });
+    let notice = unknown.then(|| view! {
+        <p class="notice" role="status">{move || match interface_language.get() {
+            UiLanguage::English => unknown_source_notice(kind),
+            UiLanguage::German => {
+                let kinds = ui_text(UiLanguage::German, kind.label());
+                format!("Dieses Buch fehlt in deiner Bibliothek. Die Liste zeigt daher alle {kinds}.")
+            }
+        }}</p>
+    });
     let revision_note = revisions
         .as_ref()
         .and_then(|state| state.rows().removed_note())
@@ -1132,6 +1192,10 @@ fn tags(
 
 /// The rows of a short kind under headings by its field. A book that all rows of a group share
 /// stands once, in the heading.
+fn facet_heading(field: &str, label: &str) -> String {
+    crate::views::discovery_language::facet(use_ui_language().get(), field, label).to_owned()
+}
+
 fn grouped_view(
     kind: EntryKind,
     field: &'static str,
@@ -1172,7 +1236,7 @@ fn grouped_view(
             view! {
                 <section class="letter-group" aria-labelledby=labelled>
                     <h2 class="letter-head" id=heading>
-                        {label}{book.map(|book| view! { " "<span class="letter-count">{book}</span> })}
+                        {facet_heading(field, &label)}{book.map(|book| view! { " "<span class="letter-count">{book}</span> })}
                     </h2>
                     <AzList kind base=Route::browse_kind(kind) groups=Vec::new() stubs
                         source_titles=books show_source=!shared parents=None selected=None focus=false />
@@ -1205,7 +1269,7 @@ pub(super) fn sort_select(
     let options = std::iter::once(&ListSort::Name)
         .chain(orders)
         .map(|&order| {
-            let label = sort_label(order, orders);
+            let label = ui_label(sort_label(order, orders));
             view! {
                 <option value=order.slug().unwrap_or("") selected=move || sort.get() == order>
                     {label}
@@ -1215,7 +1279,7 @@ pub(super) fn sort_select(
         .collect_view();
     view! {
         <label class="select-field list-sort">
-            <span>"Sort"</span>
+            <span>{ui_label("Sort")}</span>
             <select prop:value=move || sort.get().slug().unwrap_or("")
                 on:change=move |ev| on_change(ListSort::parse(&event_target_value(&ev)))>
                 {options}
@@ -1263,11 +1327,21 @@ fn empty_view(
     all_href: &str,
 ) -> AnyView {
     if let Some(book) = book.filter(|_| total == 0) {
+        let (line, browse) = match use_ui_language().get() {
+            UiLanguage::English => (book_empty_line(kind, book), browse_all_label(kind)),
+            UiLanguage::German => {
+                let kinds = ui_text(UiLanguage::German, kind.label());
+                (
+                    format!("{kinds}: Keine Einträge in {book}."),
+                    format!("Alle {kinds} anzeigen"),
+                )
+            }
+        };
         return view! {
-            <p>{book_empty_line(kind, book)}</p>
+            <p>{line}</p>
             <p class="empty-actions">
                 <a class="count-action" href=Route::browse_kind(kind).href()>
-                    {browse_all_label(kind)}
+                    {browse}
                 </a>
             </p>
         }
@@ -1280,7 +1354,7 @@ fn empty_view(
                 {all_label.to_string()}
             </a>
             " · "
-            <a class="count-action" href=Route::books_manage().href()>"Manage books"</a>
+            <a class="count-action" href=Route::books_manage().href()>{ui_label("Manage books")}</a>
         </p>
     }
     .into_any()
@@ -1362,29 +1436,35 @@ mod tests {
         let combat = vec![facet("feat_type", "Combat")];
         let two = vec![facet("feat_type", "Combat"), facet("feat_type", "Teamwork")];
         assert_eq!(
-            empty_line(kind, &combat, "", None),
+            empty_line(UiLanguage::English, kind, &combat, "", None),
             "No Combat feats in your active books."
         );
         assert_eq!(
-            empty_line(kind, &two, " xyz ", None),
+            empty_line(UiLanguage::English, kind, &two, " xyz ", None),
             "No Combat or Teamwork feats match \"xyz\"."
         );
         assert_eq!(
-            empty_line(kind, &vec![], "xyz", None),
+            empty_line(UiLanguage::English, kind, &vec![], "xyz", None),
             "No feats match \"xyz\"."
         );
         assert_eq!(
-            empty_line(kind, &combat, "", Some("Core Rulebook")),
+            empty_line(
+                UiLanguage::English,
+                kind,
+                &combat,
+                "",
+                Some("Core Rulebook")
+            ),
             "No Combat feats in Core Rulebook."
         );
         let book = vec![facet("feat_type", "Combat"), facet("book", "core-rulebook")];
         assert_eq!(
-            empty_line(kind, &book, "", None),
+            empty_line(UiLanguage::English, kind, &book, "", None),
             "No Combat feats in the chosen books."
         );
         let cheap = vec![facet("price_band", "0-1")];
         assert_eq!(
-            empty_line(EntryKind::Item, &cheap, "xyz", None),
+            empty_line(UiLanguage::English, EntryKind::Item, &cheap, "xyz", None),
             "No items priced up to 1 gp match \"xyz\"."
         );
     }

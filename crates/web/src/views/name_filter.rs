@@ -6,6 +6,8 @@
 //! already shows.
 
 use crate::route::{Route, is_leaving, replace, use_route};
+use crate::ui_language::use_ui_language;
+use crate::views::discovery_language::translate as ui_text;
 use crate::views::util::Shared;
 use leptos::prelude::*;
 
@@ -119,6 +121,8 @@ pub(super) fn name_input(
     text: Signal<String>,
     on_name: Callback<String>,
 ) -> AnyView {
+    let language = use_ui_language();
+    let label = move || ui_text(language.get(), &label).to_owned();
     view! {
         <form class="search-form list-filter" role="search" on:submit=|ev| ev.prevent_default()>
             <label class="sr-only" for="list-filter">{label.clone()}</label>

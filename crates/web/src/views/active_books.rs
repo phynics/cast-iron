@@ -22,10 +22,12 @@ use crate::book_presets::{self, Change, Preset};
 use crate::focus_guard::{FocusTicket, Verdict, focus_by_id};
 use crate::library::{Library, Planned, use_library};
 use crate::route::{self, Route, replace, use_route};
+use crate::ui_language::{UiLanguage, use_ui_language};
 use crate::views::book_find::{self, Find, Page as FindPage};
 use crate::views::book_series::{adventure_sections, display_title};
 use crate::views::book_tier::Tier;
 use crate::views::browse::{BookListEntry, book_groups, book_rows};
+use crate::views::discovery_language::{label as ui_label, translate as ui_text};
 use crate::views::icons;
 use crate::views::share_set::share_parts;
 use crate::views::spellcasting::plain_click;
@@ -527,7 +529,7 @@ impl Group {
                 <a class="tool-row-name" href=href aria-labelledby=named aria-describedby=described
                     aria-current=move || (open.get() == Some(tier)).then_some("true")
                     on:click=move |event| open_part(&event, &to)>
-                    <span id=name_id>{tier.label()}</span>
+                    <span id=name_id>{ui_label(tier.label())}</span>
                     <small id=count_id>{move || some_of(active.get(), total)}</small>
                 </a>
                 <input type="checkbox" class="tool-switch" id=switch_id
@@ -670,6 +672,7 @@ fn found_books(
 /// Manage books: the presets, the groups and sharing, and the books of one group.
 #[component]
 pub fn ActiveBooks() -> impl IntoView {
+    let language = use_ui_language();
     set_title("Manage books");
     let library = use_library();
     let panel = Panel {
@@ -755,9 +758,14 @@ pub fn ActiveBooks() -> impl IntoView {
     };
     let find_name = {
         let group_of = group_of.clone();
-        move || match page.get().and_then(&group_of) {
-            Some(group) => format!("Find in {} books", crate::fmt::count(group.total())),
-            None => "Find a book".to_string(),
+        move || match (language.get(), page.get().and_then(&group_of)) {
+            (UiLanguage::English, Some(group)) => {
+                format!("Find in {} books", crate::fmt::count(group.total()))
+            }
+            (UiLanguage::German, Some(group)) => {
+                format!("In {} Büchern suchen", crate::fmt::count(group.total()))
+            }
+            (language, None) => ui_text(language, "Find a book").to_string(),
         }
     };
     let books = {
@@ -790,7 +798,7 @@ pub fn ActiveBooks() -> impl IntoView {
                 {move || live.get().map(|recent| recent.text)}
                 {move || live.get().is_some_and(|recent| recent.has_undo()).then(|| {
                     let panel = panel.clone();
-                    view! { <button type="button" class="text-btn" on:click=move |_| panel.undo()>"Undo"</button> }
+                    view! { <button type="button" class="text-btn" on:click=move |_| panel.undo()>{ui_label("Undo")}</button> }
                 })}
             </p>
         }
@@ -798,11 +806,16 @@ pub fn ActiveBooks() -> impl IntoView {
     let undo_of_page = undo_line(Box::new(move || page.get().is_some()));
     let undo_of_groups = undo_line(Box::new(move || page.get().is_none()));
     let error = panel.error;
-    let title = move || page.get().map_or("Manage books", Tier::label);
+    let title = move || {
+        ui_text(
+            language.get(),
+            page.get().map_or("Manage books", Tier::label),
+        )
+    };
     let back = move || {
         page.get().is_some().then(|| {
             view! {
-                <a class="manage-back" href=Route::books_manage().href() aria-label="Manage books"
+                <a class="manage-back" href=Route::books_manage().href() aria-label=ui_label("Manage books")
                     on:click=move |event| {
                         // The groups are the entry before, unless the reader came here another way.
                         if plain_click(&event) && route::layer_level(OPENED_FROM_BOOKS) > 1 {
@@ -825,7 +838,7 @@ pub fn ActiveBooks() -> impl IntoView {
                     <h1 id=PAGE_HEADING tabindex="-1">{title}</h1>
                     <p class="muted books-count" aria-live="polite">{move || some_of(active.get(), total)}" active"</p>
                 </div>
-                <button type="button" class="text-btn" on:click=move |_| done()>"Done"</button>
+                <button type="button" class="text-btn" on:click=move |_| done()>{ui_label("Done")}</button>
             </div>
             {share.question}
             {move || error.get().map(|message| view! { <p class="error" role="alert">{message}</p> })}
@@ -837,11 +850,11 @@ pub fn ActiveBooks() -> impl IntoView {
                 </div>
                 <div class="manage-sets" hidden=hides_sets>
                     <section aria-labelledby=PRESETS_HEADING>
-                        <h2 id=PRESETS_HEADING tabindex="-1">"Presets"</h2>
+                        <h2 id=PRESETS_HEADING tabindex="-1">{ui_label("Presets")}</h2>
                         {presets}
                     </section>
                     <section aria-labelledby="groups-heading">
-                        <h2 id="groups-heading">"Books"</h2>
+                        <h2 id="groups-heading">{ui_label("Books")}</h2>
                         <ul class="tool-rows">{group_rows}</ul>
                         {undo_of_groups}
                     </section>

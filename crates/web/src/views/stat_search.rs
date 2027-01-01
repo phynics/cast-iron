@@ -102,8 +102,11 @@ impl Scope {
 
     pub fn field(self, name: Memo<String>) -> AnyView {
         let scope = segments(
-            "Search creatures by",
-            &["Name", "Stat block"],
+            crate::ui_language::words("Search creatures by", "Kreaturen suchen nach"),
+            &[
+                crate::ui_language::words("Name", "Name"),
+                crate::ui_language::words("Stat block", "Statblock"),
+            ],
             derive(move || usize::from(self.active.get())),
             on(move |index| self.switch(index == 1)),
         );
@@ -128,7 +131,7 @@ impl Scope {
         (!self.active.get() && self.wanted.with(|n| !n.is_empty())).then(|| {
             view! {
                 <button type="button" class="count-action" on:click=move |_| self.switch(true)>
-                    "Search stat blocks"
+                    {crate::ui_language::label("Search stat blocks", "Statblöcke durchsuchen")}
                 </button>
             }
             .into_any()

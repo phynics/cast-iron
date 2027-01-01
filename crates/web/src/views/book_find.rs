@@ -18,6 +18,7 @@ use crate::route::{Route, is_leaving, replace, use_route};
 use crate::views::book_series::display_title;
 use crate::views::book_tier::Tier;
 use crate::views::browse::BookListEntry;
+use crate::views::discovery_language::label as ui_label;
 use crate::views::filter_menu::focus_without_scroll;
 use crate::views::icons;
 use crate::views::util::Shared;
@@ -204,10 +205,11 @@ impl Find {
 
     /// The labelled field of Books.
     pub fn field(self) -> AnyView {
-        let input = self.input("Title or series");
+        let title = ui_label("Title or series");
+        let input = self.input(move || title().to_owned());
         view! {
             <div class="book-find">
-                <label for=FIELD_ID>"Find a book"</label>
+                <label for=FIELD_ID>{ui_label("Find a book")}</label>
                 {input}
             </div>
         }
@@ -258,16 +260,26 @@ impl Find {
     /// The status line under the field. It is always in the page, so a screen reader announces
     /// the text that appears in it; `found` is the number of matching books.
     pub fn status(self, found: impl Fn() -> usize + Send + Sync + 'static) -> AnyView {
+        let language = crate::ui_language::use_ui_language();
         view! {
             <p class="status book-find-status" role="status" class:book-find-on=move || self.active()>
-                {move || self.active().then(|| status_line(found(), &self.text.get()))}
+                {move || self.active().then(|| {
+                    let n = found();
+                    let text = self.text.get();
+                    let text = text.trim();
+                    match (language.get(), n) {
+                        (crate::ui_language::UiLanguage::English, _) => status_line(n, text),
+                        (_, 0) => format!("Keine Bücher für „{text}“ gefunden."),
+                        (_, _) => format!("{} für „{text}“", fmt::pluralize(n, "Buch", "Bücher")),
+                    }
+                })}
                 {move || self.active().then(|| view! {
                     " "
                     <button type="button" class="count-action"
                         on:click=move |_| {
                             self.clear();
                             focus_without_scroll(FIELD_ID);
-                        }>"Clear"</button>
+                        }>{ui_label("Clear")}</button>
                 })}
             </p>
         }

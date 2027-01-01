@@ -24,6 +24,7 @@ version = "1.9.0"
 corpus = "v1.2.10"
 app = [
   "Read translated paragraphs alongside the original statistics and quotations in local language packs.",
+  "Search, browse books and categories, and use filters and sorting with the German interface.",
   "Install and manage a local rules language pack offline from Reading settings.",
   "Read common spell statistics and distance units in German when German rules are selected.",
   "Preview provisional translations from a local pack with an optional switch in Reading settings.",
