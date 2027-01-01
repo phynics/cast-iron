@@ -59,7 +59,7 @@ class Composition(unittest.TestCase):
         meta.update(overrides)
         directory = self.root / (name or source)
         (directory / "records").mkdir(parents=True)
-        (directory / "pack.toml").write_text('format_version = 1\nlocale = "de"\n[notices]\n'
+        (directory / "pack.toml").write_text('format_version = 1\nlocale = "de"\nrevision = "fixture"\n[notices]\n'
                                              + PILOT["toml_lines"](notices))
         (directory / "records" / "entry.translation").write_text(
             "+++\n" + PILOT["toml_lines"](meta) + "+++\n" + PILOT["dump"](content))
