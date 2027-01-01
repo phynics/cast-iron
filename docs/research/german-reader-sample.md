@@ -1,7 +1,7 @@
 # Local German reader acceptance sample
 
 This v2 sample uses original German fixture text written against the Core entries in the
-Cast Iron Data v1.2.2 pin (`87ffd701b687fe3e5b1e4c65af32c6d818720fa4`). The record headers
+Cast Iron Data v1.2.10 pin (`c43b797af173607576e31ae043b9140f6073e402`). The record headers
 pin the exact English review digests. The fixture compiler checks these digests against the supplied
 English library. Review any changed entry before updating its digest. A stale record cannot contribute
 an overlay. The sample is for explicit local acceptance and carries its own offline notice.

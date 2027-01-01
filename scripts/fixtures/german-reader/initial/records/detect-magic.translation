@@ -6,7 +6,7 @@ edition = "original local acceptance fixture"
 rights_basis = "original"
 notice = "original"
 review = "draft"
-english_sha256 = "fe7bfcf9d8af0c6c363ae088aeab5073e4bd0baa65b115d30c39a3b4d86fb10d"
+english_sha256 = "a4ff6515cdf8ac36f4f7a99193167b8d49b5d2ee18abb4c9bc0cf985b81d07db"
 +++
 {
   "title": "Entwurf: Magiegespür"
