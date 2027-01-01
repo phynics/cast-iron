@@ -175,8 +175,9 @@ fn reading_rows() -> AnyView {
     rows(vec![
         segments_noted("Theme", "", true, &themes, theme, set_theme),
         segments_noted("Spell rows", "", true, &densities, density, set_density),
+        view! { <crate::ui_language::LanguageChoice /> }.into_any(),
         language,
-        Row::link("Books", Route::books_manage().href())
+        Row::link(crate::ui_language::words("Books", "Bücher"), Route::books_manage().href())
             .value(books)
             .view(),
     ])
