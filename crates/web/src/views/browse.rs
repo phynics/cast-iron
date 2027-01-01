@@ -10,6 +10,7 @@ use crate::library::{Library, use_library};
 use crate::revisions::EffectiveRevisions;
 use crate::route::{self, GroupKey, Route, use_route};
 use crate::row_parents::{self, ParentMap};
+use crate::ui_language::{UiLanguage, use_ui_language};
 use crate::views::active_books::{
     MANAGE_LINK_ID, focus_after_frame, open_from_books, take_link_focus,
 };
@@ -19,6 +20,9 @@ use crate::views::book_series::{
 };
 use crate::views::book_tier::{Tier, group_is_open, remember_group};
 use crate::views::categories;
+use crate::views::discovery_language::{
+    group_heading as ui_group_heading, label as ui_label, translate as ui_text,
+};
 use crate::views::encounter::Adds;
 use crate::views::icons;
 use crate::views::list_controls::GroupJump;
@@ -475,7 +479,7 @@ fn book_row(row: BookListEntry, library: Library) -> AnyView {
                         {meta}
                         {move || (!is_active()).then(|| view! {
                             <span class="book-meta-sep" aria-hidden="true">" · "</span>
-                            <span class="tag book-inactive">"Inactive"</span>
+                            <span class="tag book-inactive">{ui_label("Inactive")}</span>
                         })}
                     </span>
                 </span>
@@ -845,7 +849,7 @@ fn adventure_tier_section(
                         }
                     }>
                     {icons::tier_chevron()}
-                    <span class="tier-name">{label}</span>
+                    <span class="tier-name">{ui_label(label)}</span>
                     <span class="tier-active">{count_text}</span>
                 </button>
             </h2>
@@ -929,7 +933,8 @@ pub(crate) fn book_rows(library: &Library) -> Vec<BookListEntry> {
 /// checkboxes and the presets live on Manage books.
 #[component]
 pub fn Books() -> impl IntoView {
-    set_title("Books");
+    let language = use_ui_language();
+    crate::views::util::effect(move || set_title(ui_text(language.get(), "Books")));
     let library = use_library();
     // Back from Manage books lands here: Done asks for focus on the link it was left from.
     if take_link_focus() {
@@ -952,7 +957,15 @@ pub fn Books() -> impl IntoView {
             .count();
         let books = book_presets::books_of(sources);
         let preset = book_presets::matching(&books, |id| count_library.book_active(id));
-        book_presets::count_line(active, total, Some(book_presets::name_or_custom(preset)))
+        let preset = book_presets::name_or_custom(preset);
+        match language.get() {
+            UiLanguage::English => book_presets::count_line(active, total, Some(preset)),
+            UiLanguage::German => format!(
+                "{} von {} Büchern aktiv · {preset}",
+                fmt::count(active),
+                fmt::count(total)
+            ),
+        }
     };
     // The rows of a closed group are built when it opens, so a mount builds one group's rows.
     let row_library = library.clone();
@@ -990,7 +1003,7 @@ pub fn Books() -> impl IntoView {
     let found = move || matched.get().map_or(0, |ids| ids.len());
     view! {
         <div class="wide">
-            <h1>"Books"</h1>
+            <h1>{ui_label("Books")}</h1>
             {move || removed().then(|| view! {
                 <p class="notice" role="status" data-testid="book-removed">{BOOK_REMOVED_LINE}</p>
             })}
@@ -999,7 +1012,7 @@ pub fn Books() -> impl IntoView {
                 {find.field()}
                 <a class="page-link" id=MANAGE_LINK_ID href=Route::books_manage().href()
                     on:click=open_from_books>
-                    <span>"Manage books"</span>
+                    <span>{ui_label("Manage books")}</span>
                     {icons::chevron_right_large()}
                 </a>
             </div>
@@ -1105,7 +1118,7 @@ fn group_section(
                         remember(next);
                     }>
                     {icons::tier_chevron()}
-                    <span class="tier-name">{label}</span>
+                    <span class="tier-name">{ui_label(label)}</span>
                     <span class="tier-active">{count_text}</span>
                 </button>
             </h2>
@@ -1288,6 +1301,7 @@ pub(crate) fn LetterNav(
     keys: Vec<GroupKey>,
     selected: Option<GroupKey>,
 ) -> impl IntoView {
+    let language = use_ui_language();
     let nav_label = match keys.first() {
         Some(GroupKey::Rating(_)) => "Jump to challenge rating",
         Some(GroupKey::Price(_)) => "Jump to price",
@@ -1321,8 +1335,22 @@ pub(crate) fn LetterNav(
     let links = keys
         .into_iter()
         .map(|key| {
-            let label = key.short();
-            let jump_label = key.heading();
+            let text = key.short();
+            let label = move || {
+                if text == "None" {
+                    language.get().text("None", "Ohne").to_owned()
+                } else {
+                    text.clone()
+                }
+            };
+            let jump_label = move || {
+                let language = language.get();
+                format!(
+                    "{} {}",
+                    language.text("Jump to", "Springe zu"),
+                    ui_group_heading(language, key)
+                )
+            };
             let href = base.with_group(Some(key)).href();
             let current = Some(key) == selected;
             if current {
@@ -1332,7 +1360,7 @@ pub(crate) fn LetterNav(
                             class="letter-btn"
                             href=href
                             aria-current="true"
-                            aria-label=format!("Jump to {jump_label}")
+                            aria-label=jump_label
                         >{label}</a>
                     </li>
                 }
@@ -1340,7 +1368,7 @@ pub(crate) fn LetterNav(
             } else {
                 view! {
                     <li>
-                        <a class="letter-btn" href=href aria-label=format!("Jump to {jump_label}")>
+                        <a class="letter-btn" href=href aria-label=jump_label>
                             {label}
                         </a>
                     </li>
@@ -1350,7 +1378,7 @@ pub(crate) fn LetterNav(
         })
         .collect_view();
     view! {
-        <nav class="letter-nav" aria-label=nav_label>
+        <nav class="letter-nav" aria-label=ui_label(nav_label)>
             <ul>{links}</ul>
         </nav>
     }
@@ -1667,13 +1695,21 @@ pub(crate) fn AzList(
         });
     }
 
+    let language = use_ui_language();
     let rows_for = Shared::new(rows_for);
     let sections = groups
         .iter()
         .map(|(key, indices)| {
             let n = indices.len();
-            let count = kind_count_line(kind, n);
-            let label = key.heading();
+            let language = language.get();
+            let count = match language {
+                UiLanguage::English => kind_count_line(kind, n),
+                UiLanguage::German => {
+                    let (one, many) = categories::count_noun(kind);
+                    fmt::pluralize(n, ui_text(language, one), ui_text(language, many))
+                }
+            };
+            let label = ui_group_heading(language, *key);
             let dom_id = key.dom_id();
             let fit = adds.as_ref().and_then(|adds| adds.heading(*key));
             // The number says enough beside the letter, and a screen reader hears what it counts.
@@ -1865,7 +1901,7 @@ pub fn BrowseSource(id: String, #[prop(optional)] bare: bool) -> impl IntoView {
                 >
                     <summary>
                         {icons::chevron_right("disclosure-chevron")}
-                        <span class="tile-name">{kind.label()}</span>
+                        <span class="tile-name">{ui_label(kind.label())}</span>
                         <span class="tile-count">{fmt::count(n)}</span>
                     </summary>
                     {move || opened.get().then(|| {
@@ -1889,7 +1925,7 @@ pub fn BrowseSource(id: String, #[prop(optional)] bare: bool) -> impl IntoView {
         <h1>{source.title.clone()}</h1>
         <p class="muted" data-testid="source-count">{count}</p>
         {copyright.map(|line| view! { <p class="copyright">{line}</p> })}
-        <p class="muted"><a href=Route::Legal.href()>"Legal and attribution"</a></p>
+        <p class="muted"><a href=Route::Legal.href()>{ui_label("Legal and attribution")}</a></p>
         <div class="kind-groups">{groups}</div>
         </div>
     }
@@ -2036,6 +2072,7 @@ mod tests {
         assert_eq!(narrowed_count_line(EntryKind::Feat, 1, 1), "1 of 1 feat");
         assert_eq!(
             crate::views::live_list::empty_line(
+                UiLanguage::English,
                 EntryKind::Feat,
                 &vec![facet("feat_type", "Combat")],
                 "",
@@ -2045,6 +2082,7 @@ mod tests {
         );
         assert_eq!(
             crate::views::live_list::empty_line(
+                UiLanguage::English,
                 EntryKind::Feat,
                 &vec![facet("feat_type", "armor mastery")],
                 "",
@@ -2054,6 +2092,7 @@ mod tests {
         );
         assert_eq!(
             crate::views::live_list::empty_line(
+                UiLanguage::English,
                 EntryKind::Creature,
                 &vec![facet("creature_type", "dragon"), facet("cr", "1/8")],
                 "",
@@ -2063,6 +2102,7 @@ mod tests {
         );
         assert_eq!(
             crate::views::live_list::empty_line(
+                UiLanguage::English,
                 EntryKind::Spell,
                 &vec![facet("spell_level", "5")],
                 "",
@@ -2072,6 +2112,7 @@ mod tests {
         );
         assert_eq!(
             crate::views::live_list::empty_line(
+                UiLanguage::English,
                 EntryKind::Spell,
                 &vec![facet("spell_level", "0")],
                 "",
@@ -2286,6 +2327,7 @@ mod tests {
         assert_eq!(kind_count_line(EntryKind::Item, 8151), "8,151 items");
         assert_eq!(
             crate::views::live_list::empty_line(
+                UiLanguage::English,
                 EntryKind::Item,
                 &vec![facet("item_category", "Rods")],
                 "",
@@ -2295,6 +2337,7 @@ mod tests {
         );
         assert_eq!(
             crate::views::live_list::empty_line(
+                UiLanguage::English,
                 EntryKind::Spell,
                 &vec![facet("school", "evocation")],
                 "",

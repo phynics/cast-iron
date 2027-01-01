@@ -3,6 +3,8 @@
 use super::{live_list::LoadedFacets, share_entry, share_set::page_address};
 use crate::focus_guard::focus_by_id;
 use crate::route::{self, Route};
+use crate::ui_language::{UiLanguage, use_ui_language};
+use crate::views::discovery_language::{label as ui_label, translate as ui_text};
 use crate::{habitat, rating, store};
 use cast_iron_schema::EntryKind;
 use leptos::prelude::*;
@@ -141,6 +143,7 @@ enum Editor {
 }
 
 fn editor(target: Editor, cancel: Callback<()>, done: Callback<Vec<Saved>>) -> AnyView {
+    let language = use_ui_language();
     let input = NodeRef::<leptos::html::Input>::new();
     let busy = RwSignal::new(false);
     let error = RwSignal::new("");
@@ -193,23 +196,26 @@ fn editor(target: Editor, cancel: Callback<()>, done: Callback<Vec<Saved>>) -> A
                     });
                 }
             }>
-            <label>"Search name"
+            <label>{ui_label("Search name")}
                 <input type="text" node_ref=input autocomplete="off" required maxlength="100"
                     aria-describedby=note_id prop:value=initial />
             </label>
-            <small class="hint" id=note_id>{BACKUP_NOTE}</small>
+            <small class="hint" id=note_id>{crate::ui_language::label(BACKUP_NOTE, "Gespeicherte Suchen bleiben in diesem Browserprofil. Sie sind in Sicherungen nicht enthalten.")}</small>
             <div class="actions">
                 <button class="btn btn-primary" disabled=move || busy.get() type="submit">
-                    {if old.is_some() { "Rename" } else { "Save" }}
+                    {crate::ui_language::label(
+                        if old.is_some() { "Rename" } else { "Save" },
+                        if old.is_some() { "Umbenennen" } else { "Speichern" },
+                    )}
                 </button>
                 <button class="btn" disabled=move || busy.get() type="button"
-                    on:click=move |_| cancel.run(())>"Cancel"</button>
+                    on:click=move |_| cancel.run(())>{ui_label("Cancel")}</button>
                 {old.map(|row| view! {
                     <button class="text-btn" disabled=move || busy.get() type="button"
-                        on:click=move |_| commit.run(Change::Remove(row.clone()))>"Remove search"</button>
+                        on:click=move |_| commit.run(Change::Remove(row.clone()))>{ui_label("Remove search")}</button>
                 })}
             </div>
-            <span class="error" role="alert">{move || error.get()}</span>
+            <span class="error" role="alert">{move || ui_text(language.get(), error.get())}</span>
         </form>
     }
     .into_any()
@@ -217,6 +223,7 @@ fn editor(target: Editor, cancel: Callback<()>, done: Callback<Vec<Saved>>) -> A
 
 /// On the empty Search screen, independent of the recent history and its Clear action.
 pub(super) fn saved() -> AnyView {
+    let language = use_ui_language();
     let rows = RwSignal::new(Vec::<Saved>::new());
     let error = RwSignal::new("");
     let part = route::late_part();
@@ -250,28 +257,32 @@ pub(super) fn saved() -> AnyView {
         close.run(());
     });
     view! {
-        {move || (!error.get().is_empty()).then(|| view! { <p class="error">{error.get()}</p> })}
+        {move || (!error.get().is_empty()).then(|| view! { <p class="error">{ui_text(language.get(), error.get())}</p> })}
         {move || rows.with(|list| (!list.is_empty()).then(|| {
             let items = list.iter().enumerate().map(|(i, row)| {
                 let link = match destination(&Route::parse(&row.href)) {
                     Some(href) => view! { <a href=href>{row.name.clone()}</a> }.into_any(),
-                    None => view! { <span>{row.name.clone()}" (unavailable)"</span> }.into_any(),
+                    None => view! { <span>{row.name.clone()}{ui_label(" (unavailable)")}</span> }.into_any(),
                 };
                 let row = row.clone();
+                let name = row.name.clone();
                 view! {
                     <li>
                         {link}
                         <button type="button" class="text-btn" id=format!("edit-search-{i}")
-                            aria-label=format!("Edit {}", row.name)
+                            aria-label=move || match language.get() {
+                                UiLanguage::English => format!("Edit {name}"),
+                                UiLanguage::German => format!("„{name}“ bearbeiten"),
+                            }
                             aria-expanded=move || (editing.get() == Some(i)).to_string()
-                            on:click=move |_| editing.set(Some(i))>"Edit"</button>
+                            on:click=move |_| editing.set(Some(i))>{ui_label("Edit")}</button>
                         {move || (editing.get() == Some(i)).then(|| editor(Editor::Existing(row.clone()), close, done))}
                     </li>
                 }
             }).collect_view();
             view! {
                 <section aria-labelledby="saved-heading">
-                    <h2 id="saved-heading">"Saved searches"</h2>
+                    <h2 id="saved-heading">{ui_label("Saved searches")}</h2>
                     <ul class="saved-searches">{items}</ul>
                 </section>
             }
@@ -325,6 +336,7 @@ pub(super) fn actions(
     invalid: Signal<bool>,
 ) -> AnyView {
     let current = route::use_route();
+    let language = use_ui_language();
     let href = Memo::new(move |_| current.with(destination));
     let opened = RwSignal::new(None::<(Panel, String)>);
     let panel = Memo::new(move |_| {
@@ -387,7 +399,7 @@ pub(super) fn actions(
                             close.run(());
                         }
                     }>
-                        <p>"Only the search and filters are shared. Results depend on the other reader’s active books."</p>
+                        <p>{crate::ui_language::label("Only the search and filters are shared. Results depend on the other reader’s active books.", "Der Link teilt nur die Suche und ihre Filter. Die Ergebnisse hängen von den aktiven Büchern der anderen Person ab.")}</p>
                         {share_entry::link_actions(url, status)}
                     </div>
                 }.into_any())
@@ -400,18 +412,18 @@ pub(super) fn actions(
         <div class="search-actions" hidden=move || href.with(Option::is_none)>
             <button type="button" class="text-btn" id="save-search"
                 aria-expanded=move || active(Panel::Save).to_string()
-                on:click=move |_| toggle(Panel::Save)>"Save search"</button>
+                on:click=move |_| toggle(Panel::Save)>{ui_label("Save search")}</button>
             <button type="button" class="text-btn" id="share-list"
                 aria-expanded=move || active(Panel::Share).to_string()
-                on:click=move |_| toggle(Panel::Share)>"Share list"</button>
-            <span role="status">{move || message.get()}</span>
+                on:click=move |_| toggle(Panel::Share)>{ui_label("Share list")}</button>
+            <span role="status">{move || ui_text(language.get(), message.get())}</span>
             {content}
         </div>
         {move || parameters.get().shared.then(|| view! {
-            <p class="hint">"This list uses your active books. Your results may differ."</p>
+            <p class="hint">{ui_label("This list uses your active books. Your results may differ.")}</p>
         })}
         {move || (parameters.get().dropped || invalid.get()).then(|| view! {
-            <p class="notice" role="status">"Some filters are unavailable in this library. Check the filters or reset the list."</p>
+            <p class="notice" role="status">{crate::ui_language::label("Some filters are unavailable in this library. Check the filters or reset the list.", "Einige Filter sind in dieser Bibliothek nicht verfügbar. Prüfe die Filter oder setze die Liste zurück.")}</p>
         })}
     }.into_any()
 }

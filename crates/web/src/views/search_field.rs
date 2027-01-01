@@ -7,6 +7,7 @@
 //! that comes with the page is too late for that.
 
 use crate::route::{self, Route, use_route};
+use crate::views::discovery_language::label as ui_label;
 use crate::views::icons;
 use crate::views::scope::Scope;
 use leptos::prelude::*;
@@ -157,7 +158,7 @@ fn is_text_entry(target: &web_sys::EventTarget) -> bool {
 pub fn SearchButton() -> impl IntoView {
     let field = use_search_field();
     view! {
-        <button class="header-search-btn" id="header-search" type="button" aria-label="Search"
+        <button class="header-search-btn" id="header-search" type="button" aria-label=ui_label("Search")
             on:click=move |_| field.open()>
             {icons::search()}
         </button>
@@ -181,7 +182,7 @@ pub fn SearchBar() -> impl IntoView {
                 ev.prevent_default();
                 field.ask(|wired| wired.submit);
             }>
-            <label class="sr-only" for="search-input">"Search the rules"</label>
+            <label class="sr-only" for="search-input">{ui_label("Search the rules")}</label>
             <div class="search-field">
                 {icons::search_field()}
                 <input
@@ -224,7 +225,7 @@ pub fn SearchBar() -> impl IntoView {
                     }
                 />
                 <Show when=move || field.link.with(Option::is_some) || text.with(|text| !text.is_empty())>
-                    <button class="search-clear" type="button" aria-label="Clear search"
+                    <button class="search-clear" type="button" aria-label=ui_label("Clear search")
                         on:click=move |_| {
                             text.set(String::new());
                             field.link.set(None);
@@ -235,8 +236,8 @@ pub fn SearchBar() -> impl IntoView {
                     </button>
                 </Show>
             </div>
-            <button class="search-cancel" type="button" aria-label="Cancel" on:click=move |_| leave()>
-                <span>"Cancel"</span>
+            <button class="search-cancel" type="button" aria-label=ui_label("Cancel") on:click=move |_| leave()>
+                <span>{ui_label("Cancel")}</span>
                 {icons::arrow_left("search-cancel-icon")}
             </button>
         </form>

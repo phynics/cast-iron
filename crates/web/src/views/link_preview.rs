@@ -734,8 +734,7 @@ pub(super) fn prose(content: AnyView, companion_sheet: bool, creature: bool) -> 
                     let status = reading.clone();
                     view! {
                         <strong>{translated::name(reading, note.title.clone())}</strong>
-                        {move || status.as_ref().is_some_and(translated::Reading::provisional)
-                            .then(translated::provisional_label)}
+                        {move || status.as_ref().and_then(translated::Reading::status_label)}
                     }
                 }
                 <small>{note.credit.clone()}</small>

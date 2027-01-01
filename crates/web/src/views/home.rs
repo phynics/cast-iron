@@ -6,6 +6,7 @@ use crate::route::{self, Route, RuleListPage};
 use crate::single_file::storage_off;
 use crate::store::{self, Bookmark, BookmarkKey};
 use crate::views::continue_reading::{self, Stop};
+use crate::views::discovery_language::label as ui_label;
 use crate::views::util::{kind_name, local_resource, set_title};
 use crate::views::{
     attack_routine, categories, encounter, fractional_bonuses, icons, recent, spellcasting,
@@ -207,7 +208,7 @@ fn Categories(hint: Signal<bool>) -> impl IntoView {
     let row = |route: Route, name: &'static str, count: Option<usize>| {
         view! {
             <li><a href=route.href()>
-                <span>{name}</span>
+                <span>{ui_label(name)}</span>
                 {count.map(|count| view! {
                     " " <span class="home-count">{crate::fmt::count(count)}</span>
                 })}
@@ -259,7 +260,7 @@ fn Categories(hint: Signal<bool>) -> impl IntoView {
     view! {
         <section class="home-categories" aria-labelledby="by-kind">
             <div class="home-head">
-                <h2 id="by-kind">"Categories"</h2>
+                <h2 id="by-kind">{crate::ui_language::label("Categories", "Kategorien")}</h2>
                 <a id="home-books" href=Route::books_manage().href()>{books}<span class="sr-only">" active. Manage books"</span></a>
             </div>
             // Teaches the star until the first one exists.
@@ -408,12 +409,12 @@ pub fn Home() -> impl IntoView {
         <div class="wide home-page" data-index-ready=move || index_ready.get().then_some("true")>
             <h1 id="home-title" class="sr-only" tabindex="-1" node_ref=title_ref>"Home"</h1>
             <Show when=move || use_library().discovery().entries().next().is_none()>
-                <p class="home-note">"No books are active. "<a href=Route::books_manage().href()>"Manage books"</a></p>
+                <p class="home-note">"No books are active. "<a href=Route::books_manage().href()>{ui_label("Manage books")}</a></p>
             </Show>
             <Show when=move || third_party_notice.get()>
                 <p class="home-note" role="status">
                     "Third-party books are now off by default. "
-                    <a href=Route::books_manage().href()>"Manage books"</a>" "
+                    <a href=Route::books_manage().href()>{ui_label("Manage books")}</a>" "
                     <button
                         class="text-btn"
                         type="button"

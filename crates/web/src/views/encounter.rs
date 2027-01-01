@@ -9,7 +9,7 @@ use crate::encounter::saved::{
     Away, Creature, Encounter, Encounters, Found, MAX_CHARACTERS, MAX_NUMBER, Outcome, range_text,
     rating_text, ratings,
 };
-use crate::encounter::{Budget, Cr, Difficulty, Level, ToGoal};
+use crate::encounter::{Budget, Cr, Difficulty, Level};
 use crate::fmt::count;
 use crate::library::{Library, use_library};
 use crate::route::Route;
@@ -298,16 +298,6 @@ fn main_parts(page: Page) -> AnyView {
     .into_fresh()
 }
 
-fn german_budget(budget: Budget) -> &'static str {
-    match budget {
-        Budget::Easy => "Leicht",
-        Budget::Average => "Durchschnittlich",
-        Budget::Challenging => "Herausfordernd",
-        Budget::Hard => "Schwer",
-        Budget::Epic => "Episch",
-    }
-}
-
 /// The difficulty, which opens its sum, and the budgets, of which one can be the goal.
 fn result(page: Page) -> AnyView {
     let result = page.result;
@@ -319,7 +309,7 @@ fn result(page: Page) -> AnyView {
             UiLanguage::German => match outcome.difficulty() {
                 None => "—",
                 Some(Difficulty::BelowEasy) => "Unter leicht",
-                Some(Difficulty::Within(budget)) => german_budget(budget),
+                Some(Difficulty::Within(budget)) => budget.german_label(),
                 Some(Difficulty::BeyondEpic) => "Über episch",
             },
         })
@@ -338,23 +328,7 @@ fn result(page: Page) -> AnyView {
             }
         })
     };
-    let toward = move || {
-        result.with(|outcome| match language.get() {
-            UiLanguage::English => outcome.toward(),
-            UiLanguage::German => {
-                outcome
-                    .goal_progress()
-                    .map_or_else(String::new, |(goal, progress)| {
-                        let goal = german_budget(goal);
-                        match progress {
-                            ToGoal::Left(0) => format!("Genau {goal}"),
-                            ToGoal::Left(left) => format!("{} EP bis {goal}", count(left)),
-                            ToGoal::Over(over) => format!("{} EP über {goal}", count(over)),
-                        }
-                    })
-            }
-        })
-    };
+    let toward = move || result.with(|outcome| outcome.toward_in(language.get()));
     let none = derive(move || result.with(|result| result.difficulty().is_none()));
     let budgets = Budget::ALL.map(|budget| {
         let xp = derive(move || match result.get().apl {
@@ -373,7 +347,7 @@ fn result(page: Page) -> AnyView {
         view! {
             <button type="button" aria-pressed=move || is_goal().to_string()
                 data-now=move || is_now().then_some("") on:click=press>
-                <span>{move || language.get().text(budget.label(), german_budget(budget))}</span>" "<b>{words(xp)}</b>
+                <span>{move || language.get().text(budget.label(), budget.german_label())}</span>" "<b>{words(xp)}</b>
             </button>
         }
         .into_any()

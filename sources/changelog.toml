@@ -24,13 +24,17 @@ version = "1.9.0"
 corpus = "v1.2.10"
 app = [
   "Use character tools, spell worksheets, and calculators with German controls.",
+  "Search, browse books and categories, and use filters and sorting with the German interface.",
   "Install and manage a local rules language pack offline from Reading settings.",
+  "Read common spell statistics and distance units in German when German rules are selected.",
   "Preview provisional translations from a local pack with an optional switch in Reading settings.",
   "Reading settings show whether provisional translation previews are on or off, including on narrow screens.",
   "Choose English or German for navigation and settings independently of the language you read rules in.",
   "Select Deutsch as your rules language to read common rule labels and translation controls in German.",
   "Translated spells show each statistic once. EN marks English fallback, and the book button opens the original.",
   "Read translated rules and previews offline, see when English fills a gap, and switch individual entries to English.",
+  "German headings lead, the book button switches to English, and machine translations carry a label.",
+  "Find German compound names offline with or without spaces and hyphens.",
   "Find rules by either name offline with an installed German pack.",
   "When a translated name matches a revised rule, search filters include choices from that printing.",
 ]

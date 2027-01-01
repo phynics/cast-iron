@@ -206,6 +206,16 @@ impl Budget {
         }
     }
 
+    pub(crate) fn german_label(self) -> &'static str {
+        match self {
+            Self::Easy => "Leicht",
+            Self::Average => "Durchschnittlich",
+            Self::Challenging => "Herausfordernd",
+            Self::Hard => "Schwer",
+            Self::Epic => "Episch",
+        }
+    }
+
     /// CR minus APL.
     fn offset(self) -> i8 {
         match self {

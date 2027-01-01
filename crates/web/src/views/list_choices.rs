@@ -2,6 +2,7 @@
 //! a sheet, so their counts and addresses follow the same rules at either width.
 
 use crate::route;
+use crate::views::discovery_language::label as ui_label;
 use crate::views::fresh::IntoFresh as _;
 use crate::views::icons;
 use crate::views::list_controls::on_page_entry;
@@ -69,7 +70,7 @@ pub(crate) fn field(
         <button type="button" class="named-field" class:field-on=move || active.get()
             aria-haspopup=selected.is_none().then_some("dialog")
             aria-pressed=move || selected.map(|s| s.get().to_string()) on:click=move |event| open.run(pressed(&event))>
-            <small>{name}</small>
+            <small>{ui_label(name)}</small>
             <span>{move || value.get()}</span>
             {icons::chevron_down("filter-btn-chevron")}
         </button>
@@ -128,7 +129,12 @@ fn single_picker(
             on_page_entry(move || route::navigate_hash(&href), 60);
         };
         let list = view! { <ul class="single-choices" on:click=choose>{links()}</ul> }.into_any();
-        sheets.frame(title.into_any(), ().into_any(), vec![list], close(sheets))
+        sheets.frame(
+            ui_label(title).into_any(),
+            ().into_any(),
+            vec![list],
+            close(sheets),
+        )
     });
     let open = on(move |opener| {
         before_open();
@@ -137,7 +143,7 @@ fn single_picker(
     let bar = NodeRef::<leptos::html::Nav>::new();
     measure_bar(move || bar.get());
     view! {
-        <nav class="part-choice" node_ref=bar id="part-choice" tabindex="-1" aria-label=title>
+        <nav class="part-choice" node_ref=bar id="part-choice" tabindex="-1" aria-label=ui_label(title)>
             {field(name, value, Signal::derive(|| false), None, open)}
         </nav>
     }

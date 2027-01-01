@@ -14612,25 +14612,21 @@ button.cast-cell:enabled {
   content: " · ";
 }
 
-.entry-title-row h1 .original-title {
-  display: block;
-  margin-top: var(--space-1);
-  font-size: 1rem;
-}
-
-.entry-title-row h1 .original-title::before {
-  content: none;
-}
-
 .entry-meta:has(.original-toggle) {
   align-items: center;
   row-gap: 0;
 }
 
 .entry-meta .original-toggle {
-  gap: var(--space-1);
+  justify-content: center;
+  min-inline-size: var(--touch);
+  padding-inline: 0;
   margin-block: calc((1lh - var(--touch)) / 2);
   margin-inline-start: var(--space-1);
+}
+
+.original-toggle.showing-original {
+  box-shadow: inset 0 -2px currentColor;
 }
 
 .rule-language-fallback {

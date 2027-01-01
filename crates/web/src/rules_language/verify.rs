@@ -102,6 +102,8 @@ pub(super) async fn verify(
     )?;
     // Discard draft and stale records before exposing the reader snapshot.
     let mut origins: BTreeMap<String, BTreeSet<Origin>> = BTreeMap::new();
+    let mut machine = BTreeSet::new();
+    let mut compounds: BTreeMap<String, Vec<EntryId>> = BTreeMap::new();
     let overlays = cast_iron_sort::map_of(records.into_iter().filter_map(|record| {
         let metadata = record.metadata;
         if !verified.reviewed.usable.contains(&metadata.target)
@@ -111,6 +113,22 @@ pub(super) async fn verify(
                 .is_some_and(|mode| mode.usable.contains(&metadata.target))
         {
             return None;
+        }
+        if metadata.notice == "machine"
+            || verified.source.notices[&metadata.notice].contains(super::MACHINE_NOTICE)
+        {
+            machine.insert(metadata.target.clone());
+        }
+        if verified.source.locale == "de"
+            && let Some(title) = &record.content.title
+        {
+            let key = super::compound_key(title);
+            if !key.is_empty() {
+                compounds
+                    .entry(key)
+                    .or_default()
+                    .push(metadata.target.clone());
+            }
         }
         origins.entry(metadata.notice).or_default().insert(Origin {
             edition: metadata.edition,
@@ -130,6 +148,8 @@ pub(super) async fn verify(
         stored_bytes,
         origins,
         overlays,
+        machine,
+        compounds,
         lookup: verified.reviewed.lookup,
         provisional: verified.provisional,
     })
