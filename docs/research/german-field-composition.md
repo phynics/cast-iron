@@ -47,6 +47,8 @@ input tree against which each decision was made. A corrected workbench draft
 goes in `--editorial` and can contribute its explicitly approved fields.
 Original editorial submissions use the exact context edition as for machine
 input. Source-derived corrections retain the corresponding source's provenance.
+Corrections from a composed tree can use the recorded combination of matching
+editions. PRD attribution still limits the result to Core Rulebook.
 When a composed machine-bearing record returns from the workbench, the entire
 record remains eligible only for provisional preview. To approve a non-machine
 field independently, review its original source tree.

@@ -21,6 +21,10 @@ PRD_EDITIONS = {
     "print number unavailable; compared with Core entry",
 }
 MACHINE_NOTICE = "Maschinell übersetzt (Machine translation). Englisch bleibt maßgeblich."
+PRD_LOCATOR = re.compile(
+    r"PRD page [1-9][0-9]* \((body|title|body,title)\)(?: https://prd\.5footstep\.de/\S+)?"
+)
+PRD_REVISION = re.compile(rf"{HEX}(?:/{HEX}){{0,2}}")
 RANK = {"accepted": 0, "editorial": 1, "foundry": 2, "prd": 3, "machine": 4}
 
 
@@ -79,6 +83,25 @@ def has_prd(provenance):
             or any(locator.startswith("PRD page ") for locator in provenance["source_locator"].split(" | ")))
 
 
+def valid_composed_provenance(provenance, corpus_tag):
+    if not re.fullmatch(rf"composed-{HEX}", provenance["notice"]):
+        return False
+    editions = set(provenance["edition"].split(" | "))
+    revisions = set(provenance["source_revision"].split(" | "))
+    locators = provenance["source_locator"].split(" | ")
+    if not editions <= {f"PF1 {corpus_tag}", FOUNDRY_EDITION, *PRD_EDITIONS}:
+        return False
+    if FOUNDRY_EDITION in editions and ("11.5.2" not in revisions or not any(
+        locator.startswith("translations/") and "#/entries/" in locator for locator in locators
+    )):
+        return False
+    prd_locators = [locator for locator in locators if locator.startswith("PRD page ")]
+    if prd_locators:
+        return (bool(editions & PRD_EDITIONS) and all(map(PRD_LOCATOR.fullmatch, prd_locators))
+                and any(map(PRD_REVISION.fullmatch, revisions)))
+    return not (editions & PRD_EDITIONS)
+
+
 def source_fields(source, target, meta, provenance, notices, fields, corpus_tag):
     """Project PRD's appended fields and copied Foundry fields onto their actual sources."""
     notice = meta["notice"]
@@ -95,7 +118,8 @@ def source_fields(source, target, meta, provenance, notices, fields, corpus_tag)
         if has_machine(provenance) and notice != "machine":
             # A composed record has one native provenance header. Keep the machine
             # restriction on every field when the workbench returns that record.
-            valid = (f"PF1 {corpus_tag}" in meta["edition"].split(" | ")
+            valid = (valid_composed_provenance(provenance, corpus_tag)
+                     and f"PF1 {corpus_tag}" in meta["edition"].split(" | ")
                      and set(machine_locators(provenance)) == {f"machine/{target}"}
                      and any(re.fullmatch(HEX, rev) for rev in meta["source_revision"].split(" | "))
                      and meta["review"] in {"draft", "provisional"})
@@ -106,7 +130,11 @@ def source_fields(source, target, meta, provenance, notices, fields, corpus_tag)
             source = "prd" if notice == "mixed" else notice
         else:
             # Editorial contributions must identify the exact English edition.
-            issue = None if meta["edition"] == f"PF1 {corpus_tag}" else "edition-mismatch"
+            if notice.startswith("composed-"):
+                valid = valid_composed_provenance(provenance, corpus_tag)
+            else:
+                valid = meta["edition"] == f"PF1 {corpus_tag}"
+            issue = None if valid else "edition-mismatch"
             yield from ((field, source, provenance, issue) for field in fields)
             return
 
@@ -125,16 +153,14 @@ def source_fields(source, target, meta, provenance, notices, fields, corpus_tag)
                     yield from ((field, source, provenance, "invalid-mixed-provenance") for field in fields)
                     return
                 left[key], right[key] = provenance[key].rsplit(" | ", 1)
-        match = re.fullmatch(r"PRD page [1-9][0-9]* \((body|title|body,title)\)(?: https://prd\.5footstep\.de/\S+)?",
-                             right["source_locator"])
+        match = PRD_LOCATOR.fullmatch(right["source_locator"])
         added = {(key,) for key in match[1].split(",")} if match else set()
         if not added or not added <= fields.keys() or (notice == "prd" and added != fields.keys()):
             yield from ((field, source, provenance, "invalid-prd-field-attribution") for field in fields)
             return
         for field in fields:
             if field in added:
-                valid = right["edition"] in PRD_EDITIONS and re.fullmatch(
-                    rf"{HEX}(?:/{HEX}){{0,2}}", right["source_revision"])
+                valid = right["edition"] in PRD_EDITIONS and PRD_REVISION.fullmatch(right["source_revision"])
                 yield field, "prd", right, None if valid else "edition-or-revision-mismatch"
             else:
                 valid = foundry_provenance(left)

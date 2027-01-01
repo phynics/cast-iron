@@ -196,6 +196,23 @@ class Composition(unittest.TestCase):
         self.assertEqual(fields["title",]["candidates"][0]["status"], "unconfirmed-foundry-copy")
         self.assertEqual(len(sidecar["unmatched_decisions"]), 1)
 
+    def test_approved_nonmachine_composition_round_trips_through_workbench(self):
+        self.tree("foundry", {"title": "Papierlaterne"})
+        self.tree("prd", {"body": paragraph("Sie beleuchtet 3 Felder.")},
+                  source_locator="PRD page 7 (body)")
+        native, _, _, _ = self.compose()
+        self.assertTrue(native["notice"].startswith("composed-"))
+        self.assertIn(" | ", native["edition"])
+        self.args.foundry.clear()
+        self.args.prd.clear()
+        self.correct(self.args.output / "editable", ("body",), paragraph("Die Lampe beleuchtet 3 Felder."))
+        self.args.output = self.root / "round-trip"
+        meta, content, fields, sidecar = self.compose()
+        self.assertEqual(meta["review"], "reviewed")
+        self.assertEqual(content["body"], paragraph("Die Lampe beleuchtet 3 Felder."))
+        self.assertEqual(fields["body",]["selection"], "editorial")
+        self.assertFalse(sidecar["unmatched_decisions"])
+
     def test_machine_stays_provisional_after_workbench_correction(self):
         self.tree("editorial", {"title": "Papierlaterne"})
         pack, records = COMPOSER["WORKBENCH"]["read_tree"](self.args.editorial[0])
