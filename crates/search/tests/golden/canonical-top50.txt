@@ -1,8 +1,8 @@
 # Top-50 result ids for the 50 queries of tests/e2e/measure-library.mjs.
 # Regenerate with `cargo xtask search-golden` (after `cargo xtask content`) in every corpus-pin PR.
-# corpus 21661369bfe8d2edf0f42da025804bfda6c4bf82
-# tag v1.2.9
-# content v7911f0dbc4507f5b
+# corpus c43b797af173607576e31ae043b9140f6073e402
+# tag v1.2.10
+# content v79a287bc5d3577e5
 # Format: `query: <text>` starts a block; each other line is a result id.
 query: fire
 ref/domain/fire
@@ -105,7 +105,7 @@ ref/magic-wondrous/channel-thieving-belt
 ref/npc/creeping-death
 ref/eq-spellbook/journal-of-the-beast-within
 ref/magic-wondrous/soothing-lyre
-ref/eq-misc/chirurgeons-kit
+ref/npc/mercenary-healer
 query: grapple
 ref/rule/grapple
 ref/misc/grapple
