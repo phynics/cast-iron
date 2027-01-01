@@ -3,7 +3,11 @@
 [#1484](https://github.com/phynics/cast-iron/issues/1484) composes a format 1 German
 [editable tree](../language-pack-format.md#editable-input). The default scope
 is Core Rulebook. Add `--all-books` to compose Foundry, editorial and machine
-fields across the current English library. PRD remains limited to Core Rulebook.
+fields across the current English library. In all-books mode, PRD can also supply
+feat titles from PF1 Expertenregeln or PF1 Ausbauregeln: Magie when the English
+entry cites Advanced Player’s Guide or Ultimate Magic, respectively. The PRD
+locator must attribute only the title. Other PRD fields remain limited to Core
+Rulebook.
 Use the native conversion context for the English library that will read the
 pack. Keep inputs, output and lineage in private local storage and outside Git.
 Both [German source publication holds](german-source-review.md) apply.
@@ -23,8 +27,7 @@ heavy cargo xtask language-pack check-provisional "$english" "$scratch/compiled"
 
 Supply only the input options you have. Repeat an option for multiple trees or
 decision artifacts. Use `--foundry` for the validated Foundry bulk output
-(11.5.2, mapped against Foundry v11.11). Use `--prd` for the validated Core
-Rulebook PRD fallback output. Its PRD locator names the added fields. The
+(11.5.2, mapped against Foundry v11.11). Use `--prd` for validated PRD fallback output. Its PRD locator names the added fields. The
 composer uses that attribution and confirms any copies of Foundry fields against
 the independent Foundry input before using their decisions. The English entry
 digest must match for every field. Incompatible source editions stay out of both scopes.
@@ -48,7 +51,7 @@ goes in `--editorial` and can contribute its explicitly approved fields.
 Original editorial submissions use the exact context edition as for machine
 input. Source-derived corrections retain the corresponding source's provenance.
 Corrections from a composed tree can use the recorded combination of matching
-editions. PRD attribution still limits the result to Core Rulebook.
+editions. The same PRD field and publication limits apply to those corrections.
 When a composed machine-bearing record returns from the workbench, the entire
 record remains eligible only for provisional preview. To approve a non-machine
 field independently, review its original source tree.

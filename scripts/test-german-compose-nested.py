@@ -256,7 +256,7 @@ class Composition(unittest.TestCase):
         self.assertFalse(content)
         self.assertEqual(fields["sections", "nested", "title"]["candidates"][0]["status"], "incompatible-field")
 
-    def test_all_books_admits_machine_but_keeps_prd_core_only(self):
+    def test_all_books_admits_machine_but_keeps_core_prd_in_scope(self):
         context = self.args.context.read_bytes().replace(b"core-rulebook", b"independent-book")
         self.args.context.write_bytes(context)
         self.tree("prd", {"title": "Laterne aus Papier"})
@@ -272,6 +272,55 @@ class Composition(unittest.TestCase):
         self.assertEqual(meta["review"], "provisional")
         self.assertEqual(sidecar["scope"], "all-books")
         self.assertIn("prd-outside-core-rulebook", [c["status"] for c in fields["title",]["candidates"]])
+
+    def test_all_books_prd_feat_title_requires_exact_book_and_current_english(self):
+        header, raw = self.args.context.read_bytes().splitlines()
+        row = COMPOSER["decode"](raw)
+        entry = row["entry"]
+        title = "Laterne aus Papier"
+        self.tree("machine", {"title": "Papierlaterne"})
+        self.args.all_books = True
+        for edition, book in COMPOSER["PRD_FEAT_TITLE_BOOKS"].items():
+            for case, sources, kind, digest, review in (
+                ("match", [book, "another-book"], "feat", ENGLISH, "reviewed"),
+                ("wrong-book", [book + "-other"], "feat", ENGLISH, "provisional"),
+                ("wrong-kind", [book], "spell", ENGLISH, "provisional"),
+                ("stale", [book], "feat", "3" * 64, "provisional"),
+            ):
+                with self.subTest(edition=edition, case=case):
+                    self.args.prd.clear()
+                    self.args.decisions.clear()
+                    entry.update(source_ids=sources, kind=kind)
+                    self.args.context.write_bytes(header + b"\n" + COMPOSER["STAGE"]["canonical"](row) + b"\n")
+                    name = f"prd-{book}-{case}"
+                    prd = self.tree("prd", {"title": title}, name=name,
+                                    edition=edition, english_sha256=digest)
+                    if case == "match":
+                        self.decision(("title",), title, prd, name=name)
+                    self.args.output = self.root / f"output-{name}"
+                    meta, content, fields, _ = self.compose()
+                    field = fields["title",]
+                    self.assertEqual(content["title"], title if case == "match" else "Papierlaterne")
+                    self.assertEqual(meta["review"], review)
+                    if case == "match":
+                        self.assertEqual(field["source"]["edition"], edition)
+                        self.assertTrue(field["approved"])
+                    else:
+                        status = "stale-english" if case == "stale" else "prd-feat-title-scope-mismatch"
+                        self.assertIn(status, [c["status"] for c in field["candidates"]])
+
+    def test_non_core_prd_body_attribution_is_ineligible(self):
+        header, raw = self.args.context.read_bytes().splitlines()
+        row = COMPOSER["decode"](raw)
+        row["entry"].update(kind="feat", source_ids=["advanced-players-guide"])
+        self.args.context.write_bytes(header + b"\n" + COMPOSER["STAGE"]["canonical"](row) + b"\n")
+        self.args.all_books = True
+        self.tree("prd", {"title": "Papierlaterne", "body": paragraph("Sie leuchtet.")},
+                  edition="PF1 Expertenregeln", source_locator="PRD page 7 (body,title)")
+        _, content, fields, _ = self.compose()
+        self.assertFalse(content)
+        for field in [("title",), ("body",)]:
+            self.assertEqual(fields[field]["candidates"][0]["status"], "prd-feat-title-scope-mismatch")
 
     def test_draft_needs_exact_current_approval(self):
         draft = self.tree("editorial", {"title": "Korrigierte Laterne"})
