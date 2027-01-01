@@ -693,7 +693,7 @@ pub fn MultiFilterMenuPanel(
             let language = language.get();
             options
                 .iter()
-                .filter(|option| facet_matches(language, field, &option.label, &query))
+                .filter(|option| facet_matches(language, spec.field, &option.label, &query))
                 .cloned()
                 .collect()
         }

@@ -303,7 +303,7 @@ fn page(
     let wanted = Memo::new(move |_| name.with(|name| needle(name)));
     let narrowed = move || applied.with(|a| !a.is_empty()) || wanted.with(|n| !n.is_empty());
     let companions = Memo::new(move |_| applied.with(|a| animal_companion::is_list(kind, a)));
-    let language = use_ui_language();
+    let interface_language = use_ui_language();
     let title = move || {
         let title = if adds {
             ADD_CREATURES
@@ -312,7 +312,7 @@ fn page(
         } else {
             kind.label()
         };
-        ui_text(language.get(), title)
+        ui_text(interface_language.get(), title)
     };
     crate::views::util::effect(move || set_title(title()));
 
@@ -606,7 +606,7 @@ fn page(
     };
 
     // ---- the count line ----
-    let all_label = move || match (language.get(), creatures) {
+    let all_label = move || match (interface_language.get(), creatures) {
         (language, true) => ui_text(language, "Reset filters").to_string(),
         (UiLanguage::English, false) => format!("Show all {}", kind.label().to_lowercase()),
         (UiLanguage::German, false) => format!(
@@ -636,7 +636,7 @@ fn page(
                 }
                 return ui_label("Loading…").into_any();
             };
-            let line = if language.get() == UiLanguage::German {
+            let line = if interface_language.get() == UiLanguage::German {
                 let (one, many) = categories::count_noun(kind);
                 let total = fmt::pluralize(
                     total,
