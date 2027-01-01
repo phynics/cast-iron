@@ -39,7 +39,7 @@ SPELL_NUMERIC_FIELDS = {
 }
 DICE_TOKEN = re.compile(
     r"(?<![\w.,])(?P<prefix>[+-]\s*)?(?:(?P<count>\d+)\s*)?[dDwW]\s*(?P<sides>\d+|%)"
-    r"(?:\s*(?P<sign>[+\-−–])\s*(?P<modifier>\d+))?(?![\w%])")
+    r"(?:s\b)?(?:\s*(?P<sign>[+-])\s*(?P<modifier>\d+))?(?![\w%]|[.,]\d)")
 NUMBER = re.compile(r"(?<![\d.,])(?:[+\-−–]\s*)?\d+(?:(?:[.,]\d+)+|/\d+)?%?")
 METRES = {
     "feet": Fraction(3, 10), "foot": Fraction(3, 10), "ft": Fraction(3, 10),
