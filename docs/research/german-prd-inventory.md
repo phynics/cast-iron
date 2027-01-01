@@ -106,3 +106,33 @@ Magic title were present under their expected books and absent from the
 Foundry pack. Only their titles qualified for this trial. Their prose still
 requires a link and mechanics review. The mythic conflict and partial spell
 families remain outside the trial. No ID was declared absent from the PRD.
+
+## Standalone spell pages
+
+For the [source-only import](https://github.com/phynics/cast-iron/issues/1511),
+start with the Foundry converter output. Supply the same private evidence and
+chapter directory as above and add `--spell-pages <directory>`. Store complete
+HTML snapshots of the German PRD permalink for each numeric page ID as
+`<ID>.html` there. Keep the retrieval date and resolved URL with the private
+snapshots. The importer runs offline. The output inventory records the
+snapshot and index row hashes. A changed page produces a new pack revision
+when it contributes text.
+
+Manual decisions take priority. An automatic match needs a single English ID
+and a single indexed spell in the same book with the same German title.
+The importer compares the school and shared class levels with the English
+spell and checks the printed heading, page ID, school and level. It reads
+only the description following the statistics. Separately included variants
+stay separate. The short index description never supplies a rules body.
+
+Existing Foundry prose takes priority. A candidate must retain the numbers,
+supported structure and canonical link targets of the English body. PRD-only
+links retain their visible text. Unresolved links, missing snapshots and
+other failed comparisons leave the English body in place. Inspect
+`body_fallback` for reasons. A `provisional` match still needs human review
+for meaning, printing differences and completeness.
+
+Compile the resulting editable tree directly with `language-pack compile-provisional`
+and verify it with `language-pack check-provisional`. The separate field
+composer applies its own narrower edition policy. These private research
+packs stay outside the site and the public library.
