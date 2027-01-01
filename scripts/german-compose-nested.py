@@ -21,6 +21,7 @@ PRD_EDITIONS = {
     "print number unavailable; compared with Core entry",
 }
 MACHINE_NOTICE = "Maschinell übersetzt (Machine translation). Englisch bleibt maßgeblich."
+RANK = {"accepted": 0, "editorial": 1, "foundry": 2, "prd": 3, "machine": 4}
 
 
 
