@@ -8,6 +8,7 @@ use crate::app::{Boot, boot_check, use_app};
 use crate::focus_guard::focus_main;
 use crate::load_once::LoadOnce;
 use crate::route::{self, Route};
+use crate::ui_language::label;
 use crate::visitor::Visit;
 use cast_iron_schema::{EntryId, EntryKind, RuleEntry};
 use leptos::prelude::*;
@@ -88,28 +89,28 @@ pub fn Visitor() -> impl IntoView {
                             review.set(true);
                             route::scroll_to_top();
                             request_animation_frame(focus_main);
-                        }>"Download for offline use"</button>
+                        }>{label("Download for offline use", "Für die Offline-Nutzung herunterladen")}</button>
                     </header>
                     <main id="main" tabindex="-1">
                         <article class="entry">
                             {move || loaded.with(|state| match state {
-                                None => view! { <p class="status" role="status">"Opening entry…"</p> }.into_fresh(),
+                                None => view! { <p class="status" role="status">{label("Opening entry…", "Eintrag wird geöffnet…")}</p> }.into_fresh(),
                                 Some(Err(error)) => view! {
-                                    <h1>"Couldn’t open this entry"</h1>
-                                    <p class="error" role="alert">"Check your connection and try again."</p>
-                                    <button class="btn" type="button" on:click=move |_| session.set(Shared::default())>"Retry"</button>
+                                    <h1>{label("Couldn’t open this entry", "Der Eintrag konnte nicht geöffnet werden")}</h1>
+                                    <p class="error" role="alert">{label("Check your connection and try again.", "Prüfe deine Verbindung und versuche es erneut.")}</p>
+                                    <button class="btn" type="button" on:click=move |_| session.set(Shared::default())>{label("Retry", "Erneut versuchen")}</button>
                                     {recovery_details(error.clone())}
                                 }.into_fresh(),
                                 Some(Ok(None)) => view! {
-                                    <h1>"Entry unavailable"</h1>
-                                    <p class="error" role="alert">"This link doesn’t match an entry in the current library."</p>
+                                    <h1>{label("Entry unavailable", "Eintrag nicht verfügbar")}</h1>
+                                    <p class="error" role="alert">{label("This link doesn’t match an entry in the current library.", "Dieser Link verweist auf keinen Eintrag in der aktuellen Bibliothek.")}</p>
                                 }.into_fresh(),
                                 Some(Ok(Some((data, entry)))) => article(data, entry),
                             })}
                         </article>
                     </main>
                     <footer class="app-footer">
-                        <p>"Cast Iron is an unofficial fan project. It is not published, endorsed, or approved by Paizo Inc."</p>
+                        <p>{label("Cast Iron is an unofficial fan project. It is not published, endorsed, or approved by Paizo Inc.", "Cast Iron ist ein inoffizielles Fanprojekt. Es wird von Paizo Inc. weder veröffentlicht noch unterstützt oder genehmigt.")}</p>
                     </footer>
                 </div>
             }.into_fresh()
@@ -166,14 +167,14 @@ fn article(data: &Visit, entry: &RuleEntry) -> AnyView {
     view! {
         <header class="entry-head">
             <div class="entry-title-row">
-                <h1 data-testid="entry-title">{entry.title.clone()}</h1>
+                <h1 data-testid="entry-title" lang="en">{entry.title.clone()}</h1>
                 {share}
             </div>
             <p class="muted">{entry.kind.label()}</p>
             <p class="sources-line">{sources::line_text(&citations)}</p>
         </header>
         {move || missing.get().then(|| view! {
-            <p class="notice" role="status">"The linked heading is missing. Showing the whole entry."</p>
+            <p class="notice" role="status">{label("The linked heading is missing. Showing the whole entry.", "Die verlinkte Überschrift fehlt. Der ganze Eintrag wird angezeigt.")}</p>
         })}
         <div class="rich">{rich::blocks(body)}</div>
         <footer class="entry-foot">

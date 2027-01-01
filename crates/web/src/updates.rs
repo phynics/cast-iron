@@ -14,6 +14,7 @@ use crate::install::{
 use crate::js;
 use crate::single_file::SINGLE_FILE;
 use crate::store::{self, ActiveLibrary, UpdateCheckRecord};
+use crate::ui_language::UiLanguage;
 use cast_iron_schema::ReleaseNotes;
 use leptos::prelude::*;
 use leptos::task::spawn_local;
@@ -23,10 +24,18 @@ use wasm_bindgen::closure::Closure;
 /// The shortest gap between automatic checks: one day.
 pub const CHECK_INTERVAL_MS: f64 = 24.0 * 60.0 * 60.0 * 1000.0;
 /// The record of an earlier session says that the check failed, and not why.
-const FAILED_BEFORE: &str = "The last check for new rules failed.";
-const AUTO_UNREAD: &str =
-    "Cast Iron couldn’t read this setting, so it does not check by itself for now.";
-const AUTO_UNSAVED: &str = "Could not save this setting.";
+const FAILED_BEFORE: (&str, &str) = (
+    "The last check for new rules failed.",
+    "Die letzte Suche nach neuen Regeln ist fehlgeschlagen.",
+);
+const AUTO_UNREAD: (&str, &str) = (
+    "Cast Iron couldn’t read this setting, so it does not check by itself for now.",
+    "Cast Iron konnte diese Einstellung nicht lesen und sucht vorerst nicht automatisch nach Updates.",
+);
+const AUTO_UNSAVED: (&str, &str) = (
+    "Could not save this setting.",
+    "Die Einstellung konnte nicht gespeichert werden.",
+);
 
 /// What the last check of the library said.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -39,7 +48,7 @@ pub enum Answer {
     /// Resume was for another version than the one that the server has now.
     Different,
     /// The check failed, with the words for the reader.
-    Failed(&'static str),
+    Failed((&'static str, &'static str)),
     /// This Reader opened on an update that just finished.
     Updated,
     OtherTab,
@@ -76,10 +85,10 @@ impl Day {
         }
     }
 
-    fn words(&self) -> &str {
+    fn words(&self, language: UiLanguage) -> &str {
         match self {
-            Self::Today => "today",
-            Self::Yesterday => "yesterday",
+            Self::Today => language.text("today", "heute"),
+            Self::Yesterday => language.text("yesterday", "gestern"),
             Self::On(date) => date,
         }
     }
@@ -128,26 +137,52 @@ impl Standing {
     }
 
     /// For the first row of Settings.
-    pub fn short(&self) -> String {
+    pub fn short(&self, language: UiLanguage) -> String {
         match self {
             Self::Offline(_) => "Offline".into(),
-            Self::UpToDate(_) => "Up to date".into(),
-            _ => self.long(),
+            Self::UpToDate(_) => language.text("Up to date", "Auf dem neuesten Stand").into(),
+            _ => self.long(language),
         }
     }
 
     /// For the row of About that checks. It says when the last check was.
-    pub fn long(&self) -> String {
+    pub fn long(&self, language: UiLanguage) -> String {
         match self {
-            Self::Checking => "Checking…".into(),
-            Self::OtherTab => "Updating in another tab".into(),
-            Self::Updated => "Library updated".into(),
-            Self::Offline(None) => "Offline. Not checked yet".into(),
-            Self::Offline(Some(day)) => format!("Offline. Checked {}", day.words()),
-            Self::NeverChecked => "Not checked yet".into(),
-            Self::Failed => "Check failed".into(),
-            Self::UpToDate(day) => format!("Up to date {}", day.words()),
-            Self::Checked(day) => format!("Checked {}", day.words()),
+            Self::Checking => language.text("Checking…", "Wird geprüft…").into(),
+            Self::OtherTab => language
+                .text(
+                    "Updating in another tab",
+                    "Update läuft in einem anderen Tab",
+                )
+                .into(),
+            Self::Updated => language
+                .text("Library updated", "Bibliothek aktualisiert")
+                .into(),
+            Self::Offline(None) => language
+                .text("Offline. Not checked yet", "Offline. Noch nicht geprüft")
+                .into(),
+            Self::Offline(Some(day)) => format!(
+                "{} {}",
+                language.text("Offline. Checked", "Offline. Geprüft"),
+                day.words(language)
+            ),
+            Self::NeverChecked => language
+                .text("Not checked yet", "Noch nicht geprüft")
+                .into(),
+            Self::Failed => language
+                .text("Check failed", "Prüfung fehlgeschlagen")
+                .into(),
+            Self::UpToDate(day) => match language {
+                UiLanguage::English => format!("Up to date {}", day.words(language)),
+                UiLanguage::German => {
+                    format!("Auf dem neuesten Stand. Geprüft {}", day.words(language))
+                }
+            },
+            Self::Checked(day) => format!(
+                "{} {}",
+                language.text("Checked", "Geprüft"),
+                day.words(language)
+            ),
         }
     }
 }
@@ -190,16 +225,16 @@ pub struct PausedProgress {
 
 impl PausedProgress {
     /// The status line, such as `Update paused · 98 of 277 files`.
-    pub fn label(&self) -> String {
-        if self.files_total == 0 {
-            "Update paused".to_string()
-        } else {
-            format!(
-                "Update paused · {} of {} files",
-                self.files_done.min(self.files_total),
-                self.files_total
-            )
+    pub fn label(&self, language: UiLanguage) -> String {
+        let status = language.text("Update paused", "Update pausiert");
+        let total = self.files_total;
+        if total == 0 {
+            return status.to_owned();
         }
+        let done = self.files_done.min(total);
+        let of = language.text("of", "von");
+        let files = language.text("files", "Dateien");
+        format!("{status} · {done} {of} {total} {files}")
     }
 }
 
@@ -288,7 +323,7 @@ pub struct UpdateCtx {
     /// stored choice could not be read: the app then does not check by itself.
     pub auto: RwSignal<Option<bool>>,
     /// Why the switch does not show a stored choice.
-    pub auto_note: RwSignal<&'static str>,
+    pub auto_note: RwSignal<(&'static str, &'static str)>,
     /// A check is running. Guards against a start event and a visibility event, or a manual
     /// check, from asking the network twice at once.
     pub checking: RwSignal<bool>,
@@ -323,7 +358,7 @@ impl UpdateCtx {
             library_update: RwSignal::new(None),
             last_checked: RwSignal::new(None),
             auto: RwSignal::new(Some(true)),
-            auto_note: RwSignal::new(""),
+            auto_note: RwSignal::new(("", "")),
             checking: RwSignal::new(true),
             phase: RwSignal::new(Phase::Offer),
             progress: RwSignal::new(Progress::default()),
@@ -441,7 +476,10 @@ impl UpdateCtx {
         self.answer.set(match &result {
             Ok(UpdateCheck::UpToDate) => Answer::UpToDate,
             Ok(UpdateCheck::Available(_)) => Answer::Available,
-            Err(failure) => Answer::Failed(update_check_message(failure.kind)),
+            Err(failure) => Answer::Failed((
+                update_check_message(failure.kind, UiLanguage::English),
+                update_check_message(failure.kind, UiLanguage::German),
+            )),
         });
         let previous = self.library_update.get_untracked();
         let mut restart = None;
@@ -511,7 +549,11 @@ impl UpdateCtx {
     /// Shows the switch as it was just read from the store. `None` is a read that failed.
     pub fn show_auto(self, stored: Option<bool>) {
         self.auto.set(stored);
-        let note = if stored.is_none() { AUTO_UNREAD } else { "" };
+        let note = if stored.is_none() {
+            AUTO_UNREAD
+        } else {
+            ("", "")
+        };
         self.auto_note.set(note);
     }
 
@@ -520,7 +562,7 @@ impl UpdateCtx {
     pub fn set_auto(self, enabled: bool) {
         let before = self.auto.get_untracked();
         self.auto.set(Some(enabled));
-        self.auto_note.set("");
+        self.auto_note.set(("", ""));
         spawn_local(async move {
             if store::set_auto_update_check(enabled).await.is_err()
                 && self.auto.try_get_untracked() == Some(Some(enabled))
@@ -671,7 +713,7 @@ mod tests {
                 files_done,
                 files_total,
             }
-            .label()
+            .label(UiLanguage::English)
         };
         assert_eq!(line(98, 277), "Update paused · 98 of 277 files");
         assert_eq!(line(0, 277), "Update paused · 0 of 277 files");
@@ -700,7 +742,10 @@ mod tests {
         let day = |checked| Day::of(checked, "2026-12-26", "2026-12-25");
         let says = |answer, app_failed, online, checked: Option<&'static str>| {
             let standing = Standing::new(answer, app_failed, false, online, checked.map(day));
-            (standing.short(), standing.long())
+            (
+                standing.short(UiLanguage::English),
+                standing.long(UiLanguage::English),
+            )
         };
         let words = |short: &str, long: &str| (short.to_string(), long.to_string());
         let (today, old) = (Some("2026-12-26"), Some("2026-12-01"));
@@ -730,7 +775,7 @@ mod tests {
             says(Answer::None, false, true, None),
             words("Not checked yet", "Not checked yet")
         );
-        for (answer, app_failed) in [(Answer::Failed("why"), false), (current, true)] {
+        for (answer, app_failed) in [(Answer::Failed(("why", "")), false), (current, true)] {
             assert_eq!(
                 says(answer, app_failed, true, today),
                 words("Check failed", "Check failed")
@@ -741,7 +786,7 @@ mod tests {
             "Checked today"
         );
         let checking = Standing::new(current, false, true, true, Some(Day::Today));
-        assert_eq!(checking.short(), "Checking…");
+        assert_eq!(checking.short(UiLanguage::English), "Checking…");
     }
 
     #[test]

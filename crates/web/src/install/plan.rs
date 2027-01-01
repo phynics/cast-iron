@@ -1,6 +1,7 @@
 //! The pure core of the installer: manifest validation, work scheduling, progress,
 //! the quota check, and the verification rule. No web types, so it is tested natively.
 
+use crate::ui_language::UiLanguage;
 #[cfg(test)]
 use cast_iron_schema::manifest_check::REQUIRED_FILES;
 pub use cast_iron_schema::manifest_check::{PlanError, validate_manifest};
@@ -113,7 +114,17 @@ impl Progress {
     }
 
     /// One line for a status region, such as `3 of 24 files, 3.1 MB of 11.2 MB (28%)`.
-    pub fn summary(&self) -> String {
+    pub fn summary(&self, language: UiLanguage) -> String {
+        if language == UiLanguage::German {
+            return format!(
+                "{} von {} Dateien, {} von {} ({} %)",
+                self.files_done,
+                self.files_total,
+                crate::fmt::bytes(self.bytes_done),
+                crate::fmt::bytes(self.bytes_total),
+                self.percent()
+            );
+        }
         format!(
             "{} of {} files, {} of {} ({}%)",
             self.files_done,
@@ -386,39 +397,63 @@ pub enum FailureKind {
 pub struct Failure {
     pub kind: FailureKind,
     pub message: String,
+    german: String,
     pub detail: String,
 }
 
 impl Failure {
     /// A failure with a message of its own.
-    pub fn new(kind: FailureKind, message: impl Into<String>, detail: impl Into<String>) -> Self {
+    pub fn new(
+        kind: FailureKind,
+        message: impl Into<String>,
+        german: impl Into<String>,
+        detail: impl Into<String>,
+    ) -> Self {
         Self {
             kind,
             message: message.into(),
+            german: german.into(),
             detail: detail.into(),
         }
     }
 
+    pub fn message(&self, language: UiLanguage) -> &str {
+        language.text(&self.message, &self.german)
+    }
+
     /// A failure with the usual sentence of its kind.
     pub fn plain(kind: FailureKind, detail: impl Into<String>) -> Self {
-        let message = match kind {
-            FailureKind::Network => "The download stopped. Check your connection and try again.",
-            FailureKind::Server => "The server can’t send the library right now. Try again later.",
-            FailureKind::Schema => {
-                "This library needs a newer version of the app. Reload the app, then try again."
-            }
-            FailureKind::Quota => {
-                "This device has no space left for the library. Free some space and try again."
-            }
-            FailureKind::Integrity => "Part of the library is damaged. Try again.",
-            FailureKind::Storage => {
-                "This browser couldn’t save the library on this device. Try again."
-            }
-            FailureKind::Busy => {
-                "A download of the library is still running. Keep Cast Iron open until it finishes."
-            }
+        let (english, german) = match kind {
+            FailureKind::Network => (
+                "The download stopped. Check your connection and try again.",
+                "Der Download wurde unterbrochen. Prüfe deine Verbindung und versuche es erneut.",
+            ),
+            FailureKind::Server => (
+                "The server can’t send the library right now. Try again later.",
+                "Der Server kann die Bibliothek gerade nicht bereitstellen. Versuche es später erneut.",
+            ),
+            FailureKind::Schema => (
+                "This library needs a newer version of the app. Reload the app, then try again.",
+                "Diese Bibliothek benötigt eine neuere App-Version. Lade die App neu und versuche es erneut.",
+            ),
+            FailureKind::Quota => (
+                "This device has no space left for the library. Free some space and try again.",
+                "Auf diesem Gerät ist kein Speicherplatz für die Bibliothek frei. Gib Speicherplatz frei und versuche es erneut.",
+            ),
+            FailureKind::Integrity => (
+                "Part of the library is damaged. Try again.",
+                "Ein Teil der Bibliothek ist beschädigt. Versuche es erneut.",
+            ),
+            FailureKind::Storage => (
+                "This browser couldn’t save the library on this device. Try again.",
+                "Dieser Browser konnte die Bibliothek nicht auf diesem Gerät speichern. Versuche es erneut.",
+            ),
+            FailureKind::Busy => (
+                "A download of the library is still running. Keep Cast Iron open until it finishes.",
+                "Die Bibliothek wird noch heruntergeladen. Lass Cast Iron geöffnet, bis der Download abgeschlossen ist.",
+            ),
         };
-        Self::new(kind, message, detail)
+        Self::new(kind, english, german, detail)
     }
 
     /// Whether the files that arrived before this failure stay for the next try, which is worth
@@ -441,9 +476,15 @@ impl From<PlanError> for Failure {
             PlanError::SchemaMismatch { .. } => Failure::new(
                 FailureKind::Schema,
                 "The library on the server is too old for this version of the app. Try again later.",
+                "Die Bibliothek auf dem Server ist zu alt für diese App-Version. Versuche es später erneut.",
                 detail,
             ),
-            _ => Failure::new(FailureKind::Integrity, DAMAGED_LIST, detail),
+            _ => Failure::new(
+                FailureKind::Integrity,
+                DAMAGED_LIST,
+                DAMAGED_LIST_DE,
+                detail,
+            ),
         }
     }
 }
@@ -451,20 +492,23 @@ impl From<PlanError> for Failure {
 /// The manifest is the library's list of files, and the only word for it in the interface.
 pub const DAMAGED_LIST: &str = "The library’s list of files is damaged. Try again later.";
 
+pub const DAMAGED_LIST_DE: &str =
+    "Die Dateiliste der Bibliothek ist beschädigt. Versuche es später erneut.";
+
 /// What Settings says when a check for a newer library fails. Only a missing answer is about the
 /// reader's connection.
-pub fn update_check_message(kind: FailureKind) -> &'static str {
+pub fn update_check_message(kind: FailureKind, language: UiLanguage) -> &'static str {
     match kind {
         FailureKind::Schema => {
-            "This library needs a different app version. Check for an app update."
+            language.text("This library needs a different app version. Check for an app update.", "Diese Bibliothek benötigt eine andere App-Version. Prüfe, ob ein App-Update verfügbar ist.")
         }
         FailureKind::Integrity => {
-            "Couldn’t check the library. Its list of files is damaged on the server. Try again later."
+            language.text("Couldn’t check the library. Its list of files is damaged on the server. Try again later.", "Die Bibliothek konnte nicht geprüft werden. Ihre Dateiliste auf dem Server ist beschädigt. Versuche es später erneut.")
         }
         FailureKind::Server => {
-            "Couldn’t check the library. The server has a problem. Try again later."
+            language.text("Couldn’t check the library. The server has a problem. Try again later.", "Die Bibliothek konnte wegen eines Serverproblems nicht geprüft werden. Versuche es später erneut.")
         }
-        _ => "Couldn’t check the library. Check your connection and try again.",
+        _ => language.text("Couldn’t check the library. Check your connection and try again.", "Die Bibliothek konnte nicht geprüft werden. Prüfe deine Verbindung und versuche es erneut."),
     }
 }
 
@@ -497,16 +541,22 @@ impl Phase {
         )
     }
 
-    pub fn label(&self) -> &'static str {
+    pub fn label(&self, language: UiLanguage) -> &'static str {
         match self {
-            Phase::Checking => "Checking the library",
-            Phase::Offer => "Ready to download",
-            Phase::Scanning => "Checking what is already stored",
-            Phase::Downloading => "Downloading",
-            Phase::Verifying => "Verifying every file",
-            Phase::Activating => "Activating",
-            Phase::Done => "The library is installed.",
-            Phase::Failed(_) => "Installation stopped",
+            Phase::Checking => language.text("Checking the library", "Bibliothek wird geprüft"),
+            Phase::Offer => language.text("Ready to download", "Bereit zum Download"),
+            Phase::Scanning => language.text(
+                "Checking what is already stored",
+                "Gespeicherte Dateien werden geprüft",
+            ),
+            Phase::Downloading => language.text("Downloading", "Download läuft"),
+            Phase::Verifying => language.text("Verifying every file", "Dateien werden geprüft"),
+            Phase::Activating => language.text("Activating", "Bibliothek wird aktiviert"),
+            Phase::Done => language.text(
+                "The library is installed.",
+                "Die Bibliothek ist installiert.",
+            ),
+            Phase::Failed(_) => language.text("Installation stopped", "Installation abgebrochen"),
         }
     }
 }
@@ -527,7 +577,7 @@ pub const MISSING_FEATURE: &str = "This browser cannot save the library for offl
 
 /// Why the library cannot be installed here, in the words the install screen shows. `None` when
 /// it can. The address comes first: an insecure one takes features away from a current browser.
-pub fn install_blocker(features: BrowserFeatures) -> Option<&'static str> {
+pub fn install_blocker(features: BrowserFeatures, language: UiLanguage) -> Option<&'static str> {
     let BrowserFeatures {
         secure_context,
         cache,
@@ -536,9 +586,9 @@ pub fn install_blocker(features: BrowserFeatures) -> Option<&'static str> {
         indexed_db,
     } = features;
     if !secure_context {
-        Some(INSECURE_ADDRESS)
+        Some(language.text(INSECURE_ADDRESS, "Diese Adresse ist unsicher. Deshalb kann dein Browser die Bibliothek nicht speichern. Öffne Cast Iron über HTTPS oder auf localhost."))
     } else if !(cache && service_worker && crypto_subtle && indexed_db) {
-        Some(MISSING_FEATURE)
+        Some(language.text(MISSING_FEATURE, "Dieser Browser kann die Bibliothek nicht für die Offline-Nutzung speichern. Öffne Cast Iron in einem aktuellen Browser außerhalb eines privaten Fensters."))
     } else {
         None
     }
@@ -939,16 +989,24 @@ mod tests {
 
     #[test]
     fn only_a_missing_answer_blames_the_connection() {
-        assert!(update_check_message(FailureKind::Network).contains("connection"));
+        assert!(
+            update_check_message(FailureKind::Network, UiLanguage::English).contains("connection")
+        );
         for kind in [
             FailureKind::Server,
             FailureKind::Integrity,
             FailureKind::Schema,
         ] {
-            assert!(!update_check_message(kind).contains("connection"));
+            assert!(!update_check_message(kind, UiLanguage::English).contains("connection"));
         }
-        assert!(update_check_message(FailureKind::Server).contains("The server has a problem"));
-        assert!(update_check_message(FailureKind::Integrity).contains("list of files is damaged"));
+        assert!(
+            update_check_message(FailureKind::Server, UiLanguage::English)
+                .contains("The server has a problem")
+        );
+        assert!(
+            update_check_message(FailureKind::Integrity, UiLanguage::English)
+                .contains("list of files is damaged")
+        );
     }
 
     #[test]
@@ -959,7 +1017,10 @@ mod tests {
             bytes_done: 1024 * 1024,
             bytes_total: 4 * 1024 * 1024,
         };
-        assert_eq!(p.summary(), "3 of 24 files, 1.0 MB of 4.0 MB (25%)");
+        assert_eq!(
+            p.summary(UiLanguage::English),
+            "3 of 24 files, 1.0 MB of 4.0 MB (25%)"
+        );
     }
 
     #[test]
@@ -1015,7 +1076,7 @@ mod tests {
             crypto_subtle: true,
             indexed_db: true,
         };
-        assert_eq!(install_blocker(all), None);
+        assert_eq!(install_blocker(all, UiLanguage::English), None);
         for missing in [
             BrowserFeatures {
                 cache: false,
@@ -1035,7 +1096,7 @@ mod tests {
             },
         ] {
             assert_eq!(
-                install_blocker(missing),
+                install_blocker(missing, UiLanguage::English),
                 Some(MISSING_FEATURE),
                 "{missing:?}"
             );
@@ -1048,6 +1109,9 @@ mod tests {
             crypto_subtle: false,
             indexed_db: true,
         };
-        assert_eq!(install_blocker(plain_http), Some(INSECURE_ADDRESS));
+        assert_eq!(
+            install_blocker(plain_http, UiLanguage::English),
+            Some(INSECURE_ADDRESS)
+        );
     }
 }

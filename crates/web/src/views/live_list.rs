@@ -716,7 +716,10 @@ fn page(
             }
             if let Some(text) = stats.and_then(|s| s.error()) {
                 return super::util::library_error(
-                    "The stat blocks can't be read. Switch to Name and back to Stat block to retry.",
+                    (
+                        "The stat blocks can't be read. Switch to Name and back to Stat block to retry.",
+                        "Die Spielwerte können nicht gelesen werden. Wechsle zu „Name“ und wieder zurück zu „Spielwerte“, um es erneut zu versuchen.",
+                    ),
                     text,
                 );
             }

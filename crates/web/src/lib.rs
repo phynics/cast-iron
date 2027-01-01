@@ -90,6 +90,7 @@ mod stat_search;
 mod store;
 mod summon;
 mod theme;
+pub mod ui_language;
 mod updates;
 mod views;
 mod visitor;

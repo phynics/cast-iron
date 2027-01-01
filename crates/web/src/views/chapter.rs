@@ -440,7 +440,7 @@ pub(super) fn chapter_body(
     view! {
         <div class="chapter-read" class:has-index=has_index>
             {index}
-            <div id=TEXT_ID class="chapter-text">
+            <div id=TEXT_ID class="chapter-text" lang="en">
                 {kinds}
                 {move || failed.get().map(unreadable_book)}
                 {super::link_preview::prose(sections.into_any(), false, false)}

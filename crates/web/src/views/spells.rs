@@ -77,7 +77,10 @@ fn level_label(level: u8) -> String {
     fmt::spell_level(level)
 }
 
-const NO_LISTS: &str = "This library has no spell lists.";
+const NO_LISTS: (&str, &str) = (
+    "This library has no spell lists.",
+    "Diese Bibliothek enthält keine Zauberlisten.",
+);
 
 fn spell_crumbs(last: Option<(&'static str, Route)>) -> impl IntoView {
     let mut items = vec![Crumb::new("Spells", Route::browse_kind(EntryKind::Spell))];

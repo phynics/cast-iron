@@ -14,6 +14,7 @@ use crate::route::{
 use crate::single_file::{APP_NAME, SINGLE_FILE, storage_notice};
 use crate::store::{self, ActiveLibrary};
 use crate::theme::{self, Theme};
+use crate::ui_language::label;
 use crate::views::fresh::IntoFresh as _;
 use crate::views::{
     self,
@@ -159,6 +160,7 @@ impl AppCtx {
                 Err(error) => Boot::Install {
                     notice: Some(InstallNotice {
                         text: "The library was downloaded, but it can’t be opened. Download it again to continue.",
+                        german: "Die Bibliothek wurde heruntergeladen, lässt sich aber nicht öffnen. Lade sie erneut herunter, um fortzufahren.",
                         detail: Some(error.to_string()),
                     }),
                 },
@@ -258,13 +260,23 @@ pub(crate) async fn boot_check() -> Boot {
                 return Boot::Install { notice: None };
             }
             // The marker means a download that stopped, or one that another tab is still running.
-            let text = match js::install_lock_held().await {
+            let (text, german) = match js::install_lock_held().await {
                 Some(true) => return Boot::OtherTab,
-                Some(false) => "An earlier download did not finish.",
-                None => "An earlier download did not finish, or another tab is still downloading.",
+                Some(false) => (
+                    "An earlier download did not finish.",
+                    "Ein früherer Download wurde nicht abgeschlossen.",
+                ),
+                None => (
+                    "An earlier download did not finish, or another tab is still downloading.",
+                    "Ein früherer Download wurde nicht abgeschlossen oder läuft in einem anderen Tab weiter.",
+                ),
             };
             Boot::Install {
-                notice: Some(InstallNotice { text, detail: None }),
+                notice: Some(InstallNotice {
+                    text,
+                    german,
+                    detail: None,
+                }),
             }
         }
         Ok(Some(active)) => match Library::load(&active).await {
@@ -276,6 +288,7 @@ pub(crate) async fn boot_check() -> Boot {
             Err(error) => Boot::Install {
                 notice: Some(InstallNotice {
                     text: "The library on this device is incomplete. Download it again to continue.",
+                    german: "Die Bibliothek auf diesem Gerät ist unvollständig. Lade sie erneut herunter, um fortzufahren.",
                     detail: Some(error.to_string()),
                 }),
             },
@@ -320,6 +333,7 @@ pub fn App() -> impl IntoView {
         normalize_location();
     }
     provide_route();
+    crate::ui_language::provide_ui_language();
     // The single file never uses the network, so to its screens it is never offline.
     let online = SINGLE_FILE || web_sys::window().is_none_or(|w| w.navigator().on_line());
     let app = AppCtx {
@@ -408,10 +422,10 @@ pub fn App() -> impl IntoView {
     });
 
     view! {
-        <a class="skip-link" href="#main" on:click=skip_to_main>"Skip to content"</a>
+        <a class="skip-link" href="#main" on:click=skip_to_main>{label("Skip to content", "Zum Inhalt springen")}</a>
         {move || match app.boot.get() {
             Boot::Starting => view! {
-                <div class="app app-loading" role="status">"Loading Cast Iron…"</div>
+                <div class="app app-loading" role="status">{label("Loading Cast Iron…", "Cast Iron wird geladen…")}</div>
             }.into_any(),
             Boot::Visitor => view! { <views::visitor::Visitor /> }.into_any(),
             Boot::Install { notice } => view! { <InstallerScreen notice /> }.into_any(),
@@ -444,15 +458,15 @@ fn StorageFailure(engine: String) -> impl IntoView {
                 </span>
             </header>
             <main id="main" tabindex="-1" class="install-main recovery-main">
-                <h1>{STORAGE_HEADING}</h1>
-                <p class="error" role="alert">{STORAGE_WHAT}</p>
-                <p>{STORAGE_NEXT}</p>
+                <h1>{label(STORAGE_HEADING, "Cast Iron kann den Speicher nicht öffnen")}</h1>
+                <p class="error" role="alert">{label(STORAGE_WHAT, "Dieser Browser erlaubt Cast Iron nicht, die Bibliothek auf diesem Gerät zu speichern. Ein privates Fenster oder strenge Datenschutzeinstellungen können die Ursache sein.")}</p>
+                <p>{label(STORAGE_NEXT, "Öffne Cast Iron in einem normalen Fenster oder erlaube Websitedaten für diese Website. Versuche es dann erneut.")}</p>
                 <div class="actions">
                     <button class="btn btn-primary" on:click=|_| {
                         if let Some(window) = web_sys::window() {
                             let _ = window.location().reload();
                         }
-                    }>"Try again"</button>
+                    }>{label("Try again", "Erneut versuchen")}</button>
                 </div>
                 {views::util::recovery_details(engine)}
             </main>
@@ -477,15 +491,15 @@ fn BookSelectionRecovery(active: ActiveLibrary, message: String) -> impl IntoVie
     let retry = active.clone();
     view! {
         <main id="main" class="app install-main recovery-main">
-            <h1>{RECOVERY_HEADING}</h1>
-            <p class="error" role="alert">{RECOVERY_WHAT}</p>
-            <p>{RECOVERY_NEXT}</p>
+            <h1>{label(RECOVERY_HEADING, "Die Buchauswahl kann nicht gelesen werden")}</h1>
+            <p class="error" role="alert">{label(RECOVERY_WHAT, "Cast Iron konnte nicht lesen, welche Bücher du aktiviert hast. Deine heruntergeladene Bibliothek und deine Favoriten sind sicher.")}</p>
+            <p>{label(RECOVERY_NEXT, "Versuche es erneut. Falls das nicht hilft, setze deine Buchauswahl zurück. Alle Bücher werden aktiviert. Unbekannte Bücher von Drittanbietern bleiben deaktiviert. Du kannst dies unter „Bücher verwalten“ ändern.")}</p>
             <div class="actions">
                 <button class="btn btn-primary" aria-disabled=move || busy.get().then_some("true") on:click=move |_| {
                     if busy.get_untracked() { return; }
                     busy.set(true);
                     app.activate(retry.clone());
-                }>"Try again"</button>
+                }>{label("Try again", "Erneut versuchen")}</button>
                 <button class="btn" aria-disabled=move || busy.get().then_some("true") on:click=move |_| {
                     if busy.get_untracked() { return; }
                     busy.set(true);
@@ -497,9 +511,9 @@ fn BookSelectionRecovery(active: ActiveLibrary, message: String) -> impl IntoVie
                             Err(_) => { failure.set(true); busy.set(false); }
                         }
                     });
-                }>"Reset book choices"</button>
+                }>{label("Reset book choices", "Buchauswahl zurücksetzen")}</button>
             </div>
-            {move || failure.get().then(|| view! { <p class="error" role="alert">{RECOVERY_RESET_FAILED}</p> })}
+            {move || failure.get().then(|| view! { <p class="error" role="alert">{label(RECOVERY_RESET_FAILED, "Die Buchauswahl konnte nicht zurückgesetzt werden. Es wurde nichts geändert. Versuche es erneut.")}</p> })}
             {views::util::recovery_details(message)}
         </main>
     }
@@ -590,18 +604,18 @@ fn OfflineSetup() -> impl IntoView {
             {move || match ready.get() {
                 state @ (None | Some(true)) => view! {
                     <span class=move || if show.get() { "offline-message" } else { "sr-only" }>
-                        {if state.is_some() { "Ready for offline use." } else { "Checking offline access…" }}
+                        {if state.is_some() { label("Ready for offline use.", "Offline verfügbar.") } else { label("Checking offline access…", "Offline-Zugriff wird geprüft…") }}
                     </span>
                 }.into_any(),
                 Some(false) => view! {
                     <p class="notice">
-                        "Your library is saved, but the app may not reopen offline. Try again online or reload the page. "
-                        <button class="btn" on:click=move |_| check(true)>"Retry offline setup"</button>
+                        {label("Your library is saved, but the app may not reopen offline. Try again online or reload the page. ", "Die Bibliothek ist gespeichert, aber die App lässt sich offline möglicherweise nicht erneut öffnen. Versuche es online erneut oder lade die Seite neu. ")}
+                        <button class="btn" on:click=move |_| check(true)>{label("Retry offline setup", "Offline-Einrichtung erneut versuchen")}</button>
                         <button class="btn" on:click=|_| {
                             if let Some(window) = web_sys::window() {
                                 let _ = window.location().reload();
                             }
-                        }>"Reload page"</button>
+                        }>{label("Reload page", "Seite neu laden")}</button>
                     </p>
                 }.into_any(),
             }}
@@ -648,9 +662,6 @@ fn Reader(library: Library) -> impl IntoView {
         let book_jump = moved == Move::Part;
         route::count_search_steps(first, &route);
         let takes_focus = route.takes_focus();
-        if let Some(title) = static_title(&route) {
-            views::util::set_title(title);
-        }
         let next = route.clone();
         // Back and Forward to an entry that was left earlier return to its scroll offset, also when
         // it is another choice on the page that is on screen.
@@ -713,6 +724,12 @@ fn Reader(library: Library) -> impl IntoView {
         next
     });
 
+    let language = crate::ui_language::use_ui_language();
+    views::util::effect(move || {
+        if let Some((english, german)) = static_title(&current.get()) {
+            views::util::set_title(language.get().text(english, german));
+        }
+    });
     field.install_shortcuts();
     let scroll = window_event_listener(leptos::ev::scroll, |_| route::remember_scroll());
     on_cleanup(move || scroll.remove());
@@ -727,18 +744,18 @@ fn Reader(library: Library) -> impl IntoView {
                     <span class="brand-mark" aria-hidden="true"></span>
                     <span class="sr-only">{APP_NAME}</span>
                 </a>
-                <nav class="primary-nav" aria-label="Primary" node_ref=nav>
-                    <NavLink label="Home" route=Route::Home />
-                    <NavLink label="Books" route=Route::books() />
-                    <NavLink label="Tools" route=Route::Quick />
-                    <NavLink label="Settings" route=Route::Settings />
+                <nav class="primary-nav" aria-label=label("Primary", "Hauptnavigation") node_ref=nav>
+                    <NavLink label="Home" german="Start" route=Route::Home />
+                    <NavLink label="Books" german="Bücher" route=Route::books() />
+                    <NavLink label="Tools" german="Werkzeuge" route=Route::Quick />
+                    <NavLink label="Settings" german="Einstellungen" route=Route::Settings />
                 </nav>
                 <HeaderAction />
                 <Show when=move || !app.online.get()>
                     <span class="offline-mark">
                         {views::icons::offline()}
-                        <span class="offline-text">"Offline"</span>
-                        <span class="sr-only">". Everything here still works."</span>
+                        <span class="offline-text">{label("Offline", "Offline")}</span>
+                        <span class="sr-only">{label(". Everything here still works.", ". Alles hier funktioniert weiterhin.")}</span>
                     </span>
                 </Show>
                 <SearchButton />
@@ -752,11 +769,11 @@ fn Reader(library: Library) -> impl IntoView {
             </main>
             <footer class="app-footer">
                 <p>
-                    "Cast Iron is an unofficial fan project. It is not published, endorsed, or approved by Paizo Inc. "
-                    <a href=Route::Legal.href()>"Legal and attribution"</a>
+                    {label("Cast Iron is an unofficial fan project. It is not published, endorsed, or approved by Paizo Inc. ", "Cast Iron ist ein inoffizielles Fanprojekt. Es wird von Paizo Inc. weder veröffentlicht noch unterstützt oder genehmigt. ")}
+                    <a href=Route::Legal.href()>{label("Legal and attribution", "Rechtliches und Quellenangaben")}</a>
                 </p>
                 <p class="footer-links">
-                    <a href="https://github.com/phynics/cast-iron" rel="noopener noreferrer">"Source on GitHub"</a>
+                    <a href="https://github.com/phynics/cast-iron" rel="noopener noreferrer">{label("Source on GitHub", "Quellcode auf GitHub")}</a>
                     " · "
                     <ReportProblem />
                 </p>
@@ -773,6 +790,7 @@ fn ReportProblem() -> impl IntoView {
     let route = use_route();
     let library = use_library();
     let app = use_app();
+    let language = crate::ui_language::use_ui_language();
     let link = Memo::new(move |_| {
         let route = route.get();
         let title = match &route {
@@ -794,9 +812,12 @@ fn ReportProblem() -> impl IntoView {
             href=move || link.get().url
             target="_blank"
             rel="noopener noreferrer"
-            aria-label=move || link.get().label
+            aria-label=move || match language.get() {
+                crate::ui_language::UiLanguage::English => link.get().label,
+                crate::ui_language::UiLanguage::German => "Ein Problem melden (öffnet GitHub in einem neuen Tab)".into(),
+            }
         >
-            "Report a problem"
+            {label("Report a problem", "Ein Problem melden")}
         </a>
     }
 }
@@ -867,10 +888,11 @@ fn in_section(link: &Route, current: &Route, held: &Held) -> bool {
 }
 
 #[component]
-fn NavLink(label: &'static str, route: Route) -> impl IntoView {
+fn NavLink(label: &'static str, german: &'static str, route: Route) -> impl IntoView {
     let current = use_route();
     let library = use_library();
     let href = route.href();
+    let nav_label = crate::ui_language::label(label, german);
     view! {
         <a
             class="nav-link"
@@ -885,19 +907,19 @@ fn NavLink(label: &'static str, route: Route) -> impl IntoView {
             }
         >
             <span class="nav-icon" aria-hidden="true">{views::icons::nav(label)}</span>
-            <span class="nav-label">{label}</span>
+            <span class="nav-label">{nav_label}</span>
         </a>
     }
 }
 
 /// Titles for screens that do not set their own.
-fn static_title(route: &Route) -> Option<&'static str> {
+fn static_title(route: &Route) -> Option<(&'static str, &'static str)> {
     match route {
-        Route::Settings => Some("Settings"),
-        Route::About => Some(views::settings::ABOUT),
-        Route::Diagnostics => Some("Diagnostics"),
-        Route::Legal => Some("Legal and attribution"),
-        Route::NotFound(_) => Some("Page not found"),
+        Route::Settings => Some(("Settings", "Einstellungen")),
+        Route::About => Some((views::settings::ABOUT, views::settings::ABOUT_DE)),
+        Route::Diagnostics => Some(("Diagnostics", "Diagnose")),
+        Route::Legal => Some(("Legal and attribution", "Rechtliches und Quellenangaben")),
+        Route::NotFound(_) => Some(("Page not found", "Seite nicht gefunden")),
         _ => None,
     }
 }
