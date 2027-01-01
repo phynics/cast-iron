@@ -139,7 +139,9 @@ fn slot_row(page: Page, target: Target) -> AnyView {
     });
     let is_open = page.of(move |sheet| sheet.row(number, key).is_some_and(|row| row.is_open()));
     let edit = move |event: web_sys::MouseEvent| {
-        let form = page.session.with(|sheet| SlotForm::of(sheet, target));
+        let form = page
+            .session
+            .with(|sheet| SlotForm::of(sheet, target, language.get_untracked()));
         if let Some(form) = form.flatten() {
             page.open_form(form, pressed(&event));
         }
@@ -183,6 +185,7 @@ fn slot_row(page: Page, target: Target) -> AnyView {
 pub(super) struct SlotForm {
     open: bool,
     target: Target,
+    title: String,
     start: SlotNotes,
     notes: SlotNotes,
     /// The class that the row moves to. Only a cantrip can.
@@ -190,11 +193,12 @@ pub(super) struct SlotForm {
 }
 
 impl SlotForm {
-    fn of(sheet: &Worksheet, target: Target) -> Option<Self> {
+    fn of(sheet: &Worksheet, target: Target, language: UiLanguage) -> Option<Self> {
         let row = sheet.row(target.number, target.key)?;
         Some(Self {
             open: false,
             target,
+            title: sheet.slot_name(target.number, target.key, language),
             start: row.notes.clone(),
             notes: row.notes.clone(),
             class_id: row.class_id,
@@ -493,7 +497,7 @@ mod tests {
             key: row(&sheet).key,
             replaces: false,
         };
-        let mut form = SlotForm::of(&sheet, target).unwrap();
+        let mut form = SlotForm::of(&sheet, target, UiLanguage::English).unwrap();
         assert!(!form.is_changed());
         form.class_id = cleric;
         form.notes.label = "from a trait".into();
