@@ -1,4 +1,5 @@
 //! Display-only rules overlays. Routes and mechanics use the English entry.
+use super::rules_labels::{german, mechanic, text};
 use crate::library::Library;
 #[cfg(not(feature = "single-file"))]
 use crate::rules_language::{PackView, RulesLanguage, use_rules_language};
@@ -84,6 +85,10 @@ impl Reading {
         }
     }
 
+    pub(super) fn german(&self) -> bool {
+        self.pack().is_some_and(|pack| pack.locale() == "de")
+    }
+
     pub(super) fn snapshot(&self) -> Option<Snapshot> {
         let pack = self.pack()?;
         pack.overlay(&self.id)?;
@@ -111,16 +116,18 @@ impl Reading {
                     let Some(content) = pack.overlay(&reading.id) else {
                         return Some(fallback("English fallback · No translation available"));
                     };
+                    let german = pack.locale() == "de";
                     let missing_title = content.title.is_none();
                     let provisional = pack.is_provisional(&reading.id);
                     Some(view! {
                         {move || (provisional && !english.get()).then(provisional_label)}
                         {move || (missing_title && !english.get()).then(|| fallback("English fallback · Name"))}
                         <button class="text-btn original-toggle" type="button"
+                            lang=text(german, "en", "de")
                             title=move || if english.get() { "Show translation" } else { "Show English" }
                             on:click=move |_| english.update(|value| *value = !*value)>
                             {super::icons::original_text()}
-                            {move || if english.get() { "Translation" } else { "Original" }}
+                            {move || if english.get() { text(german, "Translation", "Übersetzung") } else { text(german, "Original", "Englisches Original") }}
                         </button>
                     }.into_any())
                 } else {
@@ -156,6 +163,10 @@ impl Reading {
         None
     }
 
+    pub(super) fn german(&self) -> bool {
+        false
+    }
+
     pub(super) fn snapshot(&self) -> Option<Snapshot> {
         None
     }
@@ -174,7 +185,13 @@ impl Reading {
 }
 
 pub(super) fn provisional_label() -> impl IntoView {
-    view! { <small class="rule-language-provisional">"Provisional translation"</small> }
+    let german = german();
+    view! {
+        <small class="rule-language-provisional" lang=text(german, "en", "de")
+            title=german.then_some("Provisional translation")>
+            {text(german, "Provisional translation", "Vorläufige Übersetzung")}
+        </small>
+    }
 }
 
 pub(super) fn saved_name(id: EntryId, english: String) -> AnyView {
@@ -297,9 +314,28 @@ pub(super) fn inlines(content: &[Text]) -> Vec<Inline> {
 }
 
 pub(super) fn fallback(label: &'static str) -> AnyView {
+    fallback_label(label, false)
+}
+
+pub(super) fn field_fallback() -> AnyView {
+    fallback_label("English fallback", true)
+}
+
+fn fallback_label(label: &'static str, field: bool) -> AnyView {
+    let german = german();
+    let deutsch = match label {
+        "English fallback · No translation available" => "Englischer Text · Keine Übersetzung verfügbar",
+        "English fallback · Name" => "Englischer Name",
+        "English fallback · Section name" => "Englischer Abschnittstitel",
+        "English fallback · Display fields" => "Englische Regelwerte",
+        "English fallback · Text" => "Englischer Regeltext",
+        "English fallback · Notes" => "Englische Anmerkungen",
+        _ if field => "Englischer Regelwert",
+        _ => "Englischer Originaltext",
+    };
     view! {
-        <span class="rule-language-fallback" title=label data-reading-place-ignore>
-            <span aria-hidden="true">"EN"</span><span class="sr-only">{label}</span>
+        <span class="rule-language-fallback" title=text(german, label, deutsch) data-reading-place-ignore>
+            <span aria-hidden="true">"EN"</span><span class="sr-only" lang=text(german, "en", "de")>{text(german, label, deutsch)}</span>
         </span>
     }
     .into_any()
@@ -334,13 +370,13 @@ pub(super) fn display(reading: Reading, fields: &TypedFields, inline_spell: bool
             let rows = values.iter().filter_map(|(key, label)| {
                 let value = content.display.get(*key)?;
                 Some(view! {
-                    <dt>{*label}</dt>
+                    <dt>{mechanic(label, locale == "de")}</dt>
                     <dd lang=locale.to_owned()>{value.clone()}</dd>
                 })
             }).collect_view();
-            let list = view! { <dl class="translated-fields" aria-label="Rules display fields">{rows}</dl> };
+            let list = view! { <dl class="translated-fields" aria-label=text(locale == "de", "Rules display fields", "Regelwerte")>{rows}</dl> };
             Some(if content.body.is_some() {
-                view! { <details><summary>"Translated fields"</summary>{list}</details> }.into_any()
+                view! { <details><summary>{text(locale == "de", "Translated fields", "Übersetzte Regelwerte")}</summary>{list}</details> }.into_any()
             } else { list.into_any() })
         })}
     }.into_any()

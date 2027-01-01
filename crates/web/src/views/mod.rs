@@ -82,5 +82,6 @@ pub mod stat_sets;
 pub(crate) mod summon;
 pub(crate) mod tool;
 mod translated;
+mod rules_labels;
 pub mod util;
 pub(crate) mod visitor;

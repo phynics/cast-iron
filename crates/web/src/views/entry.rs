@@ -979,7 +979,11 @@ fn EntryView(
         let original_sources = source_line(&page.original.sources, &library, None);
         view! {
             <details class="rel-disclosure rel-original" data-keep="original">
-                <summary>{icons::chevron_right("disclosure-chevron")}{format!("Original text · {book}")}</summary>
+                <summary>{icons::chevron_right("disclosure-chevron")}{move || {
+                    let german = super::rules_labels::german();
+                    let label = super::rules_labels::text(german, "Original text", "Originaltext");
+                    format!("{label} · {book}")
+                }}</summary>
                 <div class="rich">{blocks(&body)}</div>
                 {original_sources}
             </details>

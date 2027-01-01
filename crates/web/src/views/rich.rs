@@ -412,6 +412,7 @@ impl BodyOverlay {
 /// built from the same slice, so the ids cannot drift from the keys whatever order it renders in.
 struct Renderer {
     overlay: Option<BodyOverlay>,
+    german_labels: bool,
     spell_display: BTreeMap<String, String>,
     locale: Option<String>,
     keys: BTreeMap<*const Block, Option<String>>,
@@ -551,6 +552,7 @@ impl Renderer {
         );
         Self {
             overlay: None,
+            german_labels: false,
             spell_display: BTreeMap::new(),
             locale: None,
             keys,
@@ -1396,7 +1398,7 @@ impl Renderer {
                         <span class="tag changed-tag">"changed"</span>
                     }
                 });
-                parts.push(view! { <h2 class="feat-benefit">"Benefit"{changed}</h2> }.into_any());
+                parts.push(view! { <h2 class="feat-benefit">{super::rules_labels::mechanic("Benefit", self.german_labels)}{changed}</h2> }.into_any());
                 start = at + 1;
                 class = Some("feat-rules");
             } else {
@@ -1617,7 +1619,7 @@ impl Renderer {
         }
         let title_id = layout.title.as_ref().map(|_| unique("stat"));
         let heading = layout.title.clone().map(|title| {
-            view! { <p class="stat-title" id=title_id.clone()>{title}</p> }
+            view! { <p class="stat-title" id=title_id.clone()>{super::rules_labels::mechanic(&title, self.german_labels)}</p> }
         });
         let parts = self.stat_parts(&layout.parts, title_id);
         let below = self.stat_parts(&layout.below, None);
@@ -1636,7 +1638,7 @@ impl Renderer {
                 Part::Section(name) => {
                     let id = unique("stat");
                     title_id = Some(id.clone());
-                    view! { <p class="stat-section" id=id>{*name}</p> }.into_any()
+                    view! { <p class="stat-section" id=id>{super::rules_labels::mechanic(name, self.german_labels)}</p> }.into_any()
                 }
                 Part::Lines(lines) => {
                     let lines: Vec<AnyView> =
@@ -1688,7 +1690,7 @@ impl Renderer {
             return view! { <span lang=overlay.locale.clone()>{value.clone()}</span> }.into_any();
         }
         let original = self.marked_inlines(&pair.value, false);
-        view! { <span lang="en">{original}</span>" "{translated::fallback("English fallback")} }
+        view! { <span lang="en">{original}</span>" "{translated::field_fallback()} }
             .into_any()
     }
 
@@ -1727,10 +1729,10 @@ impl Renderer {
             .iter()
             .filter(|under| !replaced || !under.label.is_empty())
             .map(|under| {
-                let label = (!under.label.is_empty()).then(|| format!("{} ", under.label));
+                let label = (!under.label.is_empty()).then(|| super::rules_labels::mechanic(&under.label, self.german_labels));
                 let changed = self.changed_tag(under);
                 view! {
-                    <dd class="stat-under">{label}{changed}{self.stat_value(under)}</dd>
+                    <dd class="stat-under">{label}" "{changed}{self.stat_value(under)}</dd>
                 }
                 .into_any()
             })
@@ -1745,9 +1747,10 @@ impl Renderer {
             .block_lines
             .iter()
             .find(|line| line.label == pair.label);
+        let shown = super::rules_labels::mechanic(&pair.label, self.german_labels);
         let label = match line.filter(|_| !pair.hidden) {
-            Some(line) => stat_note::label(line.clone(), unique("note")),
-            None => pair.label.clone().into_any(),
+            Some(line) => stat_note::label(line.clone(), unique("note"), shown),
+            None => shown,
         };
         view! { <dt class=class>{label}{changed}</dt> }.into_any()
     }
@@ -1996,7 +1999,7 @@ pub(super) fn RichBody(
         use_context::<Library>().and_then(|lib| lib.stub(id).map(|stub| stub.kind))
             == Some(EntryKind::Creature)
     });
-    let render = move |overlay: Option<(&cast_iron_schema::language_pack::Content, &str)>| {
+    let render = move |german_labels, overlay: Option<(&cast_iron_schema::language_pack::Content, &str)>| {
         let plan = power_title
             .as_ref()
             .map(|title| powers::plan_for(title, &body, &features))
@@ -2012,6 +2015,7 @@ pub(super) fn RichBody(
             .with_slot(archetype_list.clone());
         renderer.class_page = class_page;
         renderer.feat = feat;
+        renderer.german_labels = german_labels;
         if let Some((content, locale)) = overlay {
             if inline_spell {
                 renderer.spell_display = content.display.clone();
@@ -2027,18 +2031,18 @@ pub(super) fn RichBody(
         Some(reading) => {
             // Keep the preview container and render the visible blocks directly into it. The
             // reading-place code measures those blocks and expects their actual geometry.
-            let overlay = Memo::new(move |_| reading.snapshot());
+            let overlay = Memo::new(move |_| (reading.german(), reading.snapshot()));
             let render = StoredValue::new_local(render);
             (move || {
-                overlay.with(|value| {
+                overlay.with(|(german, value)| {
                     render.with_value(|render| {
-                        untrack(|| render(value.as_ref().and_then(translated::Snapshot::content)))
+                        untrack(|| render(*german, value.as_ref().and_then(translated::Snapshot::content)))
                     })
                 })
             })
             .into_any()
         }
-        None => render(None).into_any(),
+        None => render(false, None).into_any(),
     };
     if let Some(anchor) = anchor {
         let ticket = crate::focus_guard::FocusTicket::take();
