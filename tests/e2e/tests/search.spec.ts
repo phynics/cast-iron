@@ -2041,13 +2041,14 @@ test("German discovery offline keeps English search and canonical filters and so
   await expect(page.getByRole("heading", { name: "Bücher", exact: true })).toBeVisible();
   await expect(page.getByRole("searchbox", { name: "Buch suchen" })).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
-  const core = page.locator('[data-book-id="prpg-core-rulebook"] a.book-directory-row');
-  await expect(core).toHaveAttribute("href", "#/browse/book/prpg-core-rulebook");
+  expect(corpus.catalog.sources.some((book: any) => book.id === "core-rulebook")).toBe(true);
+  const core = page.locator('[data-book-id="core-rulebook"] a.book-directory-row');
+  await expect(core).toHaveAttribute("href", "#/browse/book/core-rulebook");
   await core.click();
   await expect(page.locator("#part-choice")).toContainText("Kapitel");
-  await page.goto("#/browse/book/prpg-core-rulebook/no-such-chapter");
+  await page.goto("#/browse/book/core-rulebook/no-such-chapter");
   await expect(page.getByRole("heading", { name: "Kapitel nicht verfügbar", exact: true })).toBeVisible();
-  await expect(page.getByRole("link", { name: "Buch öffnen", exact: true })).toHaveAttribute("href", "#/browse/book/prpg-core-rulebook");
+  await expect(page.getByRole("link", { name: "Buch öffnen", exact: true })).toHaveAttribute("href", "#/browse/book/core-rulebook");
 
   await page.evaluate(() => localStorage.setItem("cast-iron-ui-language", "en"));
   await page.goto(sharedHash);
