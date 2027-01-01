@@ -152,5 +152,71 @@ class MappingTests(unittest.TestCase):
         self.assertNotIn("Fixture text", json.dumps(rows))
 
 
+class ReconciliationTests(unittest.TestCase):
+    def reconcile(self, entries, sources, citations=None, features=None):
+        classify(entries, sources, {}, {}, {}, {})
+        evidence = {
+            row["english_id"]: {
+                "title": "Bellkeeper", "variants": [],
+                "citations": [{"publication": "fixture-book", "page": "77"}],
+                "feature_paths": ["body/1"],
+            } for row in entries
+        }
+        foundry = {
+            record: {"citations": citations or [
+                {"publication": "fixture-book", "product": "fixture", "page": "76, 77"}
+            ], **(features or {})}
+            for row in sources for record in row["records"]
+        }
+        ledger = mapping["RECONCILE"]["reconciliation"](entries, sources, evidence, foundry)
+        return ledger["rows"]
+
+    def test_citation_and_spelling_preserve_the_spell_qualifier(self):
+        entries = [english("greater-bell", "Greater Silver Bell"),
+                   english("lesser-bell", "Lesser Silver Bell"),
+                   english("same-words", "Greater Bell Silver")]
+        sources = [source("Silver Bell, Greater")]
+        rows = self.reconcile(entries, sources)
+        self.assertEqual(rows[0]["disposition"], "source_backed_identity")
+        self.assertEqual(rows[0]["mapping"]["shared_citations"], [["fixture-book", "77", "fixture"]])
+        self.assertEqual([row["disposition"] for row in rows[1:]], ["no_lead", "unresolved_leads"])
+        self.assertTrue(all(row["status"] != "provisional" for row in entries))
+
+    def test_equal_titles_and_pages_across_books_do_not_map(self):
+        rows = self.reconcile([english("bell", "Silver bell")], [source()], [
+            {"publication": "other-book", "product": "other", "page": "77"}
+        ])
+        self.assertEqual(rows[0]["leads"][0]["disposition"], "no_shared_single_page")
+
+    def test_duplicate_and_cross_kind_sources_do_not_map(self):
+        entry = english("bell", "Silver bell")
+        sources = [source(records=("one", "two")), source(kind="feat", pack="pf1.feats")]
+        rows = self.reconcile([entry], sources)
+        self.assertEqual({lead["disposition"] for lead in rows[0]["leads"]},
+                         {"base_identity_not_unique", "kind_or_edition_differs"})
+        self.assertNotIn("mapping", rows[0])
+
+    def test_reciprocal_competition_stays_held(self):
+        rows = self.reconcile([english("bell-a", "Silver bell"), english("bell-b", "Silver bell")],
+                              [source()])
+        self.assertTrue(all(row["disposition"] == "conflict" for row in rows))
+
+    def test_feat_variant_needs_its_own_evidence(self):
+        entries = [english("bell", kind="feat"), english("bell/teitr", kind="feat")]
+        rows = self.reconcile(entries, [source(records=("one",), kind="feat", pack="pf1.feats")])
+        self.assertEqual([row["disposition"] for row in rows], ["source_backed_identity", "conflict"])
+        self.assertEqual(rows[1]["leads"][0]["disposition"], "variant_requires_review")
+
+    def test_class_feature_uses_class_association_and_ability_type(self):
+        source_row = source(kind="class_option", pack="pf1.class-abilities")
+        features = {"classes": ["Bellkeeper"], "subtype": "classFeat", "ability_type": "su"}
+        def entry(title):
+            return english("bellkeeper", title, "class_option", "body/1", "silver-bell")
+        good = self.reconcile([entry("Silver Bell (Su)")], [source_row], features=features)
+        self.assertEqual(good[0]["disposition"], "source_backed_identity")
+        bad = self.reconcile([entry("Silver Bell (Ex)")], [source_row], features=features)
+        self.assertEqual(bad[0]["leads"][0]["disposition"], "class_or_feature_differs")
+
+
 if __name__ == "__main__":
     unittest.main()

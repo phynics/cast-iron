@@ -19,6 +19,7 @@ KINDS = inventory["KINDS"]
 EDITION = "PF1"
 BASE_SHA = "2d5a15e86feee9abede786b418cf2c36999753e688626cde57c36df3aa4eaded"
 GERMAN_SHA = "9be0f3a3f3e2b8adaea180bcebcc47addf429f2fe457a397dbb49643a87222d3"
+RECONCILE = runpy.run_path(str(Path(__file__).with_name("german-reconcile-nested.py")))
 NESTED_FIELDS = {"actions", "contextNotes", "pages", "results"}
 
 
@@ -66,13 +67,11 @@ def verified_context(supplied, canonical, expected_header):
         yield expected
 
 
-def read_english(context, library, pin, corpus, xtask):
+def read_english(context, library, pin, corpus, xtask, evidence=None):
     manifest_raw = (library / "manifest.json").read_bytes()
     manifest = decode(manifest_raw)
     base = dict(manifest_sha256=sha(manifest_raw), content_version=manifest["content_version"],
                 schema_version=manifest["schema_version"])
-    english = []
-    compiled_pilot = set()
     command = [str(xtask.resolve())] if xtask else ["heavy", "cargo", "xtask"]
     with (tempfile.TemporaryFile(mode="w+", encoding="utf-8") as canonical,
           context.open(encoding="utf-8") as stream):
@@ -80,28 +79,36 @@ def read_english(context, library, pin, corpus, xtask):
                        stdout=canonical, check=True)
         canonical.seek(0)
         rows = verified_context(stream, canonical, {"base": base, "corpus_tag": pin["tag"]})
-        for row in rows:
-            entry = row["entry"]
-            identity = entry["id"]
-            headings = {index: anchor for anchor, index in row["headings"] if index is not None}
-            if entry["kind"] in KINDS:
-                original = corpus[identity]
-                if (original["kind"], original["title"]) != (entry["kind"], entry["title"]):
-                    raise ValueError(f"corpus and compiled entry differ: {identity}")
-                compiled_pilot.add(identity)
-                units = [dict(english_id=identity, entry_kind=entry["kind"], kind=entry["kind"],
-                              title=entry["title"], books=sorted(entry["source_ids"]), path="entry")]
-            else:
-                units = coverage["english_units"]([entry])
-            for unit in units:
-                path = unit["path"]
-                anchor = headings.get(int(path.split("/")[1])) if path != "entry" else None
-                english.append(dict(unit, edition=EDITION, anchor=anchor,
-                                    english_sha256=row["english_sha256"],
-                                    corpus_source_sha256=corpus.get(identity, {}).get("english_sha256")))
+        return base, english_units(rows, corpus, evidence)
+
+
+def english_units(rows, corpus, evidence=None):
+    english = []
+    compiled_pilot = set()
+    for row in rows:
+        entry = row["entry"]
+        identity = entry["id"]
+        headings = {index: anchor for anchor, index in row["headings"] if index is not None}
+        if evidence is not None and entry["kind"] in {*KINDS, "item", "class"}:
+            evidence[identity] = RECONCILE["english_evidence"](row, headings)
+        if entry["kind"] in KINDS:
+            original = corpus[identity]
+            if (original["kind"], original["title"]) != (entry["kind"], entry["title"]):
+                raise ValueError(f"corpus and compiled entry differ: {identity}")
+            compiled_pilot.add(identity)
+            units = [dict(english_id=identity, entry_kind=entry["kind"], kind=entry["kind"],
+                          title=entry["title"], books=sorted(entry["source_ids"]), path="entry")]
+        else:
+            units = coverage["english_units"]([entry])
+        for unit in units:
+            path = unit["path"]
+            anchor = headings.get(int(path.split("/")[1])) if path != "entry" else None
+            english.append(dict(unit, edition=EDITION, anchor=anchor,
+                                english_sha256=row["english_sha256"],
+                                corpus_source_sha256=corpus.get(identity, {}).get("english_sha256")))
     if compiled_pilot != corpus.keys():
         raise ValueError("English inventories disagree on entry IDs")
-    return base, sorted(english, key=lambda row: (row["english_id"], row["path"]))
+    return sorted(english, key=lambda row: (row["english_id"], row["path"]))
 
 
 def pointer_part(value):
@@ -304,12 +311,19 @@ def summarize(english, sources):
     return counts, research
 
 
+def reconcile(english, sources, evidence, archive):
+    wanted = {record for row in sources if row["kind"] in RECONCILE["KINDS"] for record in row["records"]}
+    foundry = RECONCILE["read_evidence"](archive, wanted)
+    return RECONCILE["reconciliation"](english, sources, evidence, foundry)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     for name in ("corpus", "library", "context", "base", "german", "stage", "output"):
         parser.add_argument("--" + name, type=Path, required=True)
     parser.add_argument("--pin", type=Path, default=Path("sources/corpus.toml"))
     parser.add_argument("--overrides", type=Path)
+    parser.add_argument("--reconcile", action="store_true", help="include local citation evidence (requires PyYAML)")
     parser.add_argument("--xtask", type=Path, help="path to a trusted Cast Iron xtask executable")
     args = parser.parse_args()
     try:
@@ -320,7 +334,8 @@ def main():
         stage_manifest, staged = read_stage(args.stage, files, german)
         base = inventory["read_base"](args.base, include_pages=True)
         corpus, _ = inventory["read_corpus"](args.corpus, pin)
-        library, english = read_english(args.context, args.library, pin, corpus, args.xtask)
+        evidence = {} if args.reconcile else None
+        library, english = read_english(args.context, args.library, pin, corpus, args.xtask, evidence)
         raw_overrides = args.overrides.read_bytes() if args.overrides else b"{}"
         sources = source_rows(base, german, staged, stage_manifest["files"])
         english, sources = classify(english, sources, decode(raw_overrides), corpus, german, base)
@@ -331,12 +346,14 @@ def main():
                                   library=library, base_revision="v11.11", base_sha256=BASE_SHA,
                                   german_revision=stage_manifest["revision"], german_sha256=GERMAN_SHA,
                                   overrides_sha256=sha(raw_overrides) if args.overrides else None))
+        if evidence is not None:
+            report["reconciliation"] = reconcile(english, sources, evidence, args.base)
         with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=args.output.parent) as stream:
             stream.write(json.dumps(report, ensure_ascii=False, sort_keys=True, separators=(",", ":")) + "\n")
             stream.flush()
             # Publish the complete report atomically and keep any previous output.
             os.link(stream.name, args.output)
-    except (OSError, KeyError, ValueError, subprocess.CalledProcessError) as error:
+    except (OSError, ImportError, KeyError, ValueError, subprocess.CalledProcessError) as error:
         parser.exit(1, f"mapping failed: {error}\n")
 
 
