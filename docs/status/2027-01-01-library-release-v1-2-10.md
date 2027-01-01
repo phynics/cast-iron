@@ -28,8 +28,8 @@ library schema 11 and search index format 3. It has the same 32,349 entries.
 The [full main run](https://github.com/phynics/cast-iron/actions/runs/53096591280) passed every required job.
 One informational WebKit shard failed: in `journeys.spec.ts`, "Books navigation opens a rule and keeps previous
 and next reading usable", an entry opened from a book did not show within 15 seconds. The cause is not known. The
-same test passed three times of three on a local run with the published app files and the new library. The other
-244 tests of that shard passed.
+same test passed three times of three on a local run with the published app files and the new library. Of the
+other tests of that shard, 244 passed and 3 were skipped.
 
 ## Pages and live checks
 

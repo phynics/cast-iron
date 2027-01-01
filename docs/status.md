@@ -10,7 +10,7 @@ Only the pull request that records a release edits this page ([releasing.md](rel
 |---|---|
 | App | [`v1.8.8`](https://github.com/phynics/cast-iron/releases/tag/v1.8.8), published 2027-01-01 from `74e5464f61e51bfc6b599b58821c16f75772358b` |
 | Library | [`library-v1.2.10`](https://github.com/phynics/cast-iron/releases/tag/library-v1.2.10), published 2027-01-01 |
-| Commit | `25ac4e20433de2fa3c9f3234bd2da544b0d34510`, the tip of `release` |
+| Release commit | `25ac4e20433de2fa3c9f3234bd2da544b0d34510`, the tip of `release` |
 | Corpus | `phynics/cast-iron-data` tag `v1.2.10`, corpus format 4 |
 | Content version | `v79a287bc5d3577e5` |
 | Contents | 32,349 entries, 445 publications, 445 books |
