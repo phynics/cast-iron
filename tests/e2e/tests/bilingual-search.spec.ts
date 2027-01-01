@@ -13,7 +13,8 @@ const collision = corpusEntry("spell", "Burning Hands");
 const draft = corpusEntry("spell", "Magic Missile");
 const stale = corpusEntry("spell", "Light");
 const title = "Prüflicht, Flammenentfaltungsversuchsbezeichnung";
-const draftTitle = "Eigenes Entwurfswort";
+const machineTitle = "Prüfstrahlversuch";
+const machineNotice = "Maschinell übersetzt (Machine translation). Englisch bleibt maßgeblich.";
 const staleTitle = "Eigenes veraltetes Wort";
 const revision = "bilingual";
 const dodge = loadCorpus().entries.get("ref/feat/dodge")!;
@@ -51,9 +52,11 @@ function pack(locale = "de") {
       content: { title: label, body, sections: {}, display: {} },
     };
   };
+  const machine = record(draft, machineTitle, "provisional");
+  machine.metadata.notice = "composed-fixture";
   const records = [
     record(collision, localized, "reviewed"), record(spell, localized, "reviewed", false, body),
-    ...(!greek ? [record(dodgeRevision, dodgeTitle, "reviewed"), record(draft, draftTitle, "draft")] : []),
+    ...(!greek ? [record(dodgeRevision, dodgeTitle, "reviewed"), machine] : []),
     record(stale, staleName, "reviewed", true),
   ].sort((a, b) => a.metadata.target < b.metadata.target ? -1 : 1);
   const titles = [
@@ -62,24 +65,34 @@ function pack(locale = "de") {
   ];
   const decoded = json(records);
   const chunk = gzipSync(decoded, { level: 6 });
-  const names = new Map<string, Set<string>>();
-  for (const { target, english, localized } of titles) {
-    for (const name of [english, localized]) {
-      const key = name.trim().split(/\s+/u).map((word) => word.toLowerCase()).join(" ");
-      if (!names.has(key)) names.set(key, new Set());
-      names.get(key)!.add(target);
+  const lookup = (titles: { target: string; english: string; localized: string }[]) => {
+    const names = new Map<string, Set<string>>();
+    for (const { target, english, localized } of titles) {
+      for (const name of [english, localized]) {
+        const key = name.trim().split(/\s+/u).map((word) => word.toLowerCase()).join(" ");
+        if (!names.has(key)) names.set(key, new Set());
+        names.get(key)!.add(target);
+      }
     }
-  }
-  const lookup = Object.fromEntries([...names.keys()].sort()
-    .map((key) => [key, [...names.get(key)!].sort()]));
+    return Object.fromEntries([...names.keys()].sort()
+      .map((key) => [key, [...names.get(key)!].sort()]));
+  };
+  const provisionalTitles = [{ target: draft.id, english: draft.title, localized: machineTitle }];
   const payloads = new Map([
     ["entries-000000.json.gz", chunk],
-    ["lookup.json", json(lookup)],
-    ["notices.json", json({ original: "Original wording for the Cast Iron search test." })],
+    ["lookup.json", json(lookup(titles))],
+    ["notices.json", json({
+      original: "Original wording for the Cast Iron search test.",
+      ...(!greek && { "composed-fixture": `${machineNotice} Original fixture attribution.` }),
+    })],
+    ...(!greek ? [
+      ["provisional-lookup.json", json(lookup(provisionalTitles))],
+      ["provisional-titles.json", json(provisionalTitles)],
+    ] as [string, Buffer][] : []),
     ["titles.json", json(titles)],
   ]);
   payloads.set("manifest.json", json({
-    format_version: 2, scope: "local-pilot", locale, revision,
+    format_version: greek ? 2 : 3, scope: greek ? "local-pilot" : "local-provisional", locale, revision,
     base: {
       schema_version: english.schema_version,
       content_version: english.content_version,
@@ -87,8 +100,12 @@ function pack(locale = "de") {
     },
     coverage: {
       english_entries: english.entry_count, translated_entries: titles.length, titles: titles.length,
-      bodies: Number(greek), sections: 0, display_fields: 0, stale: 1, draft: Number(!greek),
+      bodies: Number(greek), sections: 0, display_fields: 0, stale: 1, draft: 0,
     },
+    ...(!greek && { provisional_coverage: {
+      english_entries: english.entry_count, translated_entries: 1, titles: 1,
+      bodies: 0, sections: 0, display_fields: 0, stale: 0, draft: 0,
+    } }),
     record_count: records.length,
     files: [...payloads].map(([name, buffer]) => ({
       path: name, bytes: buffer.length, sha256: sha(buffer),
@@ -128,14 +145,20 @@ test("Bilingual title lookup and list name filters use the verified pack offline
     await expect(result(entry).locator(".hit-title > [lang=de]")).toHaveText(title);
     await expect(result(entry).locator(".hit-other-name")).toHaveText(entry.title);
   }
+  await search("PRÜFLICHT, Flammenentfaltungs-Versuchsbezeichnung");
+  for (const entry of [spell, collision]) {
+    await expect(result(entry)).toHaveCount(1);
+  }
   await search(spell.title, "&kind=spell");
   await expect(result(spell)).toHaveCount(1);
+  await search("fire", "&kind=spell");
+  expect(await resultIds()).toEqual(englishRanking);
   await search(title, "&kind=feat");
   await expect(result(spell)).toHaveCount(0);
   await expect(result(collision)).toHaveCount(0);
   await search(stale.title, "&kind=spell");
   await expect(result(stale).getByText("Englischer Originaltext", { exact: true })).toBeVisible();
-  for (const blocked of [draftTitle, staleTitle]) {
+  for (const blocked of ["Prüfstrahl Versuch", staleTitle]) {
     await search(blocked);
     await expect(page.locator(".results > .hit")).toHaveCount(0);
   }
@@ -202,6 +225,60 @@ test("Bilingual title lookup and list name filters use the verified pack offline
   await search(title);
   await expect(result(spell)).toHaveCount(0);
   await expect(page.locator("#inactive-matches")).toHaveCount(0);
+});
+
+test("German reader switches to the original and labels machine text offline", async ({ page, context, server }, testInfo) => {
+  await installLibrary(page);
+  await waitControlled(page);
+  await server.clearLog();
+  await context.setOffline(true);
+  await page.goto("#/settings");
+  await page.getByLabel("Choose language pack files").setInputFiles(pack());
+  await page.getByRole("button", { name: "Install language pack", exact: true }).click();
+  await expect(language(page)).toHaveValue("pack");
+  await page.getByRole("button", { name: /^(?:Preview provisional translations|Vorläufige Übersetzungen anzeigen)$/ }).click();
+
+  const query = "Prüfstrahl Versuch";
+  await page.goto(`#/search?q=${encodeURIComponent(query)}`);
+  await waitResults(page, query);
+  const hit = page.locator(`.results a[href="#/entry/${draft.id}"]`);
+  await expect(hit).toContainText("Maschinell übersetzt");
+  await hit.click();
+
+  const heading = page.getByTestId("entry-title");
+  const original = page.getByRole("button", { name: "Englisches Original", exact: true });
+  await expect(heading).toHaveText(machineTitle);
+  await expect(original.locator("svg")).toBeVisible();
+  await expect(original).toHaveText("");
+  expect((await original.boundingBox())!.width).toBeGreaterThanOrEqual(44);
+  const status = page.locator("article.entry .rule-language-provisional");
+  await expect(status).toHaveText("Maschinell übersetzt");
+  await expect(status).toHaveCount(1);
+  await expect(page.getByTitle("Englischer Regeltext").first()).toBeVisible();
+
+  for (const width of [390, 1280]) {
+    await page.setViewportSize({ width, height: 844 });
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+    for (const colorScheme of ["light", "dark"] as const) {
+      await page.emulateMedia({ colorScheme });
+      await page.screenshot({ path: testInfo.outputPath(`machine-reader-${width}-${colorScheme}.png`) });
+    }
+  }
+  await original.focus();
+  await page.keyboard.press("Space");
+  await expect(heading).toHaveText(draft.title);
+  await expect(status).toHaveCount(0);
+  const translation = page.getByRole("button", { name: "Übersetzung", exact: true });
+  await expect(translation).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(heading).toHaveText(machineTitle);
+  await page.reload();
+  await expect(heading).toHaveText(machineTitle);
+  await expect(status).toHaveText("Maschinell übersetzt");
+  await page.goto(`#/entry/${spell.id}`);
+  await expect(heading).toHaveText(title);
+  await expect(status).toHaveCount(0);
+  expect((await server.requests()).filter((name) => name !== "sw.js")).toEqual([]);
 });
 
 test("Greek title collisions and typed links keep English IDs offline", async ({ page, context, server }) => {
