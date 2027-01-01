@@ -228,6 +228,8 @@ test("Bilingual title lookup and list name filters use the verified pack offline
 });
 
 test("German reader switches to the original and labels machine text offline", async ({ page, context, server }, testInfo) => {
+  const errors: string[] = [];
+  page.on("pageerror", (error) => errors.push(error.message));
   await installLibrary(page);
   await waitControlled(page);
   await server.clearLog();
@@ -236,7 +238,9 @@ test("German reader switches to the original and labels machine text offline", a
   await page.getByLabel("Choose language pack files").setInputFiles(pack());
   await page.getByRole("button", { name: "Install language pack", exact: true }).click();
   await expect(language(page)).toHaveValue("pack");
-  await page.getByRole("button", { name: /^(?:Preview provisional translations|Vorläufige Übersetzungen anzeigen)$/ }).click();
+  const preview = page.getByRole("button", { name: /^(?:Preview provisional translations|Vorläufige Übersetzungen anzeigen)$/ });
+  await preview.click();
+  await expect(preview).toHaveAttribute("aria-pressed", "true");
 
   const query = "Prüfstrahl Versuch";
   await page.goto(`#/search?q=${encodeURIComponent(query)}`);
@@ -278,6 +282,7 @@ test("German reader switches to the original and labels machine text offline", a
   await page.goto(`#/entry/${spell.id}`);
   await expect(heading).toHaveText(title);
   await expect(status).toHaveCount(0);
+  expect(errors).toEqual([]);
   expect((await server.requests()).filter((name) => name !== "sw.js")).toEqual([]);
 });
 
