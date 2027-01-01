@@ -1,6 +1,8 @@
 //! The list that a reader picks spells from: for the slots of a level one after the other, for the
 //! spells that a class knows, for a spellbook, or for one spell.
 
+use crate::ui_language::{UiLanguage, use_ui_language};
+use crate::views::tool::{move_ui, ui};
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
@@ -154,26 +156,34 @@ fn sheet(page: Page, purpose: Purpose) -> AnyView {
 impl Picker {
     fn title(self) -> Signal<String> {
         let page = self.page;
+        let language = use_ui_language();
+        let record = move_ui("Record spells", "Zauber eintragen");
+        let choose = move_ui("Choose a spell", "Zauber auswählen");
         page.of(move |sheet| match self.purpose.get_value() {
-            Purpose::Book => "Record spells".into(),
-            Purpose::One { .. } => "Choose a spell".into(),
+            Purpose::Book => record().into(),
+            Purpose::One { .. } => choose().into(),
             purpose => {
                 let class = purpose.class(sheet).filter(|_| sheet.is_multiclass());
                 let class = class.map(|class| class.name.clone()).unwrap_or_default();
-                dots([level_name(purpose.level().unwrap_or_default()), class])
+                dots([
+                    level_name_in(purpose.level().unwrap_or_default(), language.get()),
+                    class,
+                ])
             }
         })
     }
 
     fn result(self) -> Signal<String> {
+        let language = use_ui_language();
         self.page.of(move |sheet| match self.purpose.get_value() {
             Purpose::Slot(slot) => {
                 let slot = slot.get();
-                let name = sheet.slot_name(slot.number, slot.key);
+                let name = sheet.slot_name(slot.number, slot.key, language.get());
                 let slots = sheet.slots(slot.class_id, slot.number).unwrap_or_default();
                 match sheet.row(slot.number, slot.key) {
                     Some(row) if !row.notes.kind.is_specialty() => {
-                        format!("{name} of {}", slots.total)
+                        let of = language.get().text("of", "von");
+                        format!("{name} {of} {}", slots.total)
                     }
                     _ => name,
                 }
@@ -181,12 +191,16 @@ impl Picker {
             Purpose::One { .. } => String::new(),
             purpose => {
                 if let Purpose::Known { class_id, number } = purpose {
-                    let known = self.page.known(sheet, class_id, number);
+                    let known = self.page.known(sheet, class_id, number, language.get());
                     if !known.is_empty() {
                         return known;
                     }
                 }
-                crate::fmt::pluralize(self.taken.with(BTreeSet::len), "spell", "spells")
+                let count = self.taken.with(BTreeSet::len);
+                match language.get() {
+                    UiLanguage::English => crate::fmt::pluralize(count, "spell", "spells"),
+                    UiLanguage::German => format!("{count} Zauber"),
+                }
             }
         })
     }
@@ -209,10 +223,11 @@ impl Picker {
             .purpose
             .with_value(|purpose| matches!(purpose, Purpose::Book));
         let level = memo(move || self.purpose.get_value().level());
+        let language = use_ui_language();
         let choices = memo(move || {
             let book = has_book.get() && !is_book;
             page.lists
-                .with(|lists| options(lists.as_deref(), book, level.get()))
+                .with(|lists| options(lists.as_deref(), book, level.get(), language.get()))
         });
         let scope = self.scope();
         let at = derive(move || {
@@ -237,13 +252,18 @@ impl Picker {
                 found.map(|spell| spell.id.clone()).collect::<Vec<_>>()
             })
         });
+        let language = use_ui_language();
         let status = move || {
+            let language = language.get();
             if !page.has_read.get() {
-                return "Loading the spell lists…".into();
+                return language
+                    .text("Loading the spell lists…", "Zauberlisten werden geladen …")
+                    .into();
             }
-            match found.with(Vec::len) {
-                0 => "No matching spells. Try another name or list.".into(),
-                count => crate::fmt::pluralize(count, "spell", "spells"),
+            match (language, found.with(Vec::len)) {
+                (language, 0) => language.text("No matching spells. Try another name or list.", "Keine passenden Zauber. Probiere einen anderen Namen oder eine andere Liste.").into(),
+                (UiLanguage::German, count) => format!("{count} Zauber"),
+                (UiLanguage::English, count) => crate::fmt::pluralize(count, "spell", "spells"),
             }
         };
         let find = move |event| {
@@ -258,11 +278,11 @@ impl Picker {
         let show_more = move |_| self.limit.update(|limit| *limit += PAGE_SIZE);
         vec![
             view! {
-                <input type="search" class="tool-find" aria-label="Find a spell" placeholder="Find a spell"
+                <input type="search" class="tool-find" aria-label=move_ui("Find a spell", "Zauber suchen") placeholder=move_ui("Find a spell", "Zauber suchen")
                     autocomplete="off" prop:value=move || self.query.get() on:input=find />
             }
             .into_fresh(),
-            rows(vec![choice("List", labels, at, on(choose))]),
+            rows(vec![choice(ui("List", "Liste"), labels, at, on(choose))]),
             view! { <p class="tool-note" class:sr-only=move || found.with(|found| !found.is_empty()) role="status">{status}</p> }
                 .into_fresh(),
             view! {
@@ -271,7 +291,7 @@ impl Picker {
                 </div>
             }
             .into_fresh(),
-            when(more, vec![button("btn", "Show more spells", on(show_more))]),
+            when(more, vec![button("btn", ui("Show more spells", "Mehr Zauber anzeigen"), on(show_more))]),
         ]
     }
 
@@ -329,7 +349,12 @@ impl Picker {
             let id = id.clone();
             derive(move || self.taken.with(|taken| taken.contains(&id)))
         };
-        let label = format!("Rules of {title}");
+        let language = use_ui_language();
+        let spell_title = title.clone();
+        let label = move || match language.get() {
+            UiLanguage::English => format!("Rules of {spell_title}"),
+            UiLanguage::German => format!("Regeln zu {spell_title}"),
+        };
         let spell = StoredValue::new(id);
         let press = move |_| {
             self.press(spell.get_value());
@@ -404,11 +429,17 @@ impl Picker {
             let rules = spell::rules(page, id.clone());
             let label = {
                 let id = id.clone();
-                derive(move || match self.purpose.get_value() {
-                    Purpose::Slot(_) | Purpose::One { .. } => "Choose",
-                    _ if self.taken.with(|taken| taken.contains(&id)) => "Remove",
-                    Purpose::Book => "Record",
-                    Purpose::Known { .. } => "Add",
+                let language = use_ui_language();
+                derive(move || {
+                    let (english, german) = match self.purpose.get_value() {
+                        Purpose::Slot(_) | Purpose::One { .. } => ("Choose", "Auswählen"),
+                        _ if self.taken.with(|taken| taken.contains(&id)) => {
+                            ("Remove", "Entfernen")
+                        }
+                        Purpose::Book => ("Record", "Eintragen"),
+                        Purpose::Known { .. } => ("Add", "Hinzufügen"),
+                    };
+                    language.get().text(english, german).to_owned()
                 })
             };
             let choose = move |_| {
@@ -416,12 +447,12 @@ impl Picker {
                 self.press(spell.clone());
             };
             let foot = vec![
-                button("btn", "Back", on(move |_| page.sheets.close(Close::Done))),
                 button(
-                    "btn btn-primary tool-sheet-end",
-                    derive(move || label.get().to_string()),
-                    on(choose),
+                    "btn",
+                    ui("Back", "Zurück"),
+                    on(move |_| page.sheets.close(Close::Done)),
                 ),
+                button("btn btn-primary tool-sheet-end", label, on(choose)),
             ];
             let title = page.title(&id);
             (page.sheets).frame(words(title), ().into_any(), vec![rules], foot)
@@ -488,10 +519,11 @@ impl Picker {
             key,
             ..
         } = target;
+        let language = use_ui_language().get_untracked();
         let (name, was_open) = session
             .with(|sheet| {
                 let open = sheet.row(number, key).is_some_and(|row| row.is_open());
-                (sheet.slot_name(number, key), open)
+                (sheet.slot_name(number, key, language), open)
             })
             .unwrap_or_default();
         let message = format!("{name}: {title}");
@@ -527,7 +559,7 @@ impl Picker {
         let close = on(move |_| page.sheets.close(Close::Done));
         let Purpose::Slot(slot) = self.purpose.get_value() else {
             return match self.purpose.get_value() {
-                Purpose::One { .. } => vec![button("btn", "Cancel", close)],
+                Purpose::One { .. } => vec![button("btn", ui("Cancel", "Abbrechen"), close)],
                 _ => page.sheets.done(),
             };
         };
@@ -558,8 +590,8 @@ impl Picker {
             }
         };
         vec![
-            button("btn", "Leave open", on(leave)),
-            button("btn tool-sheet-end", "Done", close),
+            button("btn", ui("Leave open", "Freilassen"), on(leave)),
+            button("btn tool-sheet-end", ui("Done", "Fertig"), close),
         ]
     }
 }

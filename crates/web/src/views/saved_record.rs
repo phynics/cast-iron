@@ -1,6 +1,8 @@
 //! What the tools share to keep a record of the reader's own: read it, replace it only when no
 //! other tab has changed it, and never overwrite one that cannot be read.
 
+use crate::ui_language::{UiLanguage, use_ui_language};
+use crate::views::tool::ui;
 use leptos::{prelude::*, task::spawn_local};
 
 use super::fresh::IntoFresh;
@@ -15,24 +17,23 @@ pub enum Failure {
     Corrupt { message: String, raw: String },
 }
 
-/// Reads the stored text. `what` names the record in a failure: `worksheet`.
-pub async fn read(key: &str, what: &str) -> Result<Option<String>, Failure> {
+/// Reads the stored text.
+async fn read(key: &str) -> Result<Option<String>, Failure> {
     store::get_meta::<String>(key)
         .await
-        .map_err(|error| Failure::Read(format!("Could not read the saved {what}. {error}")))
+        .map_err(|error| Failure::Read(error.to_string()))
 }
 
 /// Writes the text if the stored one is still `expected`. Else it writes nothing and gives the
 /// stored one, `Some(None)` for no record.
 async fn commit_text(
     key: &str,
-    what: &str,
     expected: Option<&str>,
     raw: &str,
 ) -> Result<Option<Option<String>>, Failure> {
     store::compare_meta(key, expected, raw)
         .await
-        .map_err(|error| Failure::Retryable(format!("Could not save the {what}. {error}")))
+        .map_err(|error| Failure::Retryable(error.to_string()))
 }
 
 /// The page for a record that cannot be read: what happened, the way out, and the stored text.
@@ -140,20 +141,29 @@ impl Keeper {
             .with(|failure| !matches!(failure, None | Some(Failure::Corrupt { .. })))
     }
 
-    fn error(self) -> String {
-        self.failure.with(|failure| match failure {
-            None if self.replaced.get() => format!(
+    fn error(self, language: UiLanguage) -> String {
+        self.failure.with(|failure| match (language, failure) {
+            (UiLanguage::English, None) if self.replaced.get() => format!(
                 "The {0} changed in another tab, so your last change was not saved. This page now shows the saved {0}.",
                 self.what
             ),
-            None => String::new(),
-            Some(
-                Failure::Read(message) | Failure::Retryable(message),
-            ) => message.clone(),
-            Some(Failure::Corrupt { .. }) => format!(
+            (UiLanguage::German, None) if self.replaced.get() =>
+                "Die Daten wurden in einem anderen Tab geändert. Deine letzte Änderung wurde deshalb nicht gespeichert. Hier siehst du den gespeicherten Stand.".into(),
+            (_, None) => String::new(),
+            (UiLanguage::English, Some(Failure::Read(detail))) =>
+                format!("Could not read the saved {}. {detail}", self.what),
+            (UiLanguage::German, Some(Failure::Read(detail))) =>
+                format!("Die gespeicherten Daten konnten nicht gelesen werden. {detail}"),
+            (UiLanguage::English, Some(Failure::Retryable(detail))) =>
+                format!("Could not save the {}. {detail}", self.what),
+            (UiLanguage::German, Some(Failure::Retryable(detail))) =>
+                format!("Die Daten konnten nicht gespeichert werden. {detail}"),
+            (UiLanguage::English, Some(Failure::Corrupt { .. })) => format!(
                 "Cast Iron couldn't read your saved {}. The data may be damaged or from a newer version.",
                 self.what
             ),
+            (UiLanguage::German, Some(Failure::Corrupt { .. })) =>
+                "Cast Iron konnte die gespeicherten Daten nicht lesen. Sie sind möglicherweise beschädigt oder stammen aus einer neueren Version.".into(),
         })
     }
 
@@ -189,7 +199,7 @@ impl Keeper {
     }
 
     async fn read_now(self) {
-        match read(self.key, self.what).await {
+        match read(self.key).await {
             Ok(raw) => self.accept(raw),
             Err(failure) => {
                 self.failure.try_set(Some(failure));
@@ -276,7 +286,7 @@ impl Keeper {
                 let Some(text) = self.text.try_get_untracked() else {
                     return;
                 };
-                let wrote = commit_text(self.key, self.what, expected.as_deref(), &text).await;
+                let wrote = commit_text(self.key, expected.as_deref(), &text).await;
                 if self.record.try_with_untracked(|_| ()).is_none() {
                     return;
                 }
@@ -319,20 +329,33 @@ impl Keeper {
     pub(crate) fn problems(self, title: &'static str, delete: Callback<Opener>) -> AnyView {
         let retry = button(
             "btn",
-            "Retry",
+            ui("Retry", "Erneut versuchen"),
             on(move |_| {
                 focus_by_id(title);
                 self.retry();
             }),
         );
         let corrupt = memo(move || self.corrupt());
+        let language = use_ui_language();
         let unreadable = live(move || {
             let parts = corrupt.get().map(|(message, raw)| {
                 let what = self.what;
-                let delete = button("btn", format!("Delete saved {what}"), delete);
+                let (action, heading, help) = match language.get() {
+                    UiLanguage::English => (
+                        format!("Delete saved {what}"),
+                        format!("Your saved {what} can't be read"),
+                        format!("Copy the saved data below if you want to keep a copy, then delete the saved {what} to start fresh."),
+                    ),
+                    UiLanguage::German => (
+                        "Gespeicherte Daten löschen".into(),
+                        "Gespeicherte Daten konnten nicht gelesen werden".into(),
+                        "Kopiere die unten stehenden Daten, wenn du sie behalten möchtest. Lösche anschließend die gespeicherten Daten, um neu anzufangen.".into(),
+                    ),
+                };
+                let delete = button("btn", action, delete);
                 recovery(
-                    &format!("Your saved {what} can't be read"),
-                    &format!("Copy the saved data below if you want to keep a copy, then delete the saved {what} to start fresh."),
+                    &heading,
+                    &help,
                     view! { <div class="actions">{delete}</div> }.into_any(),
                     &message,
                     &raw,
@@ -342,14 +365,14 @@ impl Keeper {
         });
         let reload = button(
             "btn",
-            "Reload",
+            ui("Reload", "Neu laden"),
             on(|_| {
                 if let Some(window) = web_sys::window() {
                     let _ = window.location().reload();
                 }
             }),
         );
-        let error = tool::derive(move || self.error());
+        let error = tool::derive(move || self.error(language.get()));
         // Both follow `failure`, which changes after each new try at the connection.
         let lost = move || self.can_retry() && store::connection_lost();
         view! {
@@ -408,7 +431,7 @@ mod tests {
             keeper.accept(Some("!".into()));
             assert!(!keeper.is_unsaved() && !keeper.is_ready() && !keeper.can_retry());
             assert_eq!(keeper.corrupt().unwrap().1, "!");
-            assert!(keeper.error().contains("saved words"));
+            assert!(keeper.error(UiLanguage::English).contains("saved words"));
             assert_eq!(word.get(), "edited");
         });
     }
@@ -450,7 +473,11 @@ mod tests {
             keeper.give_way("club".into());
             assert_eq!(word.get(), "club");
             assert!(keeper.is_ready() && !keeper.is_unsaved() && !keeper.can_retry());
-            assert!(keeper.error().contains("changed in another tab"));
+            assert!(
+                keeper
+                    .error(UiLanguage::English)
+                    .contains("changed in another tab")
+            );
             // The next change has the record of the other tab to compare with.
             assert_eq!(keeper.record.get(), Some(Some("club".into())));
 

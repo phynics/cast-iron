@@ -1,16 +1,15 @@
 //! Fractional bonuses: the four totals on top, one row for each class, and how a class advances
 //! behind its name. The classes are saved.
 
+use crate::views::tool::{move_ui, ui, words};
 use cast_iron_schema::EntryId;
 use leptos::prelude::*;
 
 use crate::fractional_bonuses::*;
 use crate::library::use_library;
 use crate::route::Route;
-use crate::views::crumbs::{Crumb, Crumbs};
 use crate::views::fresh::IntoFresh;
 use crate::views::tool::*;
-use crate::views::util::set_title;
 use saved::{ClassRow, Classes, Field, MAX_LEVELS, OWN_CLASS};
 
 mod add;
@@ -29,7 +28,12 @@ const ADD: &str = "fractional-add";
 /// From this size the form of a class stands below its row, and needs no sheet.
 const WIDE: &str = "(min-width: 48rem) and (min-height: 40rem)";
 
-const BONUS_NAMES: [&str; 4] = ["BAB", "Fortitude", "Reflex", "Will"];
+const BONUS_NAMES: [(&str, &str); 4] = [
+    ("BAB", "GAB"),
+    ("Fortitude", "Zähigkeit"),
+    ("Reflex", "Reflex"),
+    ("Will", "Wille"),
+];
 
 #[derive(Clone, Copy)]
 struct Page {
@@ -66,7 +70,16 @@ impl Page {
 
     fn rule(self) -> Option<AnyView> {
         let href = self.href(&EntryId::parse(RULE).ok()?)?;
-        Some(Row::link("Rule: fractional base bonuses", href).view())
+        Some(
+            Row::link(
+                ui(
+                    "Rule: fractional base bonuses",
+                    "Regel: anteilige Grundboni",
+                ),
+                href,
+            )
+            .view(),
+        )
     }
 
     fn level(self) -> Signal<String> {
@@ -85,7 +98,7 @@ fn add_row() -> Opener {
 
 #[component]
 pub fn FractionalBonuses() -> impl IntoView {
-    set_title("Fractional bonuses");
+    crate::views::tool::title("Fractional bonuses", "Anteilige Boni");
     let session = expect_context::<Session>();
     let classes = session.classes;
     let library = use_library();
@@ -120,9 +133,12 @@ pub fn FractionalBonuses() -> impl IntoView {
     });
     let ask_delete = move |opener| {
         page.sheets.ask(
-            "Delete saved classes",
-            "Delete every class on this device? You cannot undo this.",
-            "Delete",
+            ui("Delete saved classes", "Gespeicherte Klassen löschen"),
+            ui(
+                "Delete every class on this device? You cannot undo this.",
+                "Alle Klassen auf diesem Gerät endgültig löschen?",
+            ),
+            ui("Delete", "Löschen"),
             move || session.reset(),
             opener,
         );
@@ -139,8 +155,8 @@ pub fn FractionalBonuses() -> impl IntoView {
     })];
     let head = view! {
         <div class="tool-head">
-            <Crumbs items=vec![Crumb::new("Tools", Route::Quick)] />
-            <h1 id=TITLE tabindex="-1">"Fractional bonuses"</h1>
+            {crate::views::tool::breadcrumb()}
+            <h1 id=TITLE tabindex="-1">{words(ui("Fractional bonuses", "Anteilige Boni"))}</h1>
         </div>
     };
     let parts = vec![
@@ -167,10 +183,14 @@ pub fn FractionalBonuses() -> impl IntoView {
 fn main_parts(page: Page) -> AnyView {
     let classes = page.session.classes;
     let total = page.total;
-    let numbers = BONUS_NAMES.into_iter().enumerate().map(|(index, name)| {
-        let value = move || total.get().map_or("—".into(), |t| whole(t, index));
-        view! { <div><dt>{name}</dt><dd>{value}</dd></div> }
-    });
+    let numbers = BONUS_NAMES
+        .into_iter()
+        .enumerate()
+        .map(|(index, (en, de))| {
+            let name = move_ui(en, de);
+            let value = move || total.get().map_or("—".into(), |t| whole(t, index));
+            view! { <div><dt>{name}</dt><dd>{value}</dd></div> }
+        });
     let numbers: Vec<_> = numbers.collect();
     let any = derive(move || classes.with(|classes| !classes.rows.is_empty()));
     let reset = move |_| {
@@ -182,14 +202,14 @@ fn main_parts(page: Page) -> AnyView {
         classes.rows.iter().map(|row| row.id).collect()
     });
     let add = Row::act(
-        "Add a class",
+        ui("Add a class", "Klasse hinzufügen"),
         on(move |opener| {
             (page.sheets).open(Sheet::new(move || add::sheet(page)), opener);
         }),
     );
     let counted = derive(move || total.with(Option::is_some));
     let sums_row = Row::open(
-        "Sum of each class",
+        ui("Sum of each class", "Summe je Klasse"),
         on(move |opener| page.open(Open::Sums, opener)),
     );
     let more = view! {
@@ -199,15 +219,15 @@ fn main_parts(page: Page) -> AnyView {
         </div>
     };
     view! {
-        <section class="fractional-result" aria-label="Totals" data-counted=move || counted.get().then_some("")>
+        <section class="fractional-result" aria-label=move_ui("Totals", "Gesamtwerte") data-counted=move || counted.get().then_some("")>
             <dl class="tool-result">{numbers}</dl>
             <div class="fractional-sums">{sums(page, true)}</div>
         </section>
         <section class="fractional-classes" aria-labelledby="fractional-classes">
             <div class="tool-rows-head">
-                <h2 id="fractional-classes">"Classes"</h2>
+                <h2 id="fractional-classes">{words(ui("Classes", "Klassen"))}</h2>
                 <span>{words(page.level())}</span>
-                {when(any, vec![button("text-btn", "Reset", on(reset))])}
+                {when(any, vec![button("text-btn", ui("Reset", "Zurücksetzen"), on(reset))])}
             </div>
             {rows(vec![
                 keyed(ids, move |id| class_row(page, id)),
@@ -258,12 +278,12 @@ fn sums(page: Page, with_total: bool) -> AnyView {
         }
         let sum = total.bonuses.map(fraction);
         lines.push(line("fractional-sum", "Sum".into(), sum));
-        let heads = BONUS_NAMES.map(|name| {
+        let heads = BONUS_NAMES.map(|(en, de)| {
             // The sheet of a phone has no room for the long name.
-            let name = if name == "Fortitude" && !with_total {
-                "Fort"
+            let name = if en == "Fortitude" && !with_total {
+                move_ui("Fort", "Zäh")
             } else {
-                name
+                move_ui(en, de)
             };
             view! { <th scope="col">{name}</th> }
         });
@@ -278,10 +298,10 @@ fn sums(page: Page, with_total: bool) -> AnyView {
 }
 
 fn sums_sheet(page: Page) -> AnyView {
-    let table = view! { <div class="fractional-scroll" tabindex="0" role="group" aria-label="Sum of each class">{sums(page, false)}</div> };
+    let table = view! { <div class="fractional-scroll" tabindex="0" role="group" aria-label=move_ui("Sum of each class", "Summe je Klasse")>{sums(page, false)}</div> };
     let body = vec![table.into_fresh(), rows(page.rule().into_iter().collect())];
     (page.sheets).frame(
-        words("Sum of each class"),
+        words(ui("Sum of each class", "Summe je Klasse")),
         words(page.level()),
         body,
         page.sheets.done(),
@@ -293,11 +313,20 @@ fn class_row(page: Page, id: u32) -> AnyView {
     let session = page.session;
     let name = session.of(id, |row| row.shown_name().to_string());
     let counted = session.of(id, |row| row.counted().is_some());
+    let reading = move_ui("Reading the class table…", "Klassentabelle wird geladen …");
+    let failed = move_ui(
+        "Couldn’t read the class table. Choose how it advances.",
+        "Klassentabelle konnte nicht gelesen werden. Wähle die Steigerung aus.",
+    );
+    let excluded = move_ui(
+        "Not counted: choose how it advances",
+        "Nicht eingerechnet: Wähle die Steigerung aus",
+    );
     let note = derive(move || match (counted.get(), session.read_of(id)) {
         (true, _) => "",
-        (false, Some(false)) => "Reading the class table…",
-        (false, Some(true)) => "Couldn’t read the class table. Choose how it advances.",
-        (false, None) => "Not counted: choose how it advances",
+        (false, Some(false)) => reading(),
+        (false, Some(true)) => failed(),
+        (false, None) => excluded(),
     });
     let is_below = derive(move || page.wide.get() && session.below.get() == Some(id));
     let press = move |event: web_sys::MouseEvent| {
@@ -315,7 +344,14 @@ fn class_row(page: Page, id: u32) -> AnyView {
             <small data-calls="" data-wait=move || (session.read_of(id) == Some(false)).then_some("")>{note}</small>
         </button>
     };
-    let level = derive(move || format!("{} level", name.get()));
+    let language = crate::ui_language::use_ui_language();
+    let level = derive(move || {
+        let name = name.get();
+        match language.get() {
+            crate::ui_language::UiLanguage::English => format!("{name} level"),
+            crate::ui_language::UiLanguage::German => format!("Stufe: {name}"),
+        }
+    });
     let step = step(
         level,
         session.of(id, ClassRow::levels),
@@ -374,11 +410,26 @@ fn form(page: Page, id: u32) -> [Vec<AnyView>; 2] {
                 }
             });
         });
+        let label = match field {
+            Field::Attack => ui(field.label(), "Grundangriffsbonus"),
+            Field::Save(index) => {
+                let (en, de) = BONUS_NAMES[index + 1];
+                ui(en, de)
+            }
+        };
+        let options: Vec<_> = match field {
+            Field::Attack => vec![
+                ui("Full", "Voll"),
+                ui("Three-quarter", "Drei Viertel"),
+                ui("Half", "Halb"),
+            ],
+            Field::Save(_) => vec![ui("Good", "Gut"), ui("Poor", "Schlecht")],
+        };
         fields.push(segments_noted(
-            field.label(),
+            label,
             note,
             field != Field::Attack,
-            field.options(),
+            &options,
             choice,
             choose,
         ));
@@ -395,13 +446,13 @@ fn form(page: Page, id: u32) -> [Vec<AnyView>; 2] {
         session.act(message, |classes| classes.rows.retain(|row| row.id != id));
     };
     let actions = vec![
-        href.map(|href| Row::link("Open the class page", href).view())
+        href.map(|href| Row::link(ui("Open the class page", "Klassenseite öffnen"), href).view())
             .into_any(),
         when(
             session.of(id, ClassRow::differs_from_table),
             vec![
                 Row::act(
-                    "Back to the class table",
+                    ui("Back to the class table", "Zurück zur Klassentabelle"),
                     on(move |opener| {
                         page.sheets.keep_focus(opener);
                         session.change(id, |row, ()| row.follow_table()).run(());
@@ -414,7 +465,7 @@ fn form(page: Page, id: u32) -> [Vec<AnyView>; 2] {
             derive(move || session.read_of(id) == Some(true)),
             vec![
                 Row::act(
-                    "Read the class table again",
+                    ui("Read the class table again", "Klassentabelle erneut lesen"),
                     on(move |opener| {
                         page.sheets.keep_focus(opener);
                         session.read_again(id);
@@ -423,7 +474,7 @@ fn form(page: Page, id: u32) -> [Vec<AnyView>; 2] {
                 .view(),
             ],
         ),
-        Row::act("Remove class", on(remove)).view(),
+        Row::act(ui("Remove class", "Klasse entfernen"), on(remove)).view(),
     ];
     [fields, actions]
 }

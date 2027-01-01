@@ -1,5 +1,6 @@
 //! The sheet that adds a class: one of the library, or one of the reader's own.
 
+use crate::views::tool::{move_ui, ui};
 use cast_iron_schema::EntryKind;
 use cast_iron_search::normalize;
 
@@ -63,7 +64,7 @@ pub(super) fn sheet(page: Page) -> AnyView {
         choices.with_value(|choices| matches(choices, &needle))
     });
     let find = view! {
-        <input type="search" class="tool-find" aria-label="Find a class" placeholder="Find a class"
+        <input type="search" class="tool-find" aria-label=move_ui("Find a class", "Klasse suchen") placeholder=move_ui("Find a class", "Klasse suchen")
             autocomplete="off" autofocus=true
             on:input=move |event| query.set(event_target_value(&event)) />
     };
@@ -112,10 +113,15 @@ pub(super) fn sheet(page: Page) -> AnyView {
     ];
     let foot = vec![button(
         "btn",
-        "Cancel",
+        ui("Cancel", "Abbrechen"),
         on(move |_| page.sheets.close(Close::Done)),
     )];
-    (page.sheets).frame(words("Add a class"), ().into_any(), body, foot)
+    (page.sheets).frame(
+        words(ui("Add a class", "Klasse hinzufügen")),
+        ().into_any(),
+        body,
+        foot,
+    )
 }
 
 #[cfg(test)]

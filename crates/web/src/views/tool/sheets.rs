@@ -1,12 +1,13 @@
 //! The sheets over the page of a tool. They stand in one modal dialog, each on the one that opened
 //! it. Every level has a history entry, so Back closes one sheet and stays in the tool.
 
+use super::ui;
 use std::sync::Arc;
 
 use leptos::prelude::*;
 use wasm_bindgen::JsCast;
 
-use super::rows::{Notice, Opener, button, keyed, new_toasts};
+use super::rows::{Notice, Opener, Words, button, keyed, new_toasts, words};
 use super::state::on;
 use crate::route;
 use crate::views::dialog_entries::DialogEntries;
@@ -367,8 +368,8 @@ impl Sheets {
         save: Callback<()>,
     ) -> AnyView {
         let foot = vec![
-            button("btn", "Cancel", on(move |_| self.close(Close::Done))),
-            view! { <button type="submit" class="btn btn-primary tool-sheet-end">"Save"</button> }
+            button("btn", ui("Cancel", "Abbrechen"), on(move |_| self.close(Close::Done))),
+            view! { <button type="submit" class="btn btn-primary tool-sheet-end">{words(ui("Save", "Speichern"))}</button> }
                 .into_any(),
         ];
         let frame = self.frame(title, result, body, foot);
@@ -384,13 +385,13 @@ impl Sheets {
     /// Asks before something that has no way back. `action` names the button that does it.
     pub(crate) fn ask(
         self,
-        title: &'static str,
-        question: impl Into<String>,
-        action: &'static str,
+        title: impl Into<Words>,
+        question: impl Into<Words>,
+        action: impl Into<Words>,
         run: impl Fn() + Send + Sync + 'static,
         opener: Opener,
     ) {
-        let question = question.into();
+        let (title, question, action) = (title.into(), question.into(), action.into());
         // Not a `Callback`, for the reason that `Sheet::closed` gives.
         let run: Arc<dyn Fn() + Send + Sync> = Arc::new(run);
         let view = move || {
@@ -400,11 +401,15 @@ impl Sheets {
                 self.close_all(Close::Done);
             };
             let foot = vec![
-                button("btn", "Cancel", on(move |_| self.close(Close::Done))),
-                button("btn btn-primary tool-sheet-end", action, on(act)),
+                button(
+                    "btn",
+                    ui("Cancel", "Abbrechen"),
+                    on(move |_| self.close(Close::Done)),
+                ),
+                button("btn btn-primary tool-sheet-end", action.clone(), on(act)),
             ];
-            let question = view! { <p>{question.clone()}</p> }.into_any();
-            self.frame(title.into_any(), ().into_any(), vec![question], foot)
+            let question = view! { <p>{words(question.clone())}</p> }.into_any();
+            self.frame(words(title.clone()), ().into_any(), vec![question], foot)
         };
         self.open(Sheet::new(view).asks(), opener);
     }
@@ -413,14 +418,18 @@ impl Sheets {
     pub(crate) fn done(self) -> Vec<AnyView> {
         vec![button(
             "btn tool-sheet-end",
-            "Done",
+            ui("Done", "Fertig"),
             on(move |_| self.close(Close::Done)),
         )]
     }
 
     /// The last line of a choice that another sheet asked for.
     pub(crate) fn back(self) -> Vec<AnyView> {
-        vec![button("btn", "Back", on(move |_| self.close(Close::Done)))]
+        vec![button(
+            "btn",
+            ui("Back", "Zurück"),
+            on(move |_| self.close(Close::Done)),
+        )]
     }
 }
 

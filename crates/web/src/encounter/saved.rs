@@ -424,7 +424,7 @@ pub(crate) struct Outcome {
 }
 
 impl Outcome {
-    fn cr(&self) -> Option<Cr> {
+    pub(crate) fn cr(&self) -> Option<Cr> {
         Cr::of_xp(self.total)
     }
 
@@ -467,22 +467,33 @@ impl Outcome {
 
     /// The XP to the goal, or without one to the next difficulty: `1,600 to Hard`.
     pub(crate) fn toward(&self) -> String {
-        let Some(apl) = self.apl else {
-            return String::new();
-        };
-        let next = || {
-            let above = |budget: &Budget| apl.budget(*budget).xp() > self.total;
-            Budget::ALL.into_iter().find(above)
-        };
-        let Some(goal) = self.goal.or_else(|| self.cr().and_then(|_| next())) else {
+        let Some((goal, progress)) = self.goal_progress() else {
             return String::new();
         };
         let name = goal.label();
-        match to_goal(self.total, apl.budget(goal)) {
+        match progress {
             ToGoal::Left(0) => format!("Exactly {name}"),
             ToGoal::Left(left) => format!("{} to {name}", count(left)),
             ToGoal::Over(over) => format!("{} over {name}", count(over)),
         }
+    }
+
+    fn goal_progress(&self) -> Option<(Budget, ToGoal)> {
+        let apl = self.apl?;
+        let next = || {
+            let above = |budget: &Budget| apl.budget(*budget).xp() > self.total;
+            Budget::ALL.into_iter().find(above)
+        };
+        let goal = self.goal.or_else(|| self.cr().and_then(|_| next()))?;
+        Some((goal, to_goal(self.total, apl.budget(goal))))
+    }
+
+    pub(crate) fn xp_amounts(&self) -> (u64, u32, Option<u64>) {
+        (
+            self.total,
+            self.uncounted,
+            self.cr().and_then(|_| self.each()),
+        )
     }
 
     /// The highest rating of which the goal has room for one more. `None` without a goal, and when
@@ -494,22 +505,16 @@ impl Outcome {
         }
     }
 
-    /// The budget line in a creature rating filter with a party goal.
+    /// The goal progress line for the encounter and creature rating filter.
     pub(crate) fn toward_in(&self, language: UiLanguage) -> String {
         if language == UiLanguage::English {
             return self.toward();
         }
-        let (Some(apl), Some(goal)) = (self.apl, self.goal) else {
+        let Some((goal, progress)) = self.goal_progress() else {
             return String::new();
         };
-        let name = match goal {
-            Budget::Easy => "Leicht",
-            Budget::Average => "Durchschnittlich",
-            Budget::Challenging => "Herausfordernd",
-            Budget::Hard => "Schwer",
-            Budget::Epic => "Episch",
-        };
-        match to_goal(self.total, apl.budget(goal)) {
+        let name = goal.german_label();
+        match progress {
             ToGoal::Left(0) => format!("Genau „{name}“"),
             ToGoal::Left(left) => format!("{} EP bis „{name}“", count(left)),
             ToGoal::Over(over) => format!("{} EP über „{name}“", count(over)),

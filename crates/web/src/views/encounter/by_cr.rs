@@ -1,6 +1,7 @@
 //! The form that adds a trap, a hazard or a creature of the reader's own by its rating.
 
 use super::*;
+use crate::views::tool::{ui, words};
 
 /// What the reader has entered.
 #[derive(Clone, Debug, PartialEq)]
@@ -118,7 +119,7 @@ fn form(page: Page) -> AnyView {
             write(draft, |draft, cr| draft.cr = cr),
         ),
         step(
-            "Number",
+            ui("Number", "Anzahl"),
             read(draft, |draft| draft.number),
             write(draft, |draft, number| draft.number = number),
         )
@@ -134,13 +135,18 @@ fn form(page: Page) -> AnyView {
         page.sheets.close(Close::Done);
     };
     let foot = vec![
-        button("btn", "Cancel", on(move |_| page.sheets.close(Close::Done))),
-        view! { <button type="submit" class="btn btn-primary tool-sheet-end">"Add"</button> }
+        button("btn", ui("Cancel", "Abbrechen"), on(move |_| page.sheets.close(Close::Done))),
+        view! { <button type="submit" class="btn btn-primary tool-sheet-end">{words(ui("Add", "Hinzufügen"))}</button> }
             .into_any(),
     ];
     let xp = read(draft, |draft| {
         format!("{} XP", count(draft.cr.xp() * draft.number as u64))
     });
-    let frame = (page.sheets).frame(words("Add by CR"), words(xp), vec![fields], foot);
+    let frame = (page.sheets).frame(
+        words(ui("Add by CR", "Nach HG hinzufügen")),
+        words(xp),
+        vec![fields],
+        foot,
+    );
     view! { <form novalidate class="tool-sheet-form" on:submit=add>{frame}</form> }.into_fresh()
 }

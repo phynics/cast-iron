@@ -14,3 +14,21 @@ pub(crate) use announcer::*;
 pub(crate) use rows::*;
 pub(crate) use sheets::*;
 pub(crate) use state::*;
+
+pub(crate) use crate::ui_language::{label as move_ui, words as ui};
+
+pub(crate) fn title(english: &'static str, german: &'static str) {
+    let text = move_ui(english, german);
+    crate::views::util::effect(move || crate::views::util::set_title(text()));
+}
+
+/// A stable link back to the tools index.
+pub(crate) fn breadcrumb() -> leptos::prelude::AnyView {
+    use leptos::prelude::*;
+    view! {
+        <nav class="crumbs" aria-label=move_ui("Breadcrumb", "Brotkrumennavigation")>
+            <ol><li><a href=crate::route::Route::Quick.href()>{move_ui("Tools", "Werkzeuge")}</a></li></ol>
+        </nav>
+    }
+    .into_any()
+}

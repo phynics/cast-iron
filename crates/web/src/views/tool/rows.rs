@@ -1,5 +1,6 @@
 //! The rows of a tool: a list of named lines, each with one control.
 
+use super::ui;
 use std::sync::atomic::{AtomicU32, Ordering};
 
 use leptos::prelude::*;
@@ -248,7 +249,7 @@ impl Row {
                     let name = name.clone();
                     view! {
                         <button type="button" aria-label=move || format!("Edit {}", name.get())
-                            on:click=move |event| edit.run(pressed(&event))>"Edit"</button>
+                            on:click=move |event| edit.run(pressed(&event))>{words(ui("Edit", "Bearbeiten"))}</button>
                     }
                 });
                 view! {
@@ -510,7 +511,14 @@ pub(crate) fn segments(
     set: Callback<usize>,
 ) -> AnyView {
     let class = "tool-row tool-segments";
-    segments_view(class, name.into(), "".into(), choices, value, set)
+    segments_view(
+        class,
+        name.into(),
+        "".into(),
+        choices.iter().cloned().map(Into::into).collect(),
+        value,
+        set,
+    )
 }
 
 /// `segments` with a note below the name. `beside` puts the bar at the end of the line where there is
@@ -528,21 +536,27 @@ pub(crate) fn segments_noted(
     } else {
         "tool-row tool-segments"
     };
-    segments_view(class, name.into(), note.into(), choices, value, set)
+    segments_view(
+        class,
+        name.into(),
+        note.into(),
+        choices.iter().cloned().map(Into::into).collect(),
+        value,
+        set,
+    )
 }
 
 fn segments_view(
     class: &'static str,
     name: Words,
     note: Words,
-    choices: &[impl Clone + Into<Words>],
+    choices: Vec<Words>,
     value: Signal<usize>,
     set: Callback<usize>,
 ) -> AnyView {
     let group = own_id();
     let choices: Vec<_> = choices
-        .iter()
-        .cloned()
+        .into_iter()
         .enumerate()
         .map(|(index, choice)| {
             view! {
@@ -555,10 +569,10 @@ fn segments_view(
         })
         .collect();
     let id = own_id();
-    let spoken = name.clone();
+    let label = name.clone();
     view! {
         // The note describes the choices and is no part of their name.
-        <fieldset class=class aria-label=move || spoken.get() aria-describedby=id>
+        <fieldset class=class aria-label=move || label.get() aria-describedby=id>
             <legend>{words(name)}<small id=id.clone()>{words(note)}</small></legend>
             <div>{choices}</div>
         </fieldset>
@@ -570,7 +584,7 @@ fn segments_view(
 /// type and its label.
 #[allow(dead_code, reason = "for a tool with long lists")]
 pub(crate) fn choice(
-    name: impl Into<String>,
+    name: impl Into<Words>,
     choices: impl Into<Signal<Vec<(usize, String)>>>,
     value: Signal<usize>,
     set: Callback<usize>,
@@ -580,16 +594,17 @@ pub(crate) fn choice(
 
 #[allow(dead_code, reason = "for a tool with long lists")]
 fn choice_view(
-    name: String,
+    name: Words,
     choices: Signal<Vec<(usize, String)>>,
     value: Signal<usize>,
     set: Callback<usize>,
 ) -> AnyView {
+    let label = name.clone();
     view! {
         <label class="tool-row tool-entry">
-            <span class="tool-row-name">{name.clone()}</span>
+            <span class="tool-row-name">{words(name.clone())}</span>
             // The text of the label takes in the options, so the list has its name for itself.
-            <select aria-label=name on:change=move |event| {
+            <select aria-label=move || label.get() on:change=move |event| {
                 if let Ok(index) = event_target_value(&event).parse() {
                     set.run(index);
                 }
@@ -609,8 +624,8 @@ fn choice_view(
 
 /// A row with a text field.
 pub(crate) struct Entry {
-    name: String,
-    placeholder: String,
+    name: Words,
+    placeholder: Words,
     value: Signal<String>,
     set: Callback<String>,
     /// What is wrong or unusual with the text, and whether the form refuses it.
@@ -619,8 +634,8 @@ pub(crate) struct Entry {
 }
 
 pub(crate) fn entry(
-    name: impl Into<String>,
-    placeholder: impl Into<String>,
+    name: impl Into<Words>,
+    placeholder: impl Into<Words>,
     value: Signal<String>,
     set: Callback<String>,
 ) -> Entry {
@@ -656,14 +671,15 @@ impl Entry {
             first,
         } = self;
         let id = own_id();
+        let label = name.clone();
         let message = move || message.map(|message| message.get()).unwrap_or_default();
         view! {
             <label class="tool-row tool-entry">
-                <span class="tool-row-name">{name.clone()}
+                <span class="tool-row-name">{words(name.clone())}
                     <small id=id.clone() data-error=move || message().1.then_some("")>{move || message().0}</small>
                 </span>
-                <input type="text" maxlength="80" autocomplete="off" placeholder=placeholder autofocus=first
-                    aria-label=name aria-describedby=id aria-invalid=move || message().1.then_some("true")
+                <input type="text" maxlength="80" autocomplete="off" placeholder=move || placeholder.get() autofocus=first
+                    aria-label=move || label.get() aria-describedby=id aria-invalid=move || message().1.then_some("true")
                     prop:value=move || value.get() on:input=move |event| set.run(event_target_value(&event)) />
             </label>
         }

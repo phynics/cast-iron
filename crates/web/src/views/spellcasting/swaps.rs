@@ -1,6 +1,7 @@
 //! Spontaneous casting: the ability of a class, the spells of Preferred Spell, and any other spell
 //! that takes the slot of a prepared one.
 
+use crate::views::tool::{ui, words};
 use std::sync::Arc;
 
 use super::forms::Form;
@@ -64,7 +65,12 @@ fn sheet(page: Page, class_id: u32) -> AnyView {
             let at = own.and_then(|own| abilities.iter().position(|one| *one == own));
             at.unwrap_or(none)
         });
-        segments("Class ability", &names, value, on(set))
+        segments(
+            ui("Class ability", "Klassenmerkmal"),
+            &names,
+            value,
+            on(set),
+        )
     });
     let keys = move |preferred: bool| {
         page.of(move |sheet| {
@@ -92,10 +98,18 @@ fn sheet(page: Page, class_id: u32) -> AnyView {
     // until the reader removes it.
     let prepares = page.of_class(class_id, |class| class.style == Style::Individual);
     let idle = view! {
-        <p class="tool-note" hidden=prepares>"This class prepares no spells, so it cannot cast these now. They are kept until you remove them."</p>
+        <p class="tool-note" hidden=prepares>{words(ui("This class prepares no spells, so it cannot cast these now. They are kept until you remove them.", "Diese Klasse bereitet keine Zauber vor und kann diese daher gerade nicht wirken. Sie bleiben erhalten, bis du sie entfernst."))}</p>
     };
-    let add_preferred = Row::open("Add a spell", on(add_preferred)).calls(true);
-    let add_other = Row::open("Add a spell with its rule", on(add_other)).calls(true);
+    let add_preferred =
+        Row::open(ui("Add a spell", "Zauber hinzufügen"), on(add_preferred)).calls(true);
+    let add_other = Row::open(
+        ui(
+            "Add a spell with its rule",
+            "Zauber mit Regeleintrag hinzufügen",
+        ),
+        on(add_other),
+    )
+    .calls(true);
     let part = move |title: &'static str, preferred: bool, add: Row| {
         let keys = keys(preferred);
         let shown = derive(move || prepares.get() || keys.with(|keys| !keys.is_empty()));
@@ -112,7 +126,7 @@ fn sheet(page: Page, class_id: u32) -> AnyView {
         part("Other", false, add_other),
     ];
     (page.sheets).frame(
-        words("Spontaneous casting"),
+        words(ui("Spontaneous casting", "Spontanes Zaubern")),
         words(label),
         body,
         page.sheets.done(),
@@ -306,9 +320,11 @@ fn swap_form(page: Page) -> AnyView {
         }),
     );
     let fields = vec![
-        Row::open("Spell", on(pick)).value(spell).view(),
+        Row::open(ui("Spell", "Zauber"), on(pick))
+            .value(spell)
+            .view(),
         choice(
-            "Lowest slot",
+            ui("Lowest slot", "Niedrigster Zauberplatz"),
             derive(move || levels.clone()),
             read(form, |form| usize::from(form.minimum)),
             write(form, |form, level: usize| form.minimum = level as u8),
@@ -316,7 +332,10 @@ fn swap_form(page: Page) -> AnyView {
         source.view(),
         conditions.view(),
         Row::switch(
-            "Takes an open slot too",
+            ui(
+                "Takes an open slot too",
+                "Verbraucht auch einen freien Zauberplatz",
+            ),
             read(form, |form| form.takes_open),
             write(form, |form, on| form.takes_open = on),
         )
@@ -328,7 +347,8 @@ fn swap_form(page: Page) -> AnyView {
             page.sheets.close(Close::Done);
         }
     };
-    let actions = (key > 0).then(|| rows(vec![Row::act("Remove", on(remove)).view()]));
+    let actions =
+        (key > 0).then(|| rows(vec![Row::act(ui("Remove", "Entfernen"), on(remove)).view()]));
     let save = move |()| match form.with_untracked(SwapForm::item) {
         Ok(item) => {
             if session.change(Change::Conversion(item)) {
@@ -341,7 +361,7 @@ fn swap_form(page: Page) -> AnyView {
         <p class="error" role="alert" hidden=move || form.with(|form| form.error.is_empty())>{move || form.with(|form| form.error)}</p>
     };
     (page.sheets).form(
-        words("Spontaneous casting"),
+        words(ui("Spontaneous casting", "Spontanes Zaubern")),
         words(page.of_class(class_id, CasterClass::summary_label)),
         vec![
             page.form_note(),

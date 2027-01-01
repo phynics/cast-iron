@@ -5,11 +5,9 @@ use leptos::prelude::*;
 
 use crate::attack_routine::*;
 use crate::route::Route;
-use crate::views::crumbs::{Crumb, Crumbs};
 use crate::views::fresh::IntoFresh;
 use crate::views::icons;
 use crate::views::tool::*;
-use crate::views::util::set_title;
 
 mod character;
 mod editor;
@@ -123,7 +121,7 @@ fn weapon_line(weapon: &Weapon) -> String {
 
 #[component]
 pub(crate) fn AttackRoutine() -> impl IntoView {
-    set_title("Attack routine");
+    crate::views::tool::title("Attack routine", "Angriffsfolge");
     let session = expect_context::<Session>();
     let sheet = session.sheet;
     let sequence = memo(move || sheet.with(Worksheet::sequence));
@@ -213,8 +211,8 @@ pub(crate) fn AttackRoutine() -> impl IntoView {
     ];
     let head = view! {
         <div class="tool-head">
-            <Crumbs items=vec![Crumb::new("Tools", Route::Quick)] />
-            <h1 id=TITLE tabindex="-1">"Attack routine"</h1>
+            {crate::views::tool::breadcrumb()}
+            <h1 id=TITLE tabindex="-1">{words(ui("Attack routine", "Angriffsfolge"))}</h1>
         </div>
     };
     let parts = vec![
@@ -244,7 +242,10 @@ fn main_parts(page: Page) -> AnyView {
     let empty = memo(move || page.session.sheet.with(|s| s.weapons.is_empty()));
     let card = live(move || {
         if empty.get() {
-            let note = "Add a weapon and your base attack to see your rolls.";
+            let note = move_ui(
+                "Add a weapon and your base attack to see your rolls.",
+                "Füge eine Waffe und deinen Grundangriffsbonus hinzu, um die Würfe zu sehen.",
+            );
             view! { <p class="tool-rows attack-first">{note}</p> }.into_any()
         } else {
             rolls(page)
@@ -268,7 +269,7 @@ fn main_parts(page: Page) -> AnyView {
     });
     view! {
         {bar(page)}
-        <section class="attack-result" aria-label="Rolls">
+        <section class="attack-result" aria-label=move_ui("Rolls", "Würfe")>
             <div class="attack-card">{card}</div>
             {panel}
         </section>

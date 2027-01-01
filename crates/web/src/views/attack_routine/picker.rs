@@ -1,5 +1,7 @@
 //! The weapons of the library, from which the weapon form takes one.
 
+use crate::ui_language::{UiLanguage, use_ui_language};
+use crate::views::tool::{move_ui, ui};
 use std::sync::Arc;
 
 use super::*;
@@ -75,14 +77,29 @@ pub(super) fn picker(page: Page) -> AnyView {
             .value(weapon_line(&weapon))
             .view()
     };
+    let language = use_ui_language();
     let status = derive(move || {
+        let language = language.get();
         shelf.with(|shelf| match shelf {
-            Shelf::Closed | Shelf::Loading => "Loading weapons…".to_string(),
-            Shelf::Failed(why) => why.to_string(),
-            Shelf::Open(all) if all.is_empty() => "Your library states no weapon values.".into(),
+            Shelf::Closed | Shelf::Loading => language
+                .text("Loading weapons…", "Waffen werden geladen …")
+                .to_owned(),
+            Shelf::Failed(why) => match language {
+                UiLanguage::English => why.to_string(),
+                UiLanguage::German => format!("Waffen konnten nicht geladen werden. {why}"),
+            },
+            Shelf::Open(all) if all.is_empty() => language
+                .text(
+                    "Your library states no weapon values.",
+                    "Deine Bibliothek enthält keine Waffenwerte.",
+                )
+                .into(),
             Shelf::Open(_) => {
                 let count = found.with(Vec::len);
-                crate::fmt::pluralize(count, "weapon", "weapons")
+                match language {
+                    UiLanguage::English => crate::fmt::pluralize(count, "weapon", "weapons"),
+                    UiLanguage::German => format!("{count} Waffen"),
+                }
             }
         })
     });
@@ -92,9 +109,20 @@ pub(super) fn picker(page: Page) -> AnyView {
         let is_empty = found.with(Vec::is_empty);
         has_some.get() && is_empty
     });
-    let own = move |what: &'static str, natural: bool| {
-        let name =
-            derive(move || format!("Add “{}” as {what}", query.with(|q| q.trim().to_string())));
+    let own = move |natural: bool| {
+        let name = derive(move || {
+            query.with(|query| {
+                let name = query.trim();
+                match (language.get(), natural) {
+                    (UiLanguage::English, false) => format!("Add “{name}” as my own weapon"),
+                    (UiLanguage::English, true) => format!("Add “{name}” as a natural attack"),
+                    (UiLanguage::German, false) => format!("„{name}“ als eigene Waffe hinzufügen"),
+                    (UiLanguage::German, true) => {
+                        format!("„{name}“ als natürlichen Angriff hinzufügen")
+                    }
+                }
+            })
+        });
         let press = move |_| page.name_own(query.with_untracked(|q| q.trim().to_string()), natural);
         Row::act(name, on(press)).view()
     };
@@ -109,13 +137,13 @@ pub(super) fn picker(page: Page) -> AnyView {
     };
     vec![
         view! {
-            <input type="search" class="tool-find" aria-label="Find a weapon" placeholder="Find a weapon" autofocus
+            <input type="search" class="tool-find" aria-label=move_ui("Find a weapon", "Waffe suchen") placeholder=move_ui("Find a weapon", "Waffe suchen") autofocus
                 autocomplete="off" autocapitalize="off" spellcheck="false" on:input=find />
         }
         .into_fresh(),
         view! { <p class="tool-note" class:sr-only=move || has_some.get() role="status">{words(status)}</p> }
             .into_fresh(),
-        when(failed, vec![button("btn", "Retry", on(retry)), verify_link()]),
+        when(failed, vec![button("btn", ui("Retry", "Erneut versuchen"), on(retry)), verify_link()]),
         when(
             derive(move || shelf.with(|shelf| matches!(shelf, Shelf::Open(all) if all.is_empty()))),
             vec![update_link()],
@@ -128,16 +156,16 @@ pub(super) fn picker(page: Page) -> AnyView {
             derive(move || found.with(Vec::len) > limit.get()),
             vec![button(
                 "btn",
-                "Show more weapons",
+                ui("Show more weapons", "Mehr Waffen anzeigen"),
                 on(move |_| limit.update(|limit| *limit += PAGE_SIZE)),
             )],
         ),
         when(
             none,
             vec![rows(vec![
-                unusable("Not in your books", ""),
-                own("my own weapon", false),
-                own("a natural attack", true),
+                unusable(ui("Not in your books", "In deinen Büchern nicht gefunden"), ""),
+                own(false),
+                own(true),
             ])],
         ),
     ]

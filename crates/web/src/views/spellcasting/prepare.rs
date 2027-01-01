@@ -4,6 +4,8 @@ use super::forms::Form;
 use super::picker::{self, Purpose};
 use super::*;
 use crate::spellcasting::SlotNotes;
+use crate::ui_language::{UiLanguage, use_ui_language};
+use crate::views::tool::{ui, words};
 
 impl Page {
     pub(super) fn row_keys(self, class_id: u32, number: u8) -> Signal<Vec<u32>> {
@@ -36,7 +38,8 @@ fn level_sheet(page: Page, class_id: u32, number: u8) -> AnyView {
     let own_slots = page.of(move |sheet| sheet.class_is_individual(class_id, number));
     let keys = page.row_keys(class_id, number);
     let label = page.class_label(class_id);
-    let title = derive(move || dots([level_name(number), label.get()]));
+    let language = use_ui_language();
+    let title = derive(move || dots([level_name_in(number, language.get()), label.get()]));
     let result = page.of(move |sheet| match sheet.slots(class_id, number) {
         Some(found) => slots(found.total),
         None => String::new(),
@@ -62,7 +65,7 @@ fn level_sheet(page: Page, class_id: u32, number: u8) -> AnyView {
         derive(move || !own_slots.get() && number > 0),
         vec![
             Row::open(
-                "Slots",
+                ui("Slots", "Zauberplätze"),
                 on(move |opener| setup::open_class(page, class_id, opener)),
             )
             .value(result)
@@ -71,7 +74,10 @@ fn level_sheet(page: Page, class_id: u32, number: u8) -> AnyView {
     );
     let body = vec![rows(vec![
         keyed(keys, row),
-        when(own_slots, vec![Row::act("Add a slot", on(add_slot)).view()]),
+        when(
+            own_slots,
+            vec![Row::act(ui("Add a slot", "Zauberplatz hinzufügen"), on(add_slot)).view()],
+        ),
         when(
             derive(move || !own_slots.get()),
             vec![choose(page, class_id, number)],
@@ -79,7 +85,7 @@ fn level_sheet(page: Page, class_id: u32, number: u8) -> AnyView {
         how_many,
     ])];
     let summary = page.of(move |sheet| {
-        let known = page.known(sheet, class_id, number);
+        let known = page.known(sheet, class_id, number, language.get());
         if known.is_empty() {
             result.get()
         } else {
@@ -94,9 +100,9 @@ pub(super) fn choose(page: Page, class_id: u32, number: u8) -> AnyView {
         picker::open(page, Purpose::Known { class_id, number }, opener);
     };
     let spells = if number == 0 {
-        "Choose cantrips"
+        ui("Choose cantrips", "Zaubertricks auswählen")
     } else {
-        "Choose spells"
+        ui("Choose spells", "Zauber auswählen")
     };
     Row::open(spells, on(add_spells)).calls(true).view()
 }
@@ -106,26 +112,36 @@ pub(super) fn choose(page: Page, class_id: u32, number: u8) -> AnyView {
 fn slot_row(page: Page, target: Target) -> AnyView {
     let Target { number, key, .. } = target;
     let own_slot = page.of(move |sheet| sheet.class_is_individual(target.class_id, number));
-    let name = page.of(move |sheet| sheet.slot_name(number, key));
+    let language = use_ui_language();
+    let name = page.of(move |sheet| sheet.slot_name(number, key, language.get()));
     let spell = page.title_of(target);
     let note = page.of(move |sheet| {
+        let language = language.get();
         let row = sheet.row(number, key);
         row.map(|row| {
             // Of a domain slot it goes without saying, so the other case is said.
             let kept = match (row.notes.kind, row.notes.nonconvertible) {
-                _ if row.is_extra(sheet) => "Extra spell",
-                (SlotKind::Domain, false) => "Can be given up",
+                _ if row.is_extra(sheet) => language.text("Extra spell", "Zusätzlicher Zauber"),
+                (SlotKind::Domain, false) => {
+                    language.text("Can be given up", "Kann aufgegeben werden")
+                }
                 (SlotKind::Domain, true) | (_, false) => "",
-                _ => "Cannot be given up",
+                _ => language.text("Cannot be given up", "Kann nicht aufgegeben werden"),
             };
-            let used = if row.spent { "Used" } else { "" };
+            let used = if row.spent {
+                language.text("Used", "Verbraucht")
+            } else {
+                ""
+            };
             dots([row.notes.label.clone(), kept.into(), used.into()])
         })
         .unwrap_or_default()
     });
     let is_open = page.of(move |sheet| sheet.row(number, key).is_some_and(|row| row.is_open()));
     let edit = move |event: web_sys::MouseEvent| {
-        let form = page.session.with(|sheet| SlotForm::of(sheet, target));
+        let form = page
+            .session
+            .with(|sheet| SlotForm::of(sheet, target, language.get_untracked()));
         if let Some(form) = form.flatten() {
             page.open_form(form, pressed(&event));
         }
@@ -146,7 +162,7 @@ fn slot_row(page: Page, target: Target) -> AnyView {
     };
     let value = move || match (own_slot.get(), is_open.get()) {
         (false, _) => String::new(),
-        (_, true) => "Open".into(),
+        (_, true) => language.get().text("Open", "Frei").into(),
         _ => spell.get(),
     };
     view! {
@@ -155,7 +171,10 @@ fn slot_row(page: Page, target: Target) -> AnyView {
                 <span class="tool-row-name">{title}<small>{words(note)}</small></span>
                 <span class="tool-row-value" data-open=move || is_open.get().then_some("")>{value}</span>
             </button>
-            <button type="button" class="cast-slot-edit" aria-label=move || format!("Edit {}", title()) on:click=edit>"Edit"</button>
+            <button type="button" class="cast-slot-edit" aria-label=move || match language.get() {
+                UiLanguage::English => format!("Edit {}", title()),
+                UiLanguage::German => format!("{} bearbeiten", title()),
+            } on:click=edit>{words(ui("Edit", "Bearbeiten"))}</button>
         </div>
     }
     .into_fresh()
@@ -174,12 +193,12 @@ pub(super) struct SlotForm {
 }
 
 impl SlotForm {
-    fn of(sheet: &Worksheet, target: Target) -> Option<Self> {
+    fn of(sheet: &Worksheet, target: Target, language: UiLanguage) -> Option<Self> {
         let row = sheet.row(target.number, target.key)?;
         Some(Self {
             open: false,
             target,
-            title: sheet.slot_name(target.number, target.key),
+            title: sheet.slot_name(target.number, target.key, language),
             start: row.notes.clone(),
             notes: row.notes.clone(),
             class_id: row.class_id,
@@ -235,7 +254,7 @@ impl Form for SlotForm {
 fn slot_form(page: Page) -> AnyView {
     let form = page.forms.slot;
     let session = page.session;
-    let SlotForm { target, title, .. } = form.get_untracked();
+    let SlotForm { target, .. } = form.get_untracked();
     let Target {
         class_id,
         number,
@@ -246,16 +265,38 @@ fn slot_form(page: Page) -> AnyView {
         untrack(|| session.with(|sheet| sheet.class(class_id).map(|class| class.style))).flatten();
     let own_slot = number > 0 && style == Some(Style::Individual);
     let spell = page.title_of(target);
-    let title = if own_slot { words(title) } else { words(spell) };
+    let language = use_ui_language();
+    let title = if own_slot {
+        words(page.of(move |sheet| sheet.slot_name(number, key, language.get())))
+    } else {
+        words(spell)
+    };
     let note = entry(
-        "Note",
-        "None",
+        ui("Note", "Notiz"),
+        ui("None", "Keine"),
         read(form, |form| form.notes.label.clone()),
         write(form, |form, label| form.notes.label = label),
     );
     let mut fields = Vec::new();
     if own_slot {
-        let kinds = SlotKind::ALL.iter().map(|kind| kind.label().to_string());
+        let language = use_ui_language();
+        let kinds = derive(move || {
+            let language = language.get();
+            SlotKind::ALL
+                .into_iter()
+                .enumerate()
+                .map(|(index, kind)| {
+                    let german = match kind {
+                        SlotKind::Standard => "Standard",
+                        SlotKind::Bonus => "Bonus",
+                        SlotKind::Domain => "Domäne",
+                        SlotKind::School => "Schule",
+                        SlotKind::Spirit => "Geist",
+                    };
+                    (index, language.text(kind.label(), german).to_owned())
+                })
+                .collect::<Vec<_>>()
+        });
         let kind = read(form, |form| {
             let kind = SlotKind::ALL
                 .iter()
@@ -266,12 +307,11 @@ fn slot_form(page: Page) -> AnyView {
             let kind = SlotKind::ALL.get(index).copied();
             form.notes.set_kind(kind.unwrap_or_default());
         });
-        let kinds = derive(move || kinds.clone().enumerate().collect());
-        fields.push(choice("Kind", kinds, kind, set));
+        fields.push(choice(ui("Kind", "Art"), kinds, kind, set));
     } else if style == Some(Style::Known) {
         fields.push(
             Row::switch(
-                "Extra spell",
+                ui("Extra spell", "Zusätzlicher Zauber"),
                 read(form, |form| form.notes.kind == SlotKind::Bonus),
                 write(form, |form, extra| {
                     form.notes.kind = if extra {
@@ -281,7 +321,10 @@ fn slot_form(page: Page) -> AnyView {
                     }
                 }),
             )
-            .note("Outside the class limit, like a bloodline spell")
+            .note(ui(
+                "Outside the class limit, like a bloodline spell",
+                "Außerhalb der Klassengrenze, etwa ein Blutlinienzauber",
+            ))
             .view(),
         );
     }
@@ -289,11 +332,14 @@ fn slot_form(page: Page) -> AnyView {
     if own_slot {
         fields.push(
             Row::switch(
-                "Can be given up",
+                ui("Can be given up", "Kann aufgegeben werden"),
                 read(form, |form| !form.notes.nonconvertible),
                 write(form, |form, can| form.notes.nonconvertible = !can),
             )
-            .note("For a cure, a summons or a preferred spell")
+            .note(ui(
+                "For a cure, a summons or a preferred spell",
+                "Für einen Heilzauber, eine Herbeizauberung oder einen bevorzugten Zauber",
+            ))
             .view(),
         );
     }
@@ -333,16 +379,16 @@ fn slot_form(page: Page) -> AnyView {
     let actions = vec![
         when(
             derive(move || own_slot && !spent.get() && filled.get()),
-            vec![Row::act("Leave open", on(leave)).view()],
+            vec![Row::act(ui("Leave open", "Freilassen"), on(leave)).view()],
         ),
         when(
             derive(move || !spent.get()),
             vec![
                 Row::act(
                     if own_slot {
-                        "Remove slot"
+                        ui("Remove slot", "Zauberplatz entfernen")
                     } else {
-                        "Remove spell"
+                        ui("Remove spell", "Zauber entfernen")
                     },
                     on(remove),
                 )
@@ -351,7 +397,13 @@ fn slot_form(page: Page) -> AnyView {
         ),
         when(
             spent,
-            vec![unusable("Remove slot", "Restore the slot first")],
+            vec![unusable(
+                ui("Remove slot", "Zauberplatz entfernen"),
+                ui(
+                    "Restore the slot first",
+                    "Stelle zuerst den Zauberplatz wieder her.",
+                ),
+            )],
         ),
     ];
     let save = move |()| {
@@ -362,7 +414,7 @@ fn slot_form(page: Page) -> AnyView {
     let result = if own_slot {
         spell
     } else {
-        derive(move || level_name(number))
+        derive(move || level_name_in(number, language.get()))
     };
     (page.sheets).form(
         title,
@@ -397,7 +449,7 @@ pub(super) fn class_choice(page: Page, value: Signal<u32>, set: Callback<u32>) -
             set.run(id);
         }
     };
-    choice("Class", labels, at, on(choose))
+    choice(ui("Class", "Klasse"), labels, at, on(choose))
 }
 
 #[cfg(test)]
@@ -445,7 +497,7 @@ mod tests {
             key: row(&sheet).key,
             replaces: false,
         };
-        let mut form = SlotForm::of(&sheet, target).unwrap();
+        let mut form = SlotForm::of(&sheet, target, UiLanguage::English).unwrap();
         assert!(!form.is_changed());
         form.class_id = cleric;
         form.notes.label = "from a trait".into();

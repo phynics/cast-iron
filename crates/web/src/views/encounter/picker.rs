@@ -1,6 +1,7 @@
 //! The creature list that adds to the encounter: what its rows, its headings and its last line are.
 //! The list itself, with its filters, is `views/live_list.rs`.
 
+use crate::views::tool::ui;
 use cast_iron_schema::EntryStub;
 
 use super::*;
@@ -108,7 +109,7 @@ impl Adding {
         view! {
             <div class="encounter-adds">
                 {result_line(result)}
-                {button("btn btn-primary", "Done", on(done))}
+                {button("btn btn-primary", ui("Done", "Fertig"), on(done))}
             </div>
             {announcer(
                 "encounter-announcement",
@@ -268,7 +269,8 @@ fn sets_row(session: Session, stub: &EntryStub, note: String) -> AnyView {
             let note = rating_text(found.cr);
             found_row(session, found, note, None)
         });
-        view! { {legacy}{sets}{Row::link("Open the page", page).view()} }.into_any()
+        view! { {legacy}{sets}{Row::link(ui("Open the page", "Seite öffnen"), page).view()} }
+            .into_any()
     });
     let toggle = move |event: web_sys::Event| {
         let fold: web_sys::HtmlDetailsElement = event_target(&event);

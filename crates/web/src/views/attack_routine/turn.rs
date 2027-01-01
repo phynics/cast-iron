@@ -2,6 +2,8 @@
 
 use super::*;
 use crate::attack_routine::signed;
+use crate::ui_language::use_ui_language;
+use crate::views::tool::{move_ui, ui, words};
 
 const TURN: &str = "attack-turn";
 
@@ -23,44 +25,70 @@ pub(super) fn turn(page: Page) -> AnyView {
         when(shown, vec![row.note(effect).view()])
     };
     let ki = Row::switch(
-        "Ki attack",
+        ui("Ki attack", "Ki-Angriff"),
         read(sheet, |s| s.combat.ki),
         write(sheet, |s, on| s.combat.ki = on),
     );
-    let spellstrike = Row::open("Spellstrike", page.opens(spellstrike_sheet))
-        .value(read(sheet, |s| s.combat.spellstrike.label().to_string()))
-        .note(read(sheet, |s| {
-            let free = s.grip() == Grip::One;
-            if free { "" } else { "Needs a free hand" }.to_string()
-        }));
+    let spellstrike = Row::open(
+        ui("Spellstrike", "Zauberschlag"),
+        page.opens(spellstrike_sheet),
+    )
+    .value(derive({
+        let language = use_ui_language();
+        move || {
+            sheet.with(|s| {
+                language
+                    .get()
+                    .text(
+                        s.combat.spellstrike.label(),
+                        german_spellstrike(s.combat.spellstrike),
+                    )
+                    .to_owned()
+            })
+        }
+    }))
+    .note(read(sheet, |s| {
+        let free = s.grip() == Grip::One;
+        if free { "" } else { "Needs a free hand" }.to_string()
+    }));
     let casting = step(
-        "Defensive casting penalty",
+        ui("Defensive casting penalty", "Malus für defensives Zaubern"),
         read(sheet, |s| s.combat.casting_penalty),
         write(sheet, |s, n| s.combat.casting_penalty = n),
     );
     let naturals = Row::switch(
-        "Natural attacks too",
+        ui("Natural attacks too", "Auch natürliche Angriffe"),
         read(sheet, |s| s.combat.natural),
         write(sheet, |s, on| s.combat.natural = on),
     );
     let haste = Row::switch(
-        "Haste",
+        ui("Haste", "Hast"),
         read(sheet, |s| s.combat.haste),
         write(sheet, |s, on| s.combat.haste = on),
     );
     let extra = Row::switch(
-        "Extra attack",
+        ui("Extra attack", "Zusätzlicher Angriff"),
         read(sheet, |s| s.combat.extra),
         write(sheet, |s, on| s.combat.extra = on),
     );
     let defensive = Row::switch(
-        "Fight defensively",
+        ui("Fight defensively", "Defensiv kämpfen"),
         read(sheet, |s| s.combat.defensive),
         write(sheet, |s, on| s.combat.defensive = on),
     );
     let list = rows(vec![
-        Row::open("Routine", page.opens(routine_sheet))
-            .value(read(sheet, |s| s.routine.label().to_string()))
+        Row::open(ui("Routine", "Angriffsfolge"), page.opens(routine_sheet))
+            .value(derive({
+                let language = use_ui_language();
+                move || {
+                    sheet.with(|s| {
+                        language
+                            .get()
+                            .text(s.routine.label(), german_routine(s.routine))
+                            .to_owned()
+                    })
+                }
+            }))
             .view(),
         when(
             read(sheet, Worksheet::has_ki),
@@ -91,7 +119,7 @@ pub(super) fn turn(page: Page) -> AnyView {
             read(sheet, |s| !s.who.has.seen),
             vec![
                 Row::open(
-                    "Feats and ways to attack",
+                    ui("Feats and ways to attack", "Talente und Angriffsarten"),
                     page.opens(character::character_sheet),
                 )
                 .calls(true)
@@ -113,13 +141,13 @@ pub(super) fn turn(page: Page) -> AnyView {
             vec![extra.view()],
         ),
         step(
-            "Other to hit",
+            ui("Other to hit", "Sonstige Angriffsboni"),
             read(sheet, |s| s.combat.attack),
             write(sheet, |s, n| s.combat.attack = n),
         )
         .view(),
         step(
-            "Other damage",
+            ui("Other damage", "Sonstiger Schaden"),
             read(sheet, |s| s.combat.damage),
             write(sheet, |s, n| s.combat.damage = n),
         )
@@ -135,7 +163,7 @@ pub(super) fn turn(page: Page) -> AnyView {
             }))
             .view(),
         Row::open(
-            "Add a change",
+            ui("Add a change", "Änderung hinzufügen"),
             on(move |opener| page.add_change(None, opener)),
         )
         .view(),
@@ -155,7 +183,7 @@ pub(super) fn turn(page: Page) -> AnyView {
     });
     let clear = button(
         "text-btn",
-        "Clear turn",
+        ui("Clear turn", "Zug zurücksetzen"),
         on(move |_| {
             // The button goes away with its own press.
             focus_id(TURN);
@@ -166,8 +194,8 @@ pub(super) fn turn(page: Page) -> AnyView {
     view! {
         <section aria-labelledby=TURN hidden=move || sheet.with(|s| s.weapons.is_empty())>
             <div class="tool-rows-head">
-                <h2 id=TURN tabindex="-1">"This turn"</h2>
-                <output aria-label="Dodge AC bonus">{words(dodge)}</output>
+                <h2 id=TURN tabindex="-1">{words(ui("This turn", "Dieser Zug"))}</h2>
+                <output aria-label=move_ui("Dodge AC bonus", "Ausweichbonus auf RK")>{words(dodge)}</output>
                 {when(read(sheet, Worksheet::has_turn), vec![clear])}
             </div>
             {list}
@@ -245,13 +273,23 @@ pub(super) fn setup(page: Page) -> AnyView {
             }))
             .view()
     };
-    let grip = Row::open("Grip", page.opens(grip_sheet))
-        .value(read(sheet, |s| s.grip().label().to_string()))
+    let grip = Row::open(ui("Grip", "Griff"), page.opens(grip_sheet))
+        .value(derive({
+            let language = use_ui_language();
+            move || {
+                sheet.with(|s| {
+                    language
+                        .get()
+                        .text(s.grip().label(), german_grip(s.grip()))
+                        .to_owned()
+                })
+            }
+        }))
         .note(read(sheet, |s| {
             s.grip_note().unwrap_or_default().to_string()
         }));
     let swap = Row::act(
-        "Swap hands",
+        ui("Swap hands", "Hände wechseln"),
         on(move |_| sheet.update(|s| std::mem::swap(&mut s.who.primary, &mut s.who.off))),
     );
     let naturals = read(sheet, |s| {
@@ -301,25 +339,35 @@ pub(super) fn setup(page: Page) -> AnyView {
             read(sheet, Worksheet::has_naturals),
             vec![
                 Row::act(
-                    "Add natural attack",
+                    ui("Add natural attack", "Natürlichen Angriff hinzufügen"),
                     on(move |opener| page.add_weapon(None, opener)),
                 )
                 .view(),
             ],
         ),
-        Row::open("Character", page.opens(character::character_sheet))
-            .note(read(sheet, character::values_line))
-            .view(),
-        Row::open("Named attack, copy, reset", page.opens(more_sheet)).view(),
+        Row::open(
+            ui("Character", "Charakter"),
+            page.opens(character::character_sheet),
+        )
+        .note(read(sheet, character::values_line))
+        .view(),
+        Row::open(
+            ui(
+                "Named attack, copy, reset",
+                "Benannter Angriff, kopieren, zurücksetzen",
+            ),
+            page.opens(more_sheet),
+        )
+        .view(),
     ]);
     let empty = read(sheet, |s| s.weapons.is_empty());
     let add = button(
         "btn btn-primary attack-add",
-        "Add weapon",
+        ui("Add weapon", "Waffe hinzufügen"),
         on(move |opener| page.add_weapon(Some(Hand::Primary), opener)),
     );
     let checklist = Row::open(
-        "Feats and ways to attack",
+        ui("Feats and ways to attack", "Talente und Angriffsarten"),
         page.opens(character::character_sheet),
     )
     .note(read(sheet, |s| {
@@ -331,7 +379,7 @@ pub(super) fn setup(page: Page) -> AnyView {
     }));
     view! {
         <section aria-labelledby="attack-setup">
-            <div class="tool-rows-head"><h2 id="attack-setup">"Setup"</h2></div>
+            <div class="tool-rows-head"><h2 id="attack-setup">{words(ui("Setup", "Einrichtung"))}</h2></div>
             {vec![
                 when(empty, vec![add]),
                 when(derive(move || !empty.get()), vec![list]),
@@ -346,8 +394,8 @@ pub(super) fn setup(page: Page) -> AnyView {
 /// The choices of one value of the worksheet, as a sheet.
 fn picks<T: Copy + PartialEq + Send + Sync + 'static>(
     page: Page,
-    title: &'static str,
-    all: Vec<(T, &'static str)>,
+    title: Signal<String>,
+    all: Vec<(T, Signal<String>)>,
     get: fn(&Worksheet) -> T,
     set: fn(&mut Worksheet, T),
 ) -> AnyView {
@@ -366,12 +414,40 @@ fn picks<T: Copy + PartialEq + Send + Sync + 'static>(
     (page.sheets).frame(words(title), page.short_result(), body, page.sheets.done())
 }
 
+fn german_routine(routine: Routine) -> &'static str {
+    match routine {
+        Routine::Full => "Voller Angriff",
+        Routine::Natural => "Natürliche Angriffe",
+        Routine::Single => "Einzelangriff",
+        Routine::Original | Routine::Unchained => "Schlaghagel",
+        Routine::SpellCombat => "Zauberkampf",
+    }
+}
+
+fn german_spellstrike(strike: Spellstrike) -> &'static str {
+    match strike {
+        Spellstrike::None => "Kein Zauberschlag",
+        Spellstrike::Before => "Vor den Waffenangriffen",
+        Spellstrike::After => "Nach den Waffenangriffen",
+    }
+}
+
+fn german_grip(grip: Grip) -> &'static str {
+    match grip {
+        Grip::One => "Einhändig",
+        Grip::Two => "Zweihändig",
+        Grip::Pair => "Zwei Waffen",
+    }
+}
+
 fn routine_sheet(page: Page) -> AnyView {
     let routines = page.session.sheet.with_untracked(Worksheet::routines);
-    let all = routines.into_iter().map(|item| (item, item.label()));
+    let all = routines
+        .into_iter()
+        .map(|item| (item, ui(item.label(), german_routine(item))));
     picks(
         page,
-        "Routine",
+        ui("Routine", "Angriffsfolge"),
         all.collect(),
         |s| s.routine,
         Worksheet::choose_routine,
@@ -379,10 +455,12 @@ fn routine_sheet(page: Page) -> AnyView {
 }
 
 fn spellstrike_sheet(page: Page) -> AnyView {
-    let all = Spellstrike::ALL.iter().map(|&item| (item, item.label()));
+    let all = Spellstrike::ALL
+        .iter()
+        .map(|&item| (item, ui(item.label(), german_spellstrike(item))));
     picks(
         page,
-        "Spellstrike",
+        ui("Spellstrike", "Zauberschlag"),
         all.collect(),
         |s| s.combat.spellstrike,
         |s, choice| s.combat.spellstrike = choice,
@@ -390,10 +468,12 @@ fn spellstrike_sheet(page: Page) -> AnyView {
 }
 
 fn grip_sheet(page: Page) -> AnyView {
-    let all = Grip::ALL.iter().map(|&item| (item, item.label()));
+    let all = Grip::ALL
+        .iter()
+        .map(|&item| (item, ui(item.label(), german_grip(item))));
     picks(
         page,
-        "Grip",
+        ui("Grip", "Griff"),
         all.collect(),
         Worksheet::grip,
         Worksheet::set_grip,
@@ -428,7 +508,7 @@ fn weapons_sheet(page: Page, hand: Hand) -> AnyView {
         .view()
     };
     let add = Row::act(
-        "Add weapon",
+        ui("Add weapon", "Waffe hinzufügen"),
         on(move |opener| page.add_weapon(Some(hand), opener)),
     );
     let body = vec![rows(vec![keyed(ids, row), add.view()])];
@@ -450,28 +530,47 @@ fn more_sheet(page: Page) -> AnyView {
     };
     let list = rows(vec![
         Row::open(
-            "Add a named attack",
+            ui("Add a named attack", "Benannten Angriff hinzufügen"),
             on(move |opener| page.open_named(None, opener)),
         )
         .view(),
         copy,
         when(
             read(sheet, Worksheet::has_changed_rolls),
-            vec![Row::act("Undo all roll changes", on(undo)).view()],
+            vec![
+                Row::act(
+                    ui(
+                        "Undo all roll changes",
+                        "Alle Wurfänderungen rückgängig machen",
+                    ),
+                    on(undo),
+                )
+                .view(),
+            ],
         ),
-        Row::act("Reset everything", on(move |opener| page.ask_reset(opener))).view(),
+        Row::act(
+            ui("Reset everything", "Alles zurücksetzen"),
+            on(move |opener| page.ask_reset(opener)),
+        )
+        .view(),
     ]);
     let body = vec![list, by_hand];
-    let title = words("Named attack, copy, reset");
+    let title = words(ui(
+        "Named attack, copy, reset",
+        "Benannter Angriff, kopieren, zurücksetzen",
+    ));
     (page.sheets).frame(title, ().into_any(), body, page.sheets.done())
 }
 
 impl Page {
     pub(super) fn ask_reset(self, opener: Opener) {
         self.sheets.ask(
-            "Reset everything",
-            "Delete every character and weapon on this device? You cannot undo this.",
-            "Delete",
+            ui("Reset everything", "Alles zurücksetzen"),
+            ui(
+                "Delete every character and weapon on this device? You cannot undo this.",
+                "Alle Charaktere und Waffen auf diesem Gerät endgültig löschen?",
+            ),
+            ui("Delete", "Löschen"),
             move || self.session.reset(),
             opener,
         );

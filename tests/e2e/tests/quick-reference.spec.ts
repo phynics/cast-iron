@@ -791,6 +791,63 @@ test("Fractional bonuses counts a class of the reader's own when it says how it 
   await expectTotals(page, ["+4", "+4", "+2", "+4"]);
 });
 
+test("German Tools keeps saved calculator values when switching offline", async ({ page }, info) => {
+  if (info.project.name !== "mobile-chromium") await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto(fractional);
+  await addClass(page, "Fighter", 2);
+  await expectTotals(page, ["+2", "+3", "+0", "+0"]);
+
+  await page.goto("#/quick/spellcasting");
+  await setUpCleric(page);
+  await page.goto("#/settings");
+  await page.locator("#ui-language").selectOption("de");
+  await expect(page.locator("html")).toHaveAttribute("lang", "de");
+  await page.goto("#/quick");
+  await expect(page.getByRole("heading", { name: "Werkzeuge", level: 1 })).toBeVisible();
+  await page.getByRole("link", { name: /^Anteilige Boni/ }).click();
+  await expect(page.getByRole("heading", { name: "Anteilige Boni", level: 1 })).toBeVisible();
+  await expect(page.getByRole("spinbutton", { name: "Stufe: Fighter" })).toHaveValue("2");
+  await expect(page.getByRole("region", { name: "Gesamtwerte" }).locator("dd"))
+    .toHaveText(["+2", "+3", "+0", "+0"]);
+  await expect(page.getByRole("button", { name: "Klasse hinzufügen", exact: true })).toBeVisible();
+  expect(await page.locator("main").evaluate((main) => main.scrollWidth)).toBeLessThanOrEqual(
+    await page.locator("main").evaluate((main) => main.clientWidth),
+  );
+
+  await page.goto("#/quick/spellcasting");
+  const spellLevel = page.getByRole("region", { name: "1. Grad", exact: true });
+  await spellLevel.getByRole("button", { name: "1. Grad ändern", exact: true }).click();
+  const slots = toolSheet(page);
+  await expect(slots.getByRole("button", { name: "Domänenplatz Frei", exact: true })).toBeVisible();
+  await slots.getByRole("button", { name: "Zauberplatz 1 Frei", exact: true }).click();
+  const picker = toolSheet(page);
+  await expect(picker.getByRole("heading", { name: "1. Grad", exact: true })).toBeVisible();
+  await expect(picker.locator(".tool-sheet-result")).toHaveText(/Zauberplatz 1 von [1-9]/);
+  await picker.getByRole("button", { name: "Fertig", exact: true }).click();
+
+  await page.goto("#/quick/attack-routine");
+  await page.getByRole("button", { name: "Waffe hinzufügen", exact: true }).click();
+  const weapon = page.getByRole("dialog");
+  await weapon.getByRole("radio", { name: "Eigene Waffe" }).check();
+  await weapon.getByRole("button", { name: "Speichern", exact: true }).click();
+  const weaponName = weapon.getByRole("textbox", { name: "Name", exact: true });
+  await expect(weaponName).toHaveAttribute("aria-invalid", "true");
+  await expect(weaponName).toHaveAccessibleDescription("Gib einen Namen ein.");
+  await weapon.getByRole("button", { name: "Abbrechen", exact: true }).click();
+
+  await page.goto("#/quick/dice");
+  await page.getByRole("button", { name: "d6", exact: true }).click();
+  await page.getByRole("button", { name: "Würfeln", exact: true }).click();
+  await expect(page.locator(".dice-rolled")).toHaveText("d6 gewürfelt");
+  await expect(page.locator(".dice-total")).toHaveText(/^[1-6]$/);
+
+  await page.goto("#/settings");
+  await page.locator("#ui-language").selectOption("en");
+  await page.goto(fractional);
+  await expect(level(page, "Fighter")).toHaveValue("2");
+  await expectTotals(page, ["+2", "+3", "+0", "+0"]);
+});
+
 test("Fractional bonuses takes typed levels in their range", async ({ page }, info) => {
   await page.goto(fractional);
   await addClass(page, "Rogue");

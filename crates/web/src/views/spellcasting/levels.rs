@@ -4,6 +4,8 @@
 use super::numbers::level_id;
 use super::spell::Act;
 use super::*;
+use crate::ui_language::{UiLanguage, use_ui_language};
+use crate::views::tool::{ui, words};
 
 pub(super) fn levels(page: Page) -> AnyView {
     let numbers = page.of(|sheet| {
@@ -28,9 +30,10 @@ fn classes_at(page: Page, number: u8) -> Signal<Vec<u32>> {
 
 fn level(page: Page, number: u8) -> AnyView {
     let several = page.of(Worksheet::is_multiclass);
+    let language = use_ui_language();
     view! {
         <section class="cast-level" aria-labelledby=level_id(number) data-several=move || several.get().then_some("")>
-            <h2 id=level_id(number) tabindex="-1">{level_name(number)}</h2>
+            <h2 id=level_id(number) tabindex="-1">{move || level_name_in(number, language.get())}</h2>
             {keyed(classes_at(page, number), move |class_id| group(page, class_id, number))}
         </section>
     }
@@ -41,6 +44,7 @@ fn level(page: Page, number: u8) -> AnyView {
 fn group(page: Page, class_id: u32, number: u8) -> AnyView {
     let session = page.session;
     let name = page.class_label(class_id);
+    let language = use_ui_language();
     let one_name = move || {
         let class = name.get();
         let class = if class.is_empty() {
@@ -48,7 +52,7 @@ fn group(page: Page, class_id: u32, number: u8) -> AnyView {
         } else {
             format!("{class}, ")
         };
-        format!("{class}{}", level_name(number))
+        format!("{class}{}", level_name_in(number, language.get()))
     };
     // Share the slot summary type with the numbers at the top of the worksheet.
     let pool = page.of(move |sheet| {
@@ -66,24 +70,30 @@ fn group(page: Page, class_id: u32, number: u8) -> AnyView {
             key: 0,
         };
         if !is_whole.get_untracked() && session.change(restore) {
-            session.say(page.left(
-                format!("{} slot restored", ordinal(number)),
-                class_id,
-                number,
-            ));
+            let language = language.get_untracked();
+            let done = match language {
+                UiLanguage::English => format!("{} slot restored", ordinal(number)),
+                UiLanguage::German => format!("Zauberplatz des {number}. Grades wiederhergestellt"),
+            };
+            session.say(page.left(done, class_id, number, language));
         }
     };
     // For a spell that has no row, and for a class whose spells the reader did not enter.
     let use_one = move |()| {
         if !is_full.get_untracked() && session.change(Change::ExpendPool { class_id, number }) {
-            session.say(page.left(format!("{} slot used", ordinal(number)), class_id, number));
+            let language = language.get_untracked();
+            let done = match language {
+                UiLanguage::English => format!("{} slot used", ordinal(number)),
+                UiLanguage::German => format!("Zauberplatz des {number}. Grades verbraucht"),
+            };
+            session.say(page.left(done, class_id, number, language));
         }
     };
     let open = move |event: web_sys::MouseEvent| {
         prepare::open_level(page, class_id, number, pressed(&event));
     };
     let keys = page.row_keys(class_id, number);
-    let known = page.of(move |sheet| page.known(sheet, class_id, number));
+    let known = page.of(move |sheet| page.known(sheet, class_id, number, language.get()));
     let swaps = page.of(move |sheet| {
         let swaps = sheet.replacements(class_id, number);
         swaps.iter().map(|swap| swap.key).collect::<Vec<_>>()
@@ -97,27 +107,36 @@ fn group(page: Page, class_id: u32, number: u8) -> AnyView {
     };
     // A signed button where the words have no room. It stays while it can do nothing, so that a press
     // moves nothing and keeps the focus.
-    let count = |name: &'static str,
+    let count = |name: (&'static str, &'static str),
                  sign: &'static str,
                  idle: Signal<bool>,
                  press: Callback<()>| {
+        let language = use_ui_language();
+        let label = move || language.get().text(name.0, name.1);
         view! {
             <button type="button" class="text-btn cast-count" hidden=move || pool.get().is_none()
                 aria-disabled=move || idle.get().then_some("true")
-                aria-label=move || format!("{name}, {}", one_name()) on:click=move |_| press.run(())>
-                <span>{name}</span><span aria-hidden="true">{sign}</span>
+                aria-label=move || format!("{}, {}", label(), one_name()) on:click=move |_| press.run(())>
+                <span>{label}</span><span aria-hidden="true">{sign}</span>
             </button>
         }
         .into_fresh()
+    };
+    let change = move || {
+        let name = one_name();
+        match language.get() {
+            UiLanguage::English => format!("Change {name}"),
+            UiLanguage::German => format!("{name} ändern"),
+        }
     };
     view! {
         <div class="cast-group">
             <div class="cast-group-head">
                 <h3 hidden=move || name.with(String::is_empty)>{words(name)}</h3>
-                {count("Use one", "−", is_full, on(use_one))}
-                {count("Restore one", "+", is_whole, on(restore))}
+                {count(("Use one", "Einen verbrauchen"), "−", is_full, on(use_one))}
+                {count(("Restore one", "Einen wiederherstellen"), "+", is_whole, on(restore))}
                 <button type="button" class="text-btn"
-                    aria-label=move || format!("Change {}", one_name()) on:click=open>"Change"</button>
+                    aria-label=change on:click=open>{words(ui("Change", "Ändern"))}</button>
             </div>
             <p class="tool-note">{words(known)}</p>
             <div class="tool-rows">
@@ -170,9 +189,22 @@ fn row(page: Page, target: Target) -> AnyView {
         let press = move |event: web_sys::MouseEvent| {
             page.press(target, pressed(&event), true);
         };
+        let language = use_ui_language();
+        let action = move || {
+            let action = act.get();
+            language.get().text(action.label(), match action {
+                Act::Free => "",
+                Act::Cast(_) | Act::Full => "Wirken",
+                Act::Restore => "Wiederherstellen",
+                Act::Prepare => "Vorbereiten",
+            })
+        };
         let more = move || match act.get() {
-            Act::Cast(level) if level != target.number => format!("{} slot", ordinal(level)),
-            Act::Full => "No slot left".into(),
+            Act::Cast(level) if level != target.number => match language.get() {
+                UiLanguage::English => format!("{} slot", ordinal(level)),
+                UiLanguage::German => format!("Zauberplatz des {level}. Grades"),
+            },
+            Act::Full => language.get().text("No slot left", "Kein Zauberplatz frei").into(),
             _ => String::new(),
         };
         let giving = move || page.giving.get() == Some(target);
@@ -183,11 +215,11 @@ fn row(page: Page, target: Target) -> AnyView {
                 aria-expanded=move || (target.replaces && page.wide.get()).then(|| giving().to_string())
                 aria-label=move || {
                     let more = more();
-                    let name = format!("{} {}", act.get().label(), title.get());
+                    let name = format!("{} {}", action(), title.get());
                     if more.is_empty() { name } else { format!("{name}, {more}") }
                 }
                 on:click=press>
-                <span>{move || act.get().label()}</span>
+                <span>{action}</span>
                 <small>{more}</small>
             </button>
         }
@@ -202,7 +234,7 @@ fn row(page: Page, target: Target) -> AnyView {
                 page.giving.set(None);
                 focus_id(&cast_id(target));
             };
-            let head = view! { <p class="cast-give-head">"Give up"</p> };
+            let head = view! { <p class="cast-give-head">{words(ui("Give up", "Aufgeben"))}</p> };
             view! { <div class="cast-give">{head}{spell::to_give(page, target, on(move |()| done()))}</div> }
                 .into_fresh()
         })
@@ -247,7 +279,12 @@ fn cantrips(page: Page) -> AnyView {
     };
     when(
         any,
-        vec![fold("Cantrips", line, false, vec![content.into_fresh()])],
+        vec![fold(
+            ui("Cantrips", "Zaubertricks"),
+            line,
+            false,
+            vec![content.into_fresh()],
+        )],
     )
 }
 

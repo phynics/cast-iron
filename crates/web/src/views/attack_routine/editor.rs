@@ -2,6 +2,7 @@
 
 use super::forms::Form;
 use super::*;
+use crate::views::tool::{move_ui, ui, words};
 
 /// The weapon form while it is open, and its input after Back.
 #[derive(Clone, Default)]
@@ -311,13 +312,17 @@ const CRITS: [&str; 5] = ["×2", "19–20/×2", "18–20/×2", "×3", "×4"];
 fn weapon_form(page: Page) -> AnyView {
     let draft = page.draft;
     let submitted = RwSignal::new(false);
-    let title = read(draft, |d| {
-        match (d.id.is_some(), d.is_natural()) {
-            (_, true) => "Natural attack",
-            (true, false) => "Edit weapon",
-            (false, false) => "Add weapon",
-        }
-        .to_string()
+    let natural = move_ui("Natural attack", "Natürlicher Angriff");
+    let edit = move_ui("Edit weapon", "Waffe bearbeiten");
+    let add = move_ui("Add weapon", "Waffe hinzufügen");
+    let title = derive(move || {
+        draft
+            .with(|d| match (d.id.is_some(), d.is_natural()) {
+                (_, true) => natural(),
+                (true, false) => edit(),
+                (false, false) => add(),
+            })
+            .into()
     });
     let preview = page.preview();
     let result = derive(move || {
@@ -328,8 +333,11 @@ fn weapon_form(page: Page) -> AnyView {
         }
     });
     let source = segments(
-        "Where the weapon comes from",
-        &["From the library", "My own"],
+        ui("Where the weapon comes from", "Herkunft der Waffe"),
+        &[
+            ui("From the library", "Aus der Bibliothek"),
+            ui("My own", "Eigene Waffe"),
+        ],
         read(draft, |d| d.own as usize),
         write(draft, |d, index| d.own = index == 1),
     );
@@ -337,7 +345,7 @@ fn weapon_form(page: Page) -> AnyView {
     let stage = memo(move || draft.with(|d| (d.waits, d.shows_library())));
     let who = page.session;
     let character = fact(
-        "Character",
+        ui("Character", "Charakter"),
         derive(move || who.shown_name().unwrap_or_default()),
     );
     let body = vec![
@@ -347,16 +355,18 @@ fn weapon_form(page: Page) -> AnyView {
             vec![rows(vec![character])],
         ),
         when(read(draft, |d| d.has_sources() && !d.waits), vec![source]),
-        live(move || match stage.get() {
+        live(move || {
+            match stage.get() {
             (true, _) => {
-                view! { <p class="tool-note quick-wait" role="status">"Loading weapon…"</p> }
+                view! { <p class="tool-note quick-wait" role="status">{words(ui("Loading weapon…", "Waffe wird geladen …"))}</p> }
                     .into_any()
             }
             (_, true) => picker::picker(page),
             _ => fields(page, preview, submitted),
+        }
         }),
     ];
-    let result = view! { <output aria-label="Weapon preview">{words(result)}</output> };
+    let result = view! { <output aria-label=move_ui("Weapon preview", "Waffenvorschau")>{words(result)}</output> };
     let save = move |()| {
         // The Enter key of a phone hides its keyboard, and the list stays.
         if draft.with_untracked(Draft::has_no_rows) {
@@ -379,16 +389,18 @@ fn weapon_form(page: Page) -> AnyView {
 fn fields(page: Page, preview: Memo<Breakdown>, submitted: RwSignal<bool>) -> AnyView {
     let draft = page.draft;
     let message = move |get: fn(&Weapon) -> &str,
-                        missing: &'static str,
+                        missing: (&'static str, &'static str),
                         unusual: fn(&Weapon) -> bool,
-                        hint: &'static str| {
+                        hint: (&'static str, &'static str)| {
+        let missing = move_ui(missing.0, missing.1);
+        let hint = move_ui(hint.0, hint.1);
         derive(move || {
             let submitted = submitted.get();
             draft.with(|d| {
                 if submitted && get(&d.weapon).trim().is_empty() {
-                    (missing, true)
+                    (missing(), true)
                 } else if unusual(&d.weapon) {
-                    (hint, false)
+                    (hint(), false)
                 } else {
                     ("", false)
                 }
@@ -398,28 +410,43 @@ fn fields(page: Page, preview: Memo<Breakdown>, submitted: RwSignal<bool>) -> An
     let is_new_natural = draft.with_untracked(|d| d.id.is_none() && d.is_natural());
     let mut name = entry(
         "Name",
-        if is_new_natural { "Claw" } else { "Longsword" },
+        if is_new_natural {
+            ui("Claw", "Klaue")
+        } else {
+            ui("Longsword", "Langschwert")
+        },
         read(draft, |d| d.weapon.name.clone()),
         write(draft, |d, text| {
             d.weapon.name = text;
             d.names = false;
         }),
     )
-    .message(message(|w| &w.name, "Enter a name.", |_| false, ""));
+    .message(message(
+        |w| &w.name,
+        ("Enter a name.", "Gib einen Namen ein."),
+        |_| false,
+        ("", ""),
+    ));
     if is_new_natural {
         name = name.first();
     }
     let base = entry(
-        "Damage",
+        ui("Damage", "Schaden"),
         "1d6",
         read(draft, |d| d.weapon.base.clone()),
         write(draft, |d, text| d.weapon.base = text),
     )
     .message(message(
         |w| &w.base,
-        "Enter dice or a number.",
+        (
+            "Enter dice or a number.",
+            "Gib einen Würfelausdruck oder eine Zahl ein.",
+        ),
         Weapon::unusual_base,
-        "Usually dice or a number, such as 1d6.",
+        (
+            "Usually dice or a number, such as 1d6.",
+            "Üblich ist ein Würfelausdruck wie 1d6 oder eine Zahl.",
+        ),
     ));
     let size = page.session.sheet;
     let has_size = move |choice: bool| {
@@ -430,9 +457,10 @@ fn fields(page: Page, preview: Memo<Breakdown>, submitted: RwSignal<bool>) -> An
         })
     };
     let natural = read(draft, Draft::is_natural);
+    let choose_kind = move_ui("Choose a kind.", "Wähle eine Art aus.");
     let list = rows(vec![
         step(
-            "Enhancement",
+            ui("Enhancement", "Verbesserung"),
             read(draft, |d| d.weapon.enhancement),
             write(draft, |d, n| d.weapon.enhance(n, d.names)),
         )
@@ -442,7 +470,7 @@ fn fields(page: Page, preview: Memo<Breakdown>, submitted: RwSignal<bool>) -> An
             read(draft, |d| d.weapon.family == Family::Composite),
             vec![
                 step(
-                    "Strength rating",
+                    ui("Strength rating", "Stärkewert"),
                     read(draft, |d| d.weapon.rating),
                     write(draft, |d, n| d.weapon.rating = n),
                 )
@@ -454,7 +482,7 @@ fn fields(page: Page, preview: Memo<Breakdown>, submitted: RwSignal<bool>) -> An
             read(draft, |d| d.second_end().is_some()),
             vec![
                 Row::switch(
-                    "Second end too",
+                    ui("Second end too", "Auch das zweite Ende"),
                     read(draft, |d| d.second),
                     write(draft, |d, on| d.second = on),
                 )
@@ -468,7 +496,7 @@ fn fields(page: Page, preview: Memo<Breakdown>, submitted: RwSignal<bool>) -> An
         when(
             has_size(true),
             vec![segments_noted(
-                "Size",
+                ui("Size", "Größe"),
                 "",
                 true,
                 &["Small", "Medium"],
@@ -476,20 +504,23 @@ fn fields(page: Page, preview: Memo<Breakdown>, submitted: RwSignal<bool>) -> An
                 write(draft, |d, index| d.set_small(index == 0)),
             )],
         ),
-        when(has_size(false), vec![fact("Size", "Medium")]),
+        when(has_size(false), vec![fact(ui("Size", "Größe"), "Medium")]),
         base.view(),
-        Row::open("Critical", page.opens_choice(crit_sheet))
-            .value(read(draft, |d| Breakdown::crit_of(&d.weapon.crit)))
-            .view(),
+        Row::open(
+            ui("Critical", "Kritischer Treffer"),
+            page.opens_choice(crit_sheet),
+        )
+        .value(read(draft, |d| Breakdown::crit_of(&d.weapon.crit)))
+        .view(),
         when(natural, natural_rows(draft)),
         when(
             derive(move || !natural.get()),
             vec![
-                Row::open("Kind", page.opens_choice(kind_sheet))
+                Row::open(ui("Kind", "Art"), page.opens_choice(kind_sheet))
                     .id(KIND.into())
                     .note(derive(move || {
                         let is_missing = submitted.get() && draft.with(|d| d.asks_kind);
-                        if is_missing { "Choose a kind." } else { "" }.to_string()
+                        if is_missing { choose_kind() } else { "" }.to_string()
                     }))
                     .value(read(draft, |d| {
                         if d.asks_kind {
@@ -503,7 +534,7 @@ fn fields(page: Page, preview: Memo<Breakdown>, submitted: RwSignal<bool>) -> An
             ],
         ),
         Row::open(
-            "Extra damage",
+            ui("Extra damage", "Zusätzlicher Schaden"),
             on(move |opener| {
                 draft.update(|d| {
                     if d.weapon.extra.is_empty() {
@@ -522,7 +553,7 @@ fn fields(page: Page, preview: Memo<Breakdown>, submitted: RwSignal<bool>) -> An
             }
         }))
         .view(),
-        Row::open("More", page.opens_choice(more_sheet))
+        Row::open(ui("More", "Mehr"), page.opens_choice(more_sheet))
             .note(read(draft, |d| more_line(&d.weapon)))
             .view(),
     ]);
@@ -534,7 +565,7 @@ fn fields(page: Page, preview: Memo<Breakdown>, submitted: RwSignal<bool>) -> An
         notes.into_any()
     });
     let uses = Row::switch(
-        "Use it now",
+        ui("Use it now", "Jetzt verwenden"),
         read(draft, |d| d.uses),
         write(draft, |d, on| d.uses = on),
     );
@@ -553,7 +584,7 @@ fn fields(page: Page, preview: Memo<Breakdown>, submitted: RwSignal<bool>) -> An
 fn natural_rows(draft: RwSignal<Draft>) -> Vec<AnyView> {
     vec![
         segments_noted(
-            "Type",
+            ui("Type", "Typ"),
             "",
             true,
             &["Primary", "Secondary"],
@@ -563,7 +594,7 @@ fn natural_rows(draft: RwSignal<Draft>) -> Vec<AnyView> {
             }),
         ),
         step(
-            "Attacks",
+            ui("Attacks", "Angriffe"),
             read(draft, |d| natural(d).attacks.into()),
             write(draft, |d, count| {
                 set_natural(d, |n| n.attacks = count as u8);
@@ -572,7 +603,7 @@ fn natural_rows(draft: RwSignal<Draft>) -> Vec<AnyView> {
         .count(1, 9)
         .view(),
         step(
-            "With a weapon",
+            ui("With a weapon", "Mit einer Waffe"),
             read(draft, |d| natural(d).with_weapon.into()),
             write(draft, |d, count| {
                 set_natural(d, |n| n.with_weapon = count as u8);
@@ -581,7 +612,7 @@ fn natural_rows(draft: RwSignal<Draft>) -> Vec<AnyView> {
         .count(0, 9)
         .view(),
         Row::switch(
-            "1½ × Strength",
+            ui("1½ × Strength", "1½ × Stärke"),
             read(draft, |d| d.weapon.natural_power),
             write(draft, |d, on| d.weapon.natural_power = on),
         )
@@ -672,8 +703,12 @@ fn crit_sheet(page: Page) -> AnyView {
             .view()
         })
         .collect();
+    let crit_hint = move_ui(
+        "Usually a range and a multiplier, such as 19–20/×2.",
+        "Üblich sind ein Bereich und ein Multiplikator, etwa 19–20/×2.",
+    );
     let other = entry(
-        "Other",
+        ui("Other", "Sonstiges"),
         "15–20/×2",
         derive(move || {
             draft.with(|d| {
@@ -686,12 +721,14 @@ fn crit_sheet(page: Page) -> AnyView {
         }),
         write(draft, |d, text| d.weapon.crit = text),
     )
-    .message(read(draft, |d| {
-        if d.weapon.unusual_crit() {
-            ("Usually a range and a multiplier, such as 19–20/×2.", false)
-        } else {
-            ("", false)
-        }
+    .message(derive(move || {
+        draft.with(|d| {
+            if d.weapon.unusual_crit() {
+                (crit_hint(), false)
+            } else {
+                ("", false)
+            }
+        })
     }));
     list.push(other.view());
     choice_sheet(page, "Critical", ().into_any(), vec![rows(list)])
@@ -710,7 +747,10 @@ fn extra_sheet(page: Page) -> AnyView {
     let ids = read(draft, |d| {
         d.weapon.extra.iter().map(|extra| extra.id).collect()
     });
-    let add = Row::act("Add another", on(move |_| draft.update(Draft::add_extra)));
+    let add = Row::act(
+        ui("Add another", "Weiteren Eintrag hinzufügen"),
+        on(move |_| draft.update(Draft::add_extra)),
+    );
     let body = vec![
         keyed(ids, move |id| extra_rows(draft, id)),
         rows(vec![add.view()]),
@@ -740,7 +780,7 @@ fn extra_rows(draft: RwSignal<Draft>, id: u32) -> AnyView {
         )
         .view(),
         segments(
-            "When",
+            ui("When", "Wann"),
             &["Every hit", "Once per roll", "Conditional"],
             read_for(draft, id, |d, id| {
                 find(d, id).map_or(0, |extra| extra.timing as usize)
@@ -766,7 +806,7 @@ fn more_sheet(page: Page) -> AnyView {
     let uses = |count: usize| {
         let choices = &names(Use::ALL, Use::label)[..count];
         segments_noted(
-            "Usual use",
+            ui("Usual use", "Übliche Verwendung"),
             read(draft, |d| {
                 if d.weapon.improvised(d.weapon.default_use) {
                     "−4 to hit".to_string()
@@ -801,7 +841,7 @@ fn more_sheet(page: Page) -> AnyView {
     });
     let list = rows(vec![
         segments(
-            "Ability to hit",
+            ui("Ability to hit", "Attribut für Angriff"),
             &abilities,
             read(draft, |d| d.weapon.attack as usize),
             write(draft, |d, index: usize| {
@@ -809,7 +849,7 @@ fn more_sheet(page: Page) -> AnyView {
             }),
         ),
         segments(
-            "Ability to damage",
+            ui("Ability to damage", "Attribut für Schaden"),
             &abilities,
             read(draft, |d| d.weapon.damage as usize),
             write(draft, |d, index: usize| {
@@ -817,7 +857,7 @@ fn more_sheet(page: Page) -> AnyView {
             }),
         ),
         segments(
-            "Share of Strength",
+            ui("Share of Strength", "Anteil des Stärkemodifikators"),
             &names(Scaling::ALL, Scaling::label),
             read(draft, |d| {
                 d.weapon.scaling[d.weapon.default_use as usize] as usize
@@ -831,7 +871,7 @@ fn more_sheet(page: Page) -> AnyView {
         when(
             read(draft, |d| !d.is_natural() && d.weapon.kind().is_ranged()),
             vec![segments(
-                "Handedness",
+                ui("Handedness", "Waffenführung"),
                 &names(Handling::ALL, Handling::label),
                 read(draft, |d| d.weapon.handling as usize),
                 write(draft, |d, index: usize| {
@@ -840,13 +880,13 @@ fn more_sheet(page: Page) -> AnyView {
             )],
         ),
         step(
-            "Other to hit",
+            ui("Other to hit", "Sonstige Angriffsboni"),
             read(draft, |d| d.weapon.other_attack),
             write(draft, |d, n| d.weapon.other_attack = n),
         )
         .view(),
         step(
-            "Other damage",
+            ui("Other damage", "Sonstiger Schaden"),
             read(draft, |d| d.weapon.other_damage),
             write(draft, |d, n| d.weapon.other_damage = n),
         )
@@ -909,8 +949,10 @@ fn more_sheet(page: Page) -> AnyView {
     let known = when(
         read(draft, |d| d.id.is_some()),
         vec![rows(vec![
-            Row::act("Duplicate", on(copy)).view(),
-            Row::act("Remove weapon", on(remove)).note(used).view(),
+            Row::act(ui("Duplicate", "Duplizieren"), on(copy)).view(),
+            Row::act(ui("Remove weapon", "Waffe entfernen"), on(remove))
+                .note(used)
+                .view(),
         ])],
     );
     choice_sheet(page, "More", ().into_any(), vec![list, known])
