@@ -1,6 +1,7 @@
 //! The list that a reader picks spells from: for the slots of a level one after the other, for the
 //! spells that a class knows, for a spellbook, or for one spell.
 
+use crate::ui_language::{UiLanguage, use_ui_language};
 use crate::views::tool::{move_ui, ui};
 use std::collections::BTreeSet;
 use std::sync::Arc;
@@ -155,9 +156,11 @@ fn sheet(page: Page, purpose: Purpose) -> AnyView {
 impl Picker {
     fn title(self) -> Signal<String> {
         let page = self.page;
+        let record = move_ui("Record spells", "Zauber eintragen");
+        let choose = move_ui("Choose a spell", "Zauber auswählen");
         page.of(move |sheet| match self.purpose.get_value() {
-            Purpose::Book => "Record spells".into(),
-            Purpose::One { .. } => "Choose a spell".into(),
+            Purpose::Book => record().into(),
+            Purpose::One { .. } => choose().into(),
             purpose => {
                 let class = purpose.class(sheet).filter(|_| sheet.is_multiclass());
                 let class = class.map(|class| class.name.clone()).unwrap_or_default();
@@ -238,13 +241,18 @@ impl Picker {
                 found.map(|spell| spell.id.clone()).collect::<Vec<_>>()
             })
         });
+        let language = use_ui_language();
         let status = move || {
+            let language = language.get();
             if !page.has_read.get() {
-                return "Loading the spell lists…".into();
+                return language
+                    .text("Loading the spell lists…", "Zauberlisten werden geladen …")
+                    .into();
             }
-            match found.with(Vec::len) {
-                0 => "No matching spells. Try another name or list.".into(),
-                count => crate::fmt::pluralize(count, "spell", "spells"),
+            match (language, found.with(Vec::len)) {
+                (language, 0) => language.text("No matching spells. Try another name or list.", "Keine passenden Zauber. Probiere einen anderen Namen oder eine andere Liste.").into(),
+                (UiLanguage::German, count) => format!("{count} Zauber"),
+                (UiLanguage::English, count) => crate::fmt::pluralize(count, "spell", "spells"),
             }
         };
         let find = move |event| {
@@ -330,7 +338,12 @@ impl Picker {
             let id = id.clone();
             derive(move || self.taken.with(|taken| taken.contains(&id)))
         };
-        let label = format!("Rules of {title}");
+        let language = use_ui_language();
+        let spell_title = title.clone();
+        let label = move || match language.get() {
+            UiLanguage::English => format!("Rules of {spell_title}"),
+            UiLanguage::German => format!("Regeln zu {spell_title}"),
+        };
         let spell = StoredValue::new(id);
         let press = move |_| {
             self.press(spell.get_value());

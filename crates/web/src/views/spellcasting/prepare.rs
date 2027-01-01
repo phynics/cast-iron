@@ -4,6 +4,7 @@ use super::forms::Form;
 use super::picker::{self, Purpose};
 use super::*;
 use crate::spellcasting::SlotNotes;
+use crate::ui_language::{UiLanguage, use_ui_language};
 use crate::views::tool::{ui, words};
 
 impl Page {
@@ -98,9 +99,9 @@ pub(super) fn choose(page: Page, class_id: u32, number: u8) -> AnyView {
         picker::open(page, Purpose::Known { class_id, number }, opener);
     };
     let spells = if number == 0 {
-        "Choose cantrips"
+        ui("Choose cantrips", "Zaubertricks auswählen")
     } else {
-        "Choose spells"
+        ui("Choose spells", "Zauber auswählen")
     };
     Row::open(spells, on(add_spells)).calls(true).view()
 }
@@ -112,17 +113,25 @@ fn slot_row(page: Page, target: Target) -> AnyView {
     let own_slot = page.of(move |sheet| sheet.class_is_individual(target.class_id, number));
     let name = page.of(move |sheet| sheet.slot_name(number, key));
     let spell = page.title_of(target);
+    let language = use_ui_language();
     let note = page.of(move |sheet| {
+        let language = language.get();
         let row = sheet.row(number, key);
         row.map(|row| {
             // Of a domain slot it goes without saying, so the other case is said.
             let kept = match (row.notes.kind, row.notes.nonconvertible) {
-                _ if row.is_extra(sheet) => "Extra spell",
-                (SlotKind::Domain, false) => "Can be given up",
+                _ if row.is_extra(sheet) => language.text("Extra spell", "Zusätzlicher Zauber"),
+                (SlotKind::Domain, false) => {
+                    language.text("Can be given up", "Kann aufgegeben werden")
+                }
                 (SlotKind::Domain, true) | (_, false) => "",
-                _ => "Cannot be given up",
+                _ => language.text("Cannot be given up", "Kann nicht aufgegeben werden"),
             };
-            let used = if row.spent { "Used" } else { "" };
+            let used = if row.spent {
+                language.text("Used", "Verbraucht")
+            } else {
+                ""
+            };
             dots([row.notes.label.clone(), kept.into(), used.into()])
         })
         .unwrap_or_default()
@@ -150,7 +159,7 @@ fn slot_row(page: Page, target: Target) -> AnyView {
     };
     let value = move || match (own_slot.get(), is_open.get()) {
         (false, _) => String::new(),
-        (_, true) => "Open".into(),
+        (_, true) => language.get().text("Open", "Frei").into(),
         _ => spell.get(),
     };
     view! {
@@ -159,7 +168,10 @@ fn slot_row(page: Page, target: Target) -> AnyView {
                 <span class="tool-row-name">{title}<small>{words(note)}</small></span>
                 <span class="tool-row-value" data-open=move || is_open.get().then_some("")>{value}</span>
             </button>
-            <button type="button" class="cast-slot-edit" aria-label=move || format!("Edit {}", title()) on:click=edit>{words(ui("Edit", "Bearbeiten"))}</button>
+            <button type="button" class="cast-slot-edit" aria-label=move || match language.get() {
+                UiLanguage::English => format!("Edit {}", title()),
+                UiLanguage::German => format!("{} bearbeiten", title()),
+            } on:click=edit>{words(ui("Edit", "Bearbeiten"))}</button>
         </div>
     }
     .into_fresh()
@@ -350,9 +362,9 @@ fn slot_form(page: Page) -> AnyView {
             vec![
                 Row::act(
                     if own_slot {
-                        "Remove slot"
+                        ui("Remove slot", "Zauberplatz entfernen")
                     } else {
-                        "Remove spell"
+                        ui("Remove spell", "Zauber entfernen")
                     },
                     on(remove),
                 )
@@ -361,7 +373,13 @@ fn slot_form(page: Page) -> AnyView {
         ),
         when(
             spent,
-            vec![unusable("Remove slot", "Restore the slot first")],
+            vec![unusable(
+                ui("Remove slot", "Zauberplatz entfernen"),
+                ui(
+                    "Restore the slot first",
+                    "Stelle zuerst den Zauberplatz wieder her.",
+                ),
+            )],
         ),
     ];
     let save = move |()| {

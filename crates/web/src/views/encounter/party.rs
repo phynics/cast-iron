@@ -26,8 +26,24 @@ pub(super) fn party(page: Page) -> AnyView {
         ui("Mixed levels", "Unterschiedliche Stufen"),
         on(move |opener| open(page, opener)),
     );
+    let language = use_ui_language();
+    let party_text = derive(move || {
+        session.saved.with(|saved| {
+            let encounter = saved.open();
+            if language.get() == UiLanguage::English {
+                return encounter.party_text();
+            }
+            let groups: Vec<_> = encounter
+                .party()
+                .iter()
+                .filter(|group| group.characters > 0)
+                .map(|group| format!("{} auf Stufe {}", group.characters, group.level.get()))
+                .collect();
+            groups.join(", ")
+        })
+    });
     let row = Row::open(ui("Party", "Gruppe"), on(move |opener| open(page, opener)))
-        .note(session.of(Encounter::party_text))
+        .note(party_text)
         .value(apl(page));
     view! {
         <div class="encounter-party">
@@ -43,9 +59,14 @@ pub(super) fn party(page: Page) -> AnyView {
 }
 
 fn apl(page: Page) -> Signal<String> {
-    derive(move || match page.result.get().apl {
-        Some(apl) => format!("APL {}", apl.get()),
-        None => "APL —".into(),
+    let label = move_ui("APL", "Durchschnittsstufe");
+    derive(move || {
+        let value = page
+            .result
+            .get()
+            .apl
+            .map_or_else(|| "—".into(), |apl| apl.get().to_string());
+        format!("{} {value}", label())
     })
 }
 
@@ -61,6 +82,7 @@ fn sheet(page: Page) -> AnyView {
         let levels = encounter.party().iter();
         levels.map(|group| group.level.get().into()).collect()
     });
+    let level_name = move_ui("Level", "Stufe");
     let row = move |number: u32| {
         let Some(level) = Level::new(number as u8) else {
             return ().into_any();
@@ -70,7 +92,9 @@ fn sheet(page: Page) -> AnyView {
         let set = on(move |characters| {
             (session.saved).update(|saved| saved.open_mut().set_characters(level, characters));
         });
-        step(format!("Level {number}"), characters, set)
+        let level_name = level_name.clone();
+        let label = derive(move || format!("{} {number}", level_name()));
+        step(label, characters, set)
             .count(0, MAX_CHARACTERS.into())
             .view()
     };
@@ -96,12 +120,15 @@ fn another_level(page: Page) -> AnyView {
     let party = (page.session.saved).with_untracked(|saved| saved.open().party().to_vec());
     let levels = (1..=Level::HIGHEST).filter_map(Level::new);
     let free = levels.filter(|level| party.iter().all(|group| group.level != *level));
+    let level_name = move_ui("Level", "Stufe");
     let choices = free.map(|level| {
         let add = move |_| {
             page.sheets.close(Close::Done);
             (page.session.saved).update(|saved| saved.open_mut().set_characters(level, 1));
         };
-        Row::act(format!("Level {}", level.get()), on(add)).view()
+        let level_name = level_name.clone();
+        let label = derive(move || format!("{} {}", level_name(), level.get()));
+        Row::act(label, on(add)).view()
     });
     let body = vec![rows(choices.collect())];
     let title = words(ui("Another level", "Weitere Stufe"));

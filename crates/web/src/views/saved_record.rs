@@ -1,6 +1,7 @@
 //! What the tools share to keep a record of the reader's own: read it, replace it only when no
 //! other tab has changed it, and never overwrite one that cannot be read.
 
+use crate::ui_language::{UiLanguage, use_ui_language};
 use crate::views::tool::ui;
 use leptos::{prelude::*, task::spawn_local};
 
@@ -327,13 +328,26 @@ impl Keeper {
             }),
         );
         let corrupt = memo(move || self.corrupt());
+        let language = use_ui_language();
         let unreadable = live(move || {
             let parts = corrupt.get().map(|(message, raw)| {
                 let what = self.what;
-                let delete = button("btn", format!("Delete saved {what}"), delete);
+                let (action, heading, help) = match language.get() {
+                    UiLanguage::English => (
+                        format!("Delete saved {what}"),
+                        format!("Your saved {what} can't be read"),
+                        format!("Copy the saved data below if you want to keep a copy, then delete the saved {what} to start fresh."),
+                    ),
+                    UiLanguage::German => (
+                        "Gespeicherte Daten löschen".into(),
+                        "Gespeicherte Daten konnten nicht gelesen werden".into(),
+                        "Kopiere die unten stehenden Daten, wenn du sie behalten möchtest. Lösche anschließend die gespeicherten Daten, um neu anzufangen.".into(),
+                    ),
+                };
+                let delete = button("btn", action, delete);
                 recovery(
-                    &format!("Your saved {what} can't be read"),
-                    &format!("Copy the saved data below if you want to keep a copy, then delete the saved {what} to start fresh."),
+                    &heading,
+                    &help,
                     view! { <div class="actions">{delete}</div> }.into_any(),
                     &message,
                     &raw,
