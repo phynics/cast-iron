@@ -249,10 +249,19 @@ pub const BOOK_UNAVAILABLE_LINE: &str =
 
 /// A book's contents or chapter that cannot be read: no file name, which goes under details.
 pub(super) fn unreadable_book(detail: String) -> AnyView {
-    library_error("This book's contents can't be read on this device.", detail)
+    library_error(
+        (
+            "This book's contents can't be read on this device.",
+            "Der Inhalt dieses Buchs kann auf diesem Gerät nicht gelesen werden.",
+        ),
+        detail,
+    )
 }
 
-const NO_ORDER: &str = "This library has no chapter order.";
+const NO_ORDER: (&str, &str) = (
+    "This library has no chapter order.",
+    "Für diese Bibliothek gibt es keine Kapitelreihenfolge.",
+);
 const CHAPTER_UNAVAILABLE_TITLE: &str = "Chapter unavailable";
 
 #[component]

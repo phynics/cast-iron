@@ -55,7 +55,7 @@ pub fn page(spell: Spell, id: Option<EntryId>) -> impl IntoView {
             {move || forms.with(|loaded| match loaded {
                 None => view! { <p role="status">"Loading forms…"</p> }.into_any(),
                 Some(Err(error)) => super::util::unreadable(error.to_string()),
-                Some(Ok(None)) => super::util::old_library("This library has no animal form list."),
+                Some(Ok(None)) => super::util::old_library(("This library has no animal form list.", "Diese Bibliothek enthält keine Liste der Tiergestalten.")),
                 Some(Ok(Some(forms))) => match &id {
                     None => list(&library, forms, spell),
                     Some(id) => forms.iter().find(|f| &f.id == id)
