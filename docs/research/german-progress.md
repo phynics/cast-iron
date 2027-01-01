@@ -62,3 +62,53 @@ both the Core subset and a kind row.
 
 These are addresses in the source. Conversion can still reject a paragraph,
 and the reader preserves English where a special layout rearranges its blocks.
+
+## First all-books title run on v1.2.10
+
+This checkpoint uses the [Milestone E baseline](german-fallback-verification.md)
+and the reader at `d9503e14`. It predates the three PRD feat title corrections
+in [#1508](https://github.com/phynics/cast-iron/pull/1508) and the full Core
+description run. It measures a private provisional pack. No entry had
+editorial approval.
+
+The machine pass examined all 32,349 English titles. It proposed 25,798,
+left 6,489 unchanged, rejected 51 for terminology and had 11 missing or
+invalid outputs. The [field compositor](german-field-composition.md) ran
+with `--all-books`, the expanded Foundry and PRD trees, the title pass and
+the 64-entry machine pilot. The native provisional compiler and verifier
+agreed with the field report. The compositor selected 7,662 Foundry fields,
+8 PRD fields and 21,299 machine fields. One entry can combine several sources.
+
+| Measure | Milestone E | Title run | Goal | Shortfall |
+| --- | ---: | ---: | ---: | ---: |
+| Titles | 5,463 | 26,712 | 30,732 | 4,020 |
+| Complete opening spans | 731 | 1,061 | 14,558 | 13,497 |
+
+Of 26,729 entries with any overlay, 24,881 had only a title. The pack also
+contained 238 sections and 958 display fields, with no translated section
+bodies or isolated paragraphs. Of 2,761 Core IDs, 2,585 had titles and 307
+had opening spans. Only 174 had every supported field. The opening spans
+covered 757 spells, 184 class options, 39 racial traits, 38 items, 28 feats
+and 15 rules. All other kinds still relied on English for opening prose.
+
+### Offline Chromium check
+
+A temporary Playwright spec ran once on Chromium 159.0.8154.6. After installing
+English it took the browser offline and made the local server refuse requests.
+Selecting the pack files through activation took 30.0 seconds. The 8,951,920
+stored bytes included a 2,932,819-byte provisional lookup and 2,882,767-byte
+provisional title file. Peak summed renderer RSS sampled every 50 ms during
+import was 721,216 KiB, including the running reader and shared pages counted
+by each renderer. This is a single host observation.
+
+Provisional text started disabled. Enabling it survived reload. Both spell
+queries reached the same English ID. Median time from search navigation to a
+visible result over 11 trials including the first was 371 ms for `Light` and
+231 ms for `Licht`. Switching to the original and back worked. Flipping one
+byte in the provisional lookup caused an error and left the prior installation
+usable after reload. Disabling previews restored English. The only server
+log entry was a refused service worker check.
+
+The site size check passed. The compiled English and site manifests matched
+byte for byte. The English library occupied 39,621,499 bytes and the WASM
+6,095,382 bytes. This run did not test the standalone HTML or mobile import.
