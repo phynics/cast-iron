@@ -1,7 +1,7 @@
 # Known gaps
 
 For readers who want to know how far to trust the library. It describes Cast Iron 1.8.8 with data
-v1.2.9: 32,349 entries from 445 publications. The evidence is in
+v1.2.10: 32,349 entries from 445 publications. The evidence is in
 [#1346](https://github.com/phynics/cast-iron/issues/1346).
 
 When a ruling matters, check the book. Each entry names its book and page.
