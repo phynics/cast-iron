@@ -198,10 +198,13 @@ fn editor(target: Editor, cancel: Callback<()>, done: Callback<Vec<Saved>>) -> A
                 <input type="text" node_ref=input autocomplete="off" required maxlength="100"
                     aria-describedby=note_id prop:value=initial />
             </label>
-            <small class="hint" id=note_id>{BACKUP_NOTE}</small>
+            <small class="hint" id=note_id>{crate::ui_language::label(BACKUP_NOTE, "Gespeicherte Suchen bleiben in diesem Browserprofil. Sie sind in Sicherungen nicht enthalten.")}</small>
             <div class="actions">
                 <button class="btn btn-primary" disabled=move || busy.get() type="submit">
-                    {if old.is_some() { "Rename" } else { "Save" }}
+                    {crate::ui_language::label(
+                        if old.is_some() { "Rename" } else { "Save" },
+                        if old.is_some() { "Umbenennen" } else { "Speichern" },
+                    )}
                 </button>
                 <button class="btn" disabled=move || busy.get() type="button"
                     on:click=move |_| cancel.run(())>{ui_label("Cancel")}</button>
@@ -388,7 +391,7 @@ pub(super) fn actions(
                             close.run(());
                         }
                     }>
-                        <p>"Only the search and filters are shared. Results depend on the other reader’s active books."</p>
+                        <p>{crate::ui_language::label("Only the search and filters are shared. Results depend on the other reader’s active books.", "Der Link teilt nur die Suche und ihre Filter. Die Ergebnisse hängen von den aktiven Büchern der anderen Person ab.")}</p>
                         {share_entry::link_actions(url, status)}
                     </div>
                 }.into_any())
@@ -412,7 +415,7 @@ pub(super) fn actions(
             <p class="hint">{ui_label("This list uses your active books. Your results may differ.")}</p>
         })}
         {move || (parameters.get().dropped || invalid.get()).then(|| view! {
-            <p class="notice" role="status">"Some filters are unavailable in this library. Check the filters or reset the list."</p>
+            <p class="notice" role="status">{crate::ui_language::label("Some filters are unavailable in this library. Check the filters or reset the list.", "Einige Filter sind in dieser Bibliothek nicht verfügbar. Prüfe die Filter oder setze die Liste zurück.")}</p>
         })}
     }.into_any()
 }

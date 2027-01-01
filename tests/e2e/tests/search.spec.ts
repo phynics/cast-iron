@@ -1960,6 +1960,7 @@ test("A link that follows the typing at once opens its page, and Back keeps the 
 });
 
 test("German discovery offline keeps English search and canonical filters and sort keys", async ({ page, context, server }) => {
+  test.setTimeout(300_000);
   await page.setViewportSize({ width: 390, height: 844 });
   await installLibrary(page);
   await waitControlled(page);
@@ -1967,12 +1968,16 @@ test("German discovery offline keeps English search and canonical filters and so
   await goOffline(context, server);
   await page.reload();
   await expect(page.locator("html")).toHaveAttribute("lang", "de");
+  await expect(page.locator("#header-search")).toHaveAccessibleName("Suche");
   const spells = page.getByRole("link", { name: /^Zauber(?: [\d,]+)?$/ }).first();
   await expect(spells).toBeVisible();
 
   await page.goto("#/search?q=fireball");
   await waitResults(page, "fireball");
   await expect(searchField(page)).toHaveAttribute("placeholder", "Suchen oder Link einfügen");
+  await expect(searchField(page)).toHaveAccessibleName("Regeln durchsuchen");
+  await expect(page.locator(".search-clear")).toHaveAccessibleName("Suche leeren");
+  await expect(page.locator(".search-cancel")).toHaveAccessibleName("Abbrechen");
   await page.locator("#part-choice .named-field").click();
   await searchKind(page, "Zauber").click();
   const schools = await openSearchFilter(page, "school");
@@ -1985,6 +1990,17 @@ test("German discovery offline keeps English search and canonical filters and so
   await waitResults(page, "fireball");
   expect(new URL(page.url()).hash).toBe(sharedHash);
   await expect.poll(() => hitTitles(page)).toContain("Fireball");
+
+  await page.goto("#/search?q=fireball&source=no-such-book");
+  const missing = page.getByTestId("missing-book-hint");
+  await expect(missing).toContainText("Ein Buch in diesem Link fehlt in deiner Bibliothek.");
+  const remove = missing.getByRole("button", { name: "Fehlendes Buch aus der Suche entfernen" });
+  await expect(remove).toHaveText("Buchfilter entfernen");
+  await remove.click();
+  await expect(missing).toHaveCount(0);
+
+  await page.goto("#/browse/kind/feat?name=no-such-feat-1486");
+  await expect(page.getByText("Talente: Keine Treffer für „no-such-feat-1486“.")).toBeVisible();
 
   await page.goto("#/browse/kind/creature?sort=cr");
   await expect(page.getByRole("heading", { name: "Kreaturen", exact: true })).toBeVisible();

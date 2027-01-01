@@ -73,7 +73,7 @@ pub(super) fn with_choices(applied: &Facets, field: &str, values: &[String]) -> 
 
 /// What the list says when no row is left: `No Combat feats match "xyz".` with a name, else `No
 /// Combat feats in your active books.` or `… in Core Rulebook.`
-pub fn empty_line(kind: EntryKind, applied: &Facets, name: &str, book: Option<&str>) -> String {
+pub fn empty_line(language: UiLanguage, kind: EntryKind, applied: &Facets, name: &str, book: Option<&str>) -> String {
     let scope = Scope {
         kind,
         facets: applied
@@ -84,12 +84,20 @@ pub fn empty_line(kind: EntryKind, applied: &Facets, name: &str, book: Option<&s
         source: None,
         source_title: None,
     };
-    let label = scope.phrase();
     let name = name.trim();
+    let of_books = applied.len() > scope.facets.len();
+    if language == UiLanguage::German {
+        let label = scope.localized_label(language);
+        if !name.is_empty() {
+            return format!("{label}: Keine Treffer für „{name}“.");
+        }
+        let books = book.unwrap_or(if of_books { "den ausgewählten Büchern" } else { "deinen aktiven Büchern" });
+        return format!("{label}: Keine Einträge in {books}.");
+    }
+    let label = scope.phrase();
     if !name.is_empty() {
         return format!("No {label} match \"{name}\".");
     }
-    let of_books = applied.len() > scope.facets.len();
     let books = book.unwrap_or(match of_books {
         true => "the chosen books",
         false => "your active books",
@@ -800,7 +808,7 @@ fn page(
                     kind,
                     total,
                     book.as_deref(),
-                    &empty_line(kind, &applied, &name, book.as_deref()),
+                    &empty_line(interface_language.get(), kind, &applied, &name, book.as_deref()),
                     &all_label(),
                     &all_href.get(),
                 );
@@ -1290,11 +1298,18 @@ fn empty_view(
     all_href: &str,
 ) -> AnyView {
     if let Some(book) = book.filter(|_| total == 0) {
+        let (line, browse) = match use_ui_language().get() {
+            UiLanguage::English => (book_empty_line(kind, book), browse_all_label(kind)),
+            UiLanguage::German => {
+                let kinds = ui_text(UiLanguage::German, kind.label());
+                (format!("{kinds}: Keine Einträge in {book}."), format!("Alle {kinds} anzeigen"))
+            }
+        };
         return view! {
-            <p>{book_empty_line(kind, book)}</p>
+            <p>{line}</p>
             <p class="empty-actions">
                 <a class="count-action" href=Route::browse_kind(kind).href()>
-                    {browse_all_label(kind)}
+                    {browse}
                 </a>
             </p>
         }
@@ -1389,29 +1404,29 @@ mod tests {
         let combat = vec![facet("feat_type", "Combat")];
         let two = vec![facet("feat_type", "Combat"), facet("feat_type", "Teamwork")];
         assert_eq!(
-            empty_line(kind, &combat, "", None),
+            empty_line(UiLanguage::English, kind, &combat, "", None),
             "No Combat feats in your active books."
         );
         assert_eq!(
-            empty_line(kind, &two, " xyz ", None),
+            empty_line(UiLanguage::English, kind, &two, " xyz ", None),
             "No Combat or Teamwork feats match \"xyz\"."
         );
         assert_eq!(
-            empty_line(kind, &vec![], "xyz", None),
+            empty_line(UiLanguage::English, kind, &vec![], "xyz", None),
             "No feats match \"xyz\"."
         );
         assert_eq!(
-            empty_line(kind, &combat, "", Some("Core Rulebook")),
+            empty_line(UiLanguage::English, kind, &combat, "", Some("Core Rulebook")),
             "No Combat feats in Core Rulebook."
         );
         let book = vec![facet("feat_type", "Combat"), facet("book", "core-rulebook")];
         assert_eq!(
-            empty_line(kind, &book, "", None),
+            empty_line(UiLanguage::English, kind, &book, "", None),
             "No Combat feats in the chosen books."
         );
         let cheap = vec![facet("price_band", "0-1")];
         assert_eq!(
-            empty_line(EntryKind::Item, &cheap, "xyz", None),
+            empty_line(UiLanguage::English, EntryKind::Item, &cheap, "xyz", None),
             "No items priced up to 1 gp match \"xyz\"."
         );
     }

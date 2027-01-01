@@ -1923,7 +1923,11 @@ pub fn Search() -> impl IntoView {
             <div class="search-menu" class:search-menu-on=move || narrowed.get()>
                 <FilterMenuButton spec state=menu text=button_text narrowed focus=false short=true />
                 {move || narrowed.get().then(|| {
-                    let name = format!("Clear {}", button_text.get_untracked().unwrap_or_default());
+                    let filter = button_text.get_untracked().unwrap_or_default();
+                    let name = match language.get() {
+                        UiLanguage::English => format!("Clear {filter}"),
+                        UiLanguage::German => format!("Filter entfernen: {filter}"),
+                    };
                     view! {
                         <button type="button" class="search-menu-clear" aria-label=name on:click=move |_| {
                             clear.run(());
@@ -2321,7 +2325,7 @@ pub fn Search() -> impl IntoView {
         missing.then(move || {
             view! {
                 <p class="search-hint" role="status" data-testid="missing-book-hint">
-                    <span>{MISSING_BOOK_LINE}</span>" "
+                    <span>{crate::ui_language::label(MISSING_BOOK_LINE, "Ein Buch in diesem Link fehlt in deiner Bibliothek. Deshalb gibt es keine Treffer.")}</span>" "
                     <button class="count-action" type="button"
                         aria-label=ui_label("Remove the missing book from this search")
                         on:click=move |_| {
@@ -2331,7 +2335,7 @@ pub fn Search() -> impl IntoView {
                             // The hint goes away with the book (#983).
                             focus_search_element(".result-count");
                         }>
-                        "Remove it"
+                        {crate::ui_language::label("Remove it", "Buchfilter entfernen")}
                     </button>
                 </p>
             }

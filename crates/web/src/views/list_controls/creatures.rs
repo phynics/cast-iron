@@ -616,6 +616,7 @@ pub(in crate::views) fn empty(
         .cloned()
         .collect();
     let mut line = crate::views::live_list::empty_line(
+        use_ui_language().get(),
         cast_iron_schema::EntryKind::Creature,
         &plain,
         name,

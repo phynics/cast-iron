@@ -17,7 +17,7 @@ use crate::route::{self, GroupKey, ListSort, Route, push};
 use crate::ui_language::{UiLanguage, use_ui_language};
 use crate::views::categories;
 use crate::views::discovery_language::label as ui_label;
-use crate::views::discovery_language::{facet as ui_facet, facet_matches, translate as ui_text};
+use crate::views::discovery_language::{facet as ui_facet, facet_matches, group_heading as ui_group_heading, translate as ui_text};
 use crate::views::filter_menu::{
     MenuSpec, MenuState, MultiFilterMenuPanel, MultiOption, button_id, focus_without_scroll,
     menu_button, multi_trigger_text, needs_find, one_open, panel_id, row_name, toggled_choice,
@@ -1102,7 +1102,7 @@ fn filter_body(
                     Sheet::new(move || values_sheet(&parts.0, spec, &parts.1, draft, sheets));
                 sheets.open(sheet, opener);
             });
-            Row::open(plural_title(&spec), open).value(value).view()
+            Row::open(Signal::derive(move || plural_title(language.get(), &spec)), open).value(value).view()
         })
         .collect();
     if !lines.is_empty() {
@@ -1111,8 +1111,8 @@ fn filter_body(
     (body, fields)
 }
 
-fn plural_title(spec: &MenuSpec) -> String {
-    let mut chars = spec.plural.chars();
+fn plural_title(language: UiLanguage, spec: &MenuSpec) -> String {
+    let mut chars = ui_text(language, spec.plural).chars();
     let first = chars.next().map(|first| first.to_ascii_uppercase());
     first.into_iter().chain(chars).collect()
 }
@@ -1126,11 +1126,12 @@ fn values_sheet(
     sheets: Sheets,
 ) -> AnyView {
     let body = values_body(controls, spec, options, draft);
+    let language = use_ui_language();
     sheets.frame(
-        plural_title(&spec).into_any(),
+        (move || plural_title(language.get(), &spec)).into_any(),
         ().into_any(),
         vec![body],
-        sheets.done(),
+        vec![button("btn tool-sheet-end", crate::ui_language::words("Done", "Fertig"), on(move |_| sheets.close(Close::Done)))],
     )
 }
 
@@ -1266,6 +1267,7 @@ impl GroupJump {
     }
 
     fn sheet(&self, title: &'static str) -> AnyView {
+        let language = use_ui_language();
         let links = self
             .keys
             .iter()
@@ -1273,21 +1275,30 @@ impl GroupJump {
                 let href = self.base.with_group(Some(*key)).href();
                 let current = (Some(*key) == self.selected).then_some("true");
                 let sheets = self.sheets;
+                let key = *key;
+                let name = move || {
+                    let language = language.get();
+                    format!("{} {}", language.text("Jump to", "Springe zu"), ui_group_heading(language, key))
+                };
+                let short = move || {
+                    let text = key.short();
+                    if text == "None" { language.get().text("None", "Ohne").to_owned() } else { text }
+                };
                 view! {
                     <a class="letter-btn" href=href.clone() aria-current=current
-                        aria-label=format!("Jump to {}", key.heading())
+                        aria-label=name
                         on:click=move |event| {
                             // The sheet goes first, so that Back from the letter is the list.
                             event.prevent_default();
                             sheets.close_all(Close::Done);
                             let route = Route::parse(&href);
                             on_page_entry(move || push(&route), 60);
-                        }>{key.short()}</a>
+                        >{short}</a>
                 }
             })
             .collect_view();
         self.sheets.frame(
-            title.into_any(),
+            ui_label(title).into_any(),
             ().into_any(),
             vec![view! { <div class="letter-sheet">{links}</div> }.into_any()],
             Vec::new(),
