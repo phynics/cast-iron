@@ -4,7 +4,9 @@
 from pathlib import Path
 import runpy
 import tempfile
+from types import SimpleNamespace
 import unittest
+from unittest.mock import patch
 
 BULK = runpy.run_path(str(Path(__file__).with_name("german-convert-bulk-nested.py")))
 
@@ -60,6 +62,21 @@ class ConverterTests(unittest.TestCase):
         add([row], overlays, details, origins, {english_id: edition_context}, staging)
         self.assertEqual(overlays, {})
         self.assertEqual(details[-1]["issues"][0]["field"], "name")
+
+    def test_enriched_ledger_requires_regenerated_citation_evidence(self):
+        proof = {"disposition": "source_backed_identity", "english_id": "ref/fixture"}
+        mapping = {"inputs": {"corpus": {}}, "english": [], "sources": [],
+                   "reconciliation": {"rows": [proof]}}
+        args = SimpleNamespace(corpus=None, base=None)
+        with patch.dict(BULK["INVENTORY"], {"read_corpus": lambda *_: ({}, [])}), patch.dict(
+            BULK["MAPPING"], {"english_units": lambda *_: [], "source_rows": lambda *_: [],
+                              "classify": lambda *_: None, "reconcile": lambda *_: {"rows": [proof]}}
+        ):
+            verify = BULK["verified_additions"]
+            self.assertEqual(verify(args, mapping, {"files": []}, {}, {}, {}), [proof])
+            mapping["reconciliation"]["rows"] = [proof | {"english_id": "ref/other"}]
+            with self.assertRaisesRegex(ValueError, "differs from source evidence"):
+                verify(args, mapping, {"files": []}, {}, {}, {})
 
     def test_link_resolves_only_unique_verified_foundry_page(self):
         records = {"pf1.rules.journal": {

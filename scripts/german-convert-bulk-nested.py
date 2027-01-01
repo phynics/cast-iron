@@ -344,7 +344,7 @@ def verified_additions(args, mapping, stage_manifest, staging, contexts, records
     MAPPING["classify"](english, sources, {}, corpus, german, records)
     require(mapping["english"] == english and mapping["sources"] == sources,
             "reconciled mapping differs from regenerated baseline")
-    verified = MAPPING["reconcile"](english, sources, evidence, args.base)
+    verified = MAPPING["reconcile"](english, sources, evidence, args.base, args.corpus)
     require(mapping["reconciliation"] == verified, "reconciled mapping differs from source evidence")
     return [row for row in verified["rows"] if row["disposition"] == "source_backed_identity"]
 
