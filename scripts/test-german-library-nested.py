@@ -79,7 +79,7 @@ class Library(unittest.TestCase):
             M["spell_copies"](self.db, dict(anzahl=1, zauber=[spell | dict(name="Other")]), rows)
 
     def test_path_scope(self):
-        for href in ("//other.host/Page", "/Page/_edit", "/Page?file=x", "/Book/%2e%2e/Other"):
+        for href in ("//other.host/Page", "/Page/_edit", "/Page/%5Fedit", "/Users/Test", "/Page?file=x", "/Book/%2e%2e/Other"):
             self.assertIsNone(M["local_path"](href))
         self.assertEqual(M["local_path"]("http://prd.5footstep.de/B%C3%A4nde#note"), "/Bände")
 

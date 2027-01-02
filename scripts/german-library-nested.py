@@ -49,7 +49,10 @@ def local_path(url):
         return None
     if parts.query or bool(parts.scheme) != bool(parts.netloc):
         return None
-    return C["site_path"](parts.path)
+    path = C["site_path"](parts.path)
+    if path and ("/_" in path or path.startswith(("/Users", "/Benutzer", "/Konto", "/Anmeldung"))):
+        return None
+    return path
 
 
 class Document(HTMLParser):

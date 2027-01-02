@@ -73,3 +73,32 @@ JOIN github.observation AS o ON o.prd_id = s.prd_id
 WHERE o.kind = 'spell_detail' AND o.identity_check = 'match'
 ORDER BY s.prd_id;
 ```
+
+## January 2, 2027 replay
+
+The original 1,162 paths yielded 1,123 content pages, 29 index shells,
+nine missing-page notices and one redirect. Including the saved spell
+pages, the redirect destination and 434 additional Core paths gave 2,678
+distinct paths. Of these, 2,634 had text, 30 were index shells, ten were
+missing and four redirected. Count a redirect and its destination separately.
+
+The replay recorded 106,389 link occurrences and 5,941 distinct numeric
+page markers. All local destinations under the Core chapter prefix were
+accounted for. Another 4,313 distinct paths outside that prefix remain
+unvisited in this snapshot. This is a bounded inventory. It cannot establish
+the size of the entire site. The checkpoint adds 13,360 URL observations
+across its visited and queued lists, with no claim of retrieval.
+
+The five catalogues yielded 7,430 rows. The chapter ledger retained 156
+mappings including seven English section references. Both databases passed
+SQLite integrity and foreign-key checks. The 1,862 TheGameTable records
+all matched a pathfinder_web spell detail by ID and index title. Collapsing
+whitespace produced 1,249 equal texts and 613 disagreements.
+
+[Spell boundary review](german-prd-inventory.md) recovered six descriptions
+from original PRD snapshots. One candidate with a sentence split across
+paragraphs remains on hold. Compared with Milestone G, the pack gained six
+fields with no losses or replacements. The native verifier counted 6,883
+provisional entries with 6,766 titles and 1,360 complete descriptions
+including 1,019 spells. A private Chromium check exercised offline install,
+English and German search, the original view and corrupt replacement rollback.

@@ -226,7 +226,7 @@ class SpellSnapshots(unittest.TestCase):
 
     def test_reviewed_description_after_resistance(self):
         source = self.source.replace('</p><br><p id="p7-2" class="auto">',
-                                     '<br><strong>Zauberresistenz:</strong> Ja<br>')
+                                     '<br>\n<strong>Zauberresistenz:</strong> Ja<br>')
         review = self.boundary(source, "resistance")
         self.assertNotIn("body", self.run_import(source)[2])
         result, meta, content = self.run_import(source, [review])
