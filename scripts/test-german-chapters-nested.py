@@ -99,6 +99,85 @@ class ChapterTests(unittest.TestCase):
             chapters["write_tree"](root / "staged", header, existing, additions)
             self.assertEqual((root / "staged/records/base.translation").read_bytes(), source.read_bytes())
 
+    def test_recovery_keeps_foundry_fields_and_binds_each_source(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            path = root / "original.translation"
+            meta = dict(target=TARGET, notice="foundry", source_locator="translations/x#/entries/Bow",
+                        source_revision="11.5.2", edition="PF1; Foundry v11.11",
+                        review="provisional", english_sha256="a" * 64)
+            path.write_text("+++\n" + chapters["toml"](meta) + '+++\n{"title":"Foundry"}')
+            ledger, additions = chapters["recover"](self.entries, {TARGET: path}, self.pages, [self.mapping])
+            result, fields = additions[TARGET]
+            self.assertEqual(fields["title"], "Foundry")
+            self.assertEqual(result["notice"], "mixed")
+            self.assertTrue(result["source_locator"].startswith(meta["source_locator"] + " | PRD page 42 (body)"))
+            self.assertEqual(result["source_revision"], "11.5.2 | " + self.snapshot["sha256"])
+            self.assertEqual(ledger[TARGET]["mappings"][0]["added"], ["body"])
+            chapters["write_tree"](root / "out", dict(revision="base", notices={"foundry": "Local"}),
+                                   {TARGET: path}, additions)
+            self.assertEqual(len(list((root / "out/records").iterdir())), 1)
+
+    def test_recovery_separates_nested_table_and_initial_prose(self):
+        html = HTML.replace("<!--/include-->", """
+            <h3 id="h42-2">Werte</h3>
+            <div class="table_wrapper"><table class="usertable sortable">
+            <tr><th>A</th><th>B</th></tr><tr><td>2</td><td>3</td></tr>
+            </table></div><p>Unrelated text.</p>""")
+        self.pages[CHAPTER].update(chapters["inspect_page"](html))
+        entry = self.entries[TARGET]
+        entry["headings"] = [["values", 1]]
+
+        def cells(*values):
+            return [{"cells": [{"content": [{"t": "text", "v": value}]} for value in values]}]
+
+        entry["entry"]["body"].extend([
+            dict(t="heading", level=3, content=[dict(t="text", v="Values")]),
+            dict(t="table", head=cells("First", "Second"), body=cells("2", "3")),
+        ])
+        child = self.mapping | dict(heading="h42-2", title="Werte", english_section="values", table_only=True)
+        _, additions = chapters["recover"](self.entries, {}, self.pages, [self.mapping, child])
+        fields = additions[TARGET][1]
+        self.assertEqual(len(fields["body"]), 1)
+        values = fields["sections"]["values"]
+        self.assertEqual(values["title"], "Werte")
+        self.assertEqual([b["type"] for b in values["body"]], ["table"])
+        entry["entry"]["body"][-1]["body"] = cells("3", "2")
+        ledger, additions = chapters["recover"](self.entries, {}, self.pages, [child])
+        self.assertIn("body_hold", ledger[TARGET]["mappings"][0])
+        self.assertNotIn("body", additions[TARGET][1]["sections"]["values"])
+
+    def test_paragraph_recovery_requires_a_mixed_span_and_exact_block(self):
+        row = self.mapping | dict(action="body", english_paragraph="0", paragraphs=["p42-1"])
+        with self.assertRaisesRegex(ValueError, "invalid English paragraph"):
+            chapters["recover"](self.entries, {}, self.pages, [row])
+        self.entries[TARGET]["entry"]["body"].append(dict(t="quote", content=[]))
+        _, additions = chapters["recover"](self.entries, {}, self.pages, [row])
+        self.assertEqual(set(additions[TARGET][1]), {"paragraphs"})
+        self.assertEqual(additions[TARGET][1]["paragraphs"]["0"][0]["type"], "paragraph")
+        ledger, additions = chapters["recover"](self.entries, {}, self.pages, [row | dict(paragraphs=["p43-1"])])
+        self.assertFalse(additions)
+        self.assertIn("body_hold", ledger[TARGET]["mappings"][0])
+        with self.assertRaisesRegex(ValueError, "duplicate mapping"):
+            chapters["recover"](self.entries, {}, self.pages, [row, row])
+
+    def test_mixed_section_paragraph_survives_initial_body(self):
+        entry = self.entries[TARGET]
+        entry["headings"] = [["more", 1]]
+        blocks = entry["entry"]["body"]
+        blocks.extend([dict(t="heading", level=3, content=[dict(t="text", v="More")]),
+                       blocks[0], dict(t="quote", content=[])])
+        row = self.mapping | dict(action="body", english_paragraph="2", paragraphs=["p42-1"])
+        _, additions = chapters["recover"](self.entries, {}, self.pages, [self.mapping, row])
+        self.assertIn("body", additions[TARGET][1])
+        self.assertIn("2", additions[TARGET][1]["paragraphs"])
+
+    def test_noncontiguous_or_reordered_paragraph_selection_fails(self):
+        section = {"passage": "".join(f'<p id="p42-{i}" class="auto">Test</p>' for i in range(1, 4))}
+        for ids in [["p42-1", "p42-3"], ["p42-2", "p42-1"], ["p42-1", "p42-1"]]:
+            with self.subTest(ids=ids), self.assertRaises(ValueError):
+                chapters["reviewed_fragment"](section, {"paragraphs": ids})
+
     def test_existing_machine_pack_rejected(self):
         with tempfile.TemporaryDirectory() as tmp:
             pack = Path(tmp)

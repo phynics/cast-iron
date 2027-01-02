@@ -294,16 +294,132 @@ def stage(entries, existing, pages, evidence):
     return ledger, additions
 
 
+PARAGRAPH = re.compile(r'<p id="(p[1-9][0-9]*-[1-9][0-9]*)" class="auto">.*?</p>', re.S)
+TABLE = re.compile(r'<div class="table_wrapper"><table class="usertable(?: sortable)?">(.*?)</table>'
+                   r'(?:\s*<p id="p[0-9]+-[0-9]+" class="auto">)?</div>', re.S)
+
+
+def reviewed_fragment(section, row):
+    """Stop at the first child heading. Narrow only at reviewed block boundaries."""
+    fragment = HEADING.split(section["passage"], 1)[0]
+    if row.get("table_only"):
+        require("paragraphs" not in row and fragment.count("<table") == 1,
+                "expected a single reviewed table")
+        match = TABLE.search(fragment)
+        require(match, "unsupported PRD table wrapper")
+        fragment = match[0]
+    if "paragraphs" in row:
+        ids = row["paragraphs"]
+        matches = list(PARAGRAPH.finditer(fragment))
+        selected = [match for match in matches if match[1] in ids]
+        require(selected and [match[1] for match in selected] == ids
+                and len(set(ids)) == len(ids), "missing, repeated or reordered paragraphs")
+        fragment = fragment[selected[0].start():selected[-1].end()]
+        require(PARAGRAPH.findall(fragment) == ids, "noncontiguous paragraphs")
+    return TABLE.sub(r"<table>\1</table>", fragment)
+
+
+def recover(entries, existing, pages, evidence):
+    """Fill missing individual spans, retaining every existing source and value."""
+    ledger, additions = stage(entries, existing, pages, [])
+    seen = set()
+    for row in evidence:
+        target = row["target"]
+        key = row.get("english_section")
+        index = row.get("english_paragraph")
+        identity = (target, key, index)
+        require(identity not in seen, f"duplicate mapping {identity}")
+        seen.add(identity)
+        context = entries[target]
+        require(row["english_sha256"] == context["english_sha256"], f"stale English evidence {target}")
+        page, section = locate(row, pages)
+        require(row["heading"] and row["note"].strip(), "expected bounded identity evidence")
+        if index is not None:
+            slots = dict(COMPOSE["WORKBENCH"]["paragraph_slots"](context["entry"]["body"]))
+            require(key is None and row["action"] == "body" and index in slots
+                    and len(row.get("paragraphs", [])) == 1, "invalid English paragraph mapping")
+            english = slots[index]
+        else:
+            spans = PILOT["spans"](context)
+            require(key in spans, f"unknown English section {target} {key}")
+            english = spans[key][1]
+        locator = ORIGIN + quote(row["path"]) + "#" + row["heading"]
+        item = ledger[target]
+        mapping = dict(row, locator=locator, observed=page["observed"], status="no-addition")
+        item.setdefault("mappings", []).append(mapping)
+        if target in additions:
+            meta, content = additions[target]
+        elif target in existing:
+            _, metadata, raw = existing[target].read_bytes().split(b"+++\n", 2)
+            meta, content = tomllib.loads(metadata.decode()), decode(raw)
+            require(meta["review"] == "provisional", "cannot amend reviewed records")
+        else:
+            meta = dict(target=target, review="provisional", english_sha256=context["english_sha256"],
+                        rights_basis="pending source review", notice="prd")
+            content = {}
+        current = content if key is None else content.get("sections", {}).get(key, {})
+        if index is not None and index in content.get("paragraphs", {}):
+            mapping["status"] = "existing-preserved"
+            continue
+        action = row["action"]
+        require(action in {"title", "body", "title,body"}, "invalid recovery action")
+        fields = {}
+        if "title" in action and "title" not in current:
+            if key is not None:
+                heading = context["entry"]["body"][dict(context["headings"])[key]]
+                require(not list(PILOT["links"](heading)), "linked English heading")
+            if key is not None or row["title"] != context["entry"]["title"]:
+                fields["title"] = row["title"]
+        if "body" in action and (index is not None or "body" not in current):
+            require(row.get("mechanics", "").strip(), "missing mechanics review")
+            try:
+                require(all(map(BULK["replaceable"], english)), "protected English block")
+                blocks = passage_blocks(reviewed_fragment(section, row), row.get("links", {}), english)
+                if index is not None:
+                    require(len(blocks) == 1 and blocks[0]["type"] == "paragraph", "expected one paragraph")
+                fields["body"] = blocks
+            except ValueError as error:
+                mapping["body_hold"] = str(error)
+        if not fields:
+            continue
+        if index is not None:
+            content.setdefault("paragraphs", {})[index] = fields["body"]
+            names = f"paragraphs/{index}"
+        elif key is None:
+            content.update(fields)
+            names = ",".join(sorted(fields))
+        else:
+            content.setdefault("sections", {}).setdefault(key, {}).update(fields)
+            names = ",".join(f"sections/{key}/{field}" for field in sorted(fields))
+        source = f"PRD page {section['page_id']} ({names}) {locator}"
+        for name, value in (("source_locator", source), ("source_revision", page["sha256"]),
+                            ("edition", "PF1 Grundregelwerk")):
+            if name not in meta:
+                meta[name] = value
+            elif value not in meta[name].split(" | ") or meta["notice"] == "foundry":
+                meta[name] += " | " + value
+        require(meta["notice"] in {"foundry", "mixed", "prd"}, "unknown existing provenance")
+        if meta["notice"] == "foundry":
+            meta["notice"] = "mixed"
+        additions[target] = meta, content
+        mapping.update(status="provisional", added=names.split(","))
+        item["status"] = "provisional"
+    return ledger, additions
+
+
 def write_tree(directory, header, existing, additions):
     records = directory / "records"
     records.mkdir(parents=True)
     notices = header["notices"] | {"prd": header["notices"].get(
         "prd", "German PRD, local research, rights pending determination.")}
+    if any(meta["notice"] == "mixed" for meta, _ in additions.values()):
+        notices.setdefault("mixed", notices["foundry"] + " " + notices["prd"])
     revision = header["revision"] + "-chapters-" + digest(additions)[:16]
     (directory / "pack.toml").write_text(toml(dict(format_version=1, locale="de", revision=revision))
                                        + "\n[notices]\n" + toml(notices), encoding="utf-8")
-    for path in existing.values():
-        shutil.copyfile(path, records / path.name)
+    for target, path in existing.items():
+        if target not in additions:
+            shutil.copyfile(path, records / path.name)
     for target, (meta, content) in additions.items():
         with (records / (sha(target.encode()) + ".translation")).open("x", encoding="utf-8") as stream:
             stream.write("+++\n" + toml(meta) + "+++\n" + dump(content))
@@ -315,13 +431,14 @@ def main():
         parser.add_argument("--" + name, type=Path, required=True)
     parser.add_argument("--existing", type=Path, required=True)
     parser.add_argument("--evidence", type=Path)
+    parser.add_argument("--recover", action="store_true", help="fill reviewed missing fields by span")
     args = parser.parse_args()
     home = args.home.read_bytes()
     pages, inspected = inventory(home.decode(), args.pages, read_rows(args.manifest))
     base, entries = read_context(args.context)
     pack, existing = read_existing(args.existing, entries)
     evidence = read_rows(args.evidence) if args.evidence else []
-    ledger, additions = stage(entries, existing, inspected, evidence)
+    ledger, additions = (recover if args.recover else stage)(entries, existing, inspected, evidence)
     totals = {kind: Counter(item["status"] for item in ledger.values() if item["kind"] == kind)
               for kind in sorted(KINDS)}
     output = Path(tempfile.mkdtemp(prefix="cast-iron-chapters-"))

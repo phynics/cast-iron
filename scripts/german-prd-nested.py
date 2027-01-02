@@ -25,6 +25,7 @@ sha, digest = bulk["sha"], bulk["value_sha"]
 require = bulk["require"]
 dump, toml = bulk["PILOT"]["dump"], bulk["PILOT"]["toml_lines"]
 HTML = bulk["HTML"]
+spell_display = runpy.run_path(str(Path(__file__).with_name("german-spell-display-nested.py")))["additions"]
 Unsupported = HTML["Unsupported"]
 KINDS = ("feat", "item", "creature", "spell", "trait")
 
@@ -398,8 +399,77 @@ def split_spell_paragraphs(root):
     return paragraphs
 
 
-def spell_body(source, page, row, entry, destinations, start=None):
-    """Extract one complete standalone spell. Never use the index summary as prose."""
+def restore_spell_references(blocks, references, remaining, join_percent):
+    """Wrap reviewed spans of existing text. Never replace a resolved link or supply prose."""
+    spans = defaultdict(list)
+    for item in references:
+        node, offset, label = item["node"], item["offset"], item["label"]
+        destination = item["target"], item.get("anchor")
+        require(type(node) is int and type(offset) is int and offset >= 0 and remaining[destination],
+                "unexpected spell reference")
+        HTML["link_label"](label, "spell reference")
+        spans[node].append(item)
+        remaining[destination] -= 1
+
+    def visit(nodes):
+        nonlocal index
+        for node in nodes:
+            if node["type"] != "text":
+                if "content" in node:
+                    node["content"] = list(visit(node["content"]))
+                yield node
+                continue
+            text = node["text"]
+            if join_percent:
+                text = re.sub(r"(?<=\d) %", "%", text)
+            cursor = 0
+            index += 1
+            for item in sorted(spans.pop(index, []), key=lambda x: x["offset"]):
+                offset, label = item["offset"], item["label"]
+                require(cursor <= offset and text.startswith(label, offset), "stale spell reference label")
+                if cursor < offset:
+                    yield dict(type="text", text=text[cursor:offset])
+                link = dict(type="link", target=item["target"], label=label)
+                if "anchor" in item:
+                    link["anchor"] = item["anchor"]
+                yield link
+                cursor = offset + len(label)
+            if cursor < len(text):
+                yield dict(type="text", text=text[cursor:])
+
+    index = -1
+    for block in blocks:
+        block["content"] = list(visit(block["content"]))
+    require(not spans, "missing spell reference node")
+
+
+def split_spell_sentences(blocks, starts):
+    """Split at reviewed sentence starts, preserving inline markup on both sides."""
+    plain = HTML["plain"]
+    for start in starts:
+        matches = [(i, text, text.index(start)) for i, block in enumerate(blocks)
+                   if start in (text := plain(block["content"]))]
+        require(start.strip() and len(matches) == 1, "missing or ambiguous spell sentence")
+        i, text, offset = matches[0]
+        require(text.count(start) == 1 and re.search(r"[.!?:]\s*$", text[:offset])
+                and start[0].isupper(), "unconfirmed spell sentence")
+        nodes = blocks[i]["content"]
+        for j, node in enumerate(nodes):
+            if not offset:
+                break
+            length = len(plain([node]))
+            if offset < length:
+                require(node["type"] == "text", "spell sentence splits markup")
+                nodes[j:j+1] = [dict(type="text", text=node["text"][:offset]),
+                                dict(type="text", text=node["text"][offset:])]
+                j += 1
+                break
+            offset -= length
+        blocks[i:i+1] = [dict(type="paragraph", content=part) for part in (nodes[:j], nodes[j:])]
+
+
+def spell_header(source, page, row, entry, start=None):
+    """Validate the identification and isolate statistics before checking prose."""
     fields = entry["fields"]
     school = row["Schule"]
     require(school and SCHOOLS.get(fields.get("school")) == school, "different school")
@@ -424,7 +494,7 @@ def spell_body(source, page, row, entry, destinations, start=None):
         require(joined and not description.strip(), "unexpected joined spell description")
         header = joined[1]
         description = f'<p id="p{page}-2" class="auto">{joined[2]}</p>'
-    stats = " ".join(unescape(re.sub("<[^>]+>", "", header)).split())
+    stats = " ".join(unescape(re.sub("<[^>]+>", "", header.replace("<br>", " "))).split())
     labels = {school} | SCHOOL_LABELS.get(school, set())
     require(any(re.match(r"Schule: " + re.escape(label) + r"\b", stats) for label in labels)
             and "Grad:" in stats,
@@ -434,6 +504,16 @@ def spell_body(source, page, row, entry, destinations, start=None):
                 re.findall(r"\b([A-ZÄÖÜ]{2,}(?:/[A-ZÄÖÜ]{2,})*)\s*([0-9])\b", grades)
                 for code in group.split("/") if (name := PRINTED_CLASSES.get(code)) in levels]
     require(observed and all(a == b for a, b in observed), "unconfirmed printed level")
+    return header, description
+
+
+def spell_body(source, page, row, entry, destinations, start=None, review=None):
+    """Extract one complete standalone spell. Never use the index summary as prose."""
+    _, description = spell_header(source, page, row, entry, start)
+    return spell_description(description, page, entry, destinations, start, review)
+
+
+def spell_description(description, page, entry, destinations, start, review):
     prose = re.sub(r'<a id="([^"]+)" name="\1" href="#\1" class="anchor" title=""></a>', "", description)
     tree = SpellTree(prose, page)
     english = entry["body"]
@@ -454,13 +534,18 @@ def spell_body(source, page, row, entry, destinations, start=None):
     root = tree.stack[0]
     children = split_spell_paragraphs(root) if start else root.children
     blocks = HTML["blocks"](children, resolve, root)
+    if review:
+        require(all(block["type"] == "paragraph" for block in blocks), "expected spell paragraphs")
+        restore_spell_references(blocks, review.get("references", []), remaining,
+                                 review.get("join_percent") is True)
+        split_spell_sentences(blocks, review.get("sentences", []))
     require(Counter(bulk["PILOT"]["links"](blocks)) == expected, "unresolved English links")
     bulk["compare_span"](english, blocks)
     return blocks
 
 
 def add_spells(directory, index, report, records, rows, contexts, links=(), boundaries=()):
-    """Only fill missing bodies for one-to-one Foundry title, kind and book leads."""
+    """Fill missing bodies and display fields for unique title, kind and book leads."""
     owners = defaultdict(list)
     for target, result in report.items():
         if result["kind"] == "spell":
@@ -477,13 +562,16 @@ def add_spells(directory, index, report, records, rows, contexts, links=(), boun
                 and item["row_sha256"] == rows["spell", page]["digest"]
                 and item["start"] in ("paragraph", "resistance") and item["evidence"].strip(),
                 "invalid, competing or stale spell boundary review")
+        for ref in item.get("references", []):
+            require(ref["target"] in contexts and ref["english_sha256"] == contexts[ref["target"]]["english_sha256"],
+                    "unknown or stale spell reference target")
         reviews[target] = item
     for page, targets in owners.items():
         if len(targets) == 1 and report[targets[0]]["status"] in {"lead", "confirmed"}:
             destinations[f"a-{page}"] = (targets[0], None)
             destinations[f"/Permalink?page_id={page}"] = (targets[0], None)
     for target, result in report.items():
-        if result["kind"] != "spell" or result["status"] != "lead" or "body" not in result["missing"]:
+        if result["kind"] != "spell" or result["status"] != "lead":
             continue
         page, = result["leads"]
         row = rows["spell", page]
@@ -492,29 +580,48 @@ def add_spells(directory, index, report, records, rows, contexts, links=(), boun
         review = reviews.get(target)
         try:
             require(len(owners[page]) == 1, "shared PRD page")
-            require(not content.get("sections") and not content.get("paragraphs"), "partial Foundry prose")
             require(path.is_file() and path.resolve().parent == directory.resolve(), "snapshot missing")
             raw = path.read_bytes()
             result["snapshot_sha256"] = sha(raw)
             if review:
                 require(review["snapshot_sha256"] == result["snapshot_sha256"], "stale spell snapshot")
             require(digest(index[page]) == row["digest"], "changed spell index")
-            blocks = spell_body(raw.decode(), page, index[page] | {"title": row["title"]},
-                                contexts[target]["entry"], destinations, review and review["start"])
+            source = raw.decode()
+            entry = contexts[target]["entry"]
+            indexed = index[page] | {"title": row["title"]}
+            start = review and review["start"]
+            header, description = spell_header(source, page, indexed, entry, start)
         except ValueError as error:
-            result["body_fallback"] = str(error)
+            result["header_fallback"] = str(error)
+            if "body" in result["missing"]:
+                result["body_fallback"] = str(error)
+            continue
+        existing = content.get("display", {})
+        extra = spell_display(header, entry["fields"], existing)
+        additions = {}
+        if extra:
+            result["added_display"] = sorted(extra)
+            additions["display"] = existing | extra
+        if "body" in result["missing"]:
+            try:
+                require(not content.get("sections") and not content.get("paragraphs"), "partial Foundry prose")
+                additions["body"] = spell_description(description, page, entry, destinations, start, review)
+            except ValueError as error:
+                result["body_fallback"] = str(error)
+        if not additions:
             continue
         locator = f"https://prd.5footstep.de/Permalink?page_id={page}"
-        result.update(status="provisional", added=["body"], page=page, row_sha256=row["digest"])
+        result.update(status="provisional", added=sorted(additions), page=page, row_sha256=row["digest"])
         revision = row["digest"] + "/" + sha(raw)
         if review:
             result["boundary_review_sha256"] = digest(review)
             revision += "/" + result["boundary_review_sha256"]
+        names = (["body"] if "body" in additions else []) + ["display/" + k for k in sorted(extra)]
         records[target] = (meta | dict(
-            source_locator=meta["source_locator"] + f" | PRD page {page} (body) " + locator,
+            source_locator=meta["source_locator"] + f" | PRD page {page} ({','.join(names)}) " + locator,
             source_revision=meta["source_revision"] + " | " + revision,
             edition=meta["edition"] + " | PF1 " + row["book"],
-            rights_basis="pending source review", notice="mixed"), content | {"body": blocks})
+            rights_basis="pending source review", notice="mixed"), content | additions)
 
 
 def write_pack(directory, header, records):
