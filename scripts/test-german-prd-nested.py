@@ -209,14 +209,50 @@ class SpellSnapshots(unittest.TestCase):
             '<p id="p7-1" class="auto"><strong>Schule:</strong> Illusion; Grad: MAG 2</p><br>'
             '<p id="p7-2" class="auto">Läute 2 Glocken.</p></section>')
 
-    def run_import(self, source, **content):
+    def run_import(self, source, boundaries=(), **content):
         records = {target: (self.meta, dict(title="Klang", **content)) for target in self.contexts}
         report = prd["inventory"](self.contexts, records, self.rows, BOOKS)
         with tempfile.TemporaryDirectory() as tmp:
             if source:
                 (Path(tmp) / "7.html").write_text(source)
-            prd["add_spells"](Path(tmp), self.index, report, records, self.rows, self.contexts)
+            prd["add_spells"](Path(tmp), self.index, report, records, self.rows, self.contexts,
+                              boundaries=boundaries)
         return report[self.target], *records[self.target]
+
+    def boundary(self, source, start="paragraph"):
+        return dict(target=self.target, page=7, english_sha256="test",
+                    row_sha256=self.rows["spell", 7]["digest"], start=start,
+                    snapshot_sha256=prd["sha"](source.encode()), evidence="Checked printed breaks")
+
+    def test_reviewed_description_after_resistance(self):
+        source = self.source.replace('</p><br><p id="p7-2" class="auto">',
+                                     '<br>\n<strong>Zauberresistenz:</strong> Ja<br>')
+        review = self.boundary(source, "resistance")
+        self.assertNotIn("body", self.run_import(source)[2])
+        result, meta, content = self.run_import(source, [review])
+        self.assertEqual(content["body"], self.run_import(self.source)[2]["body"])
+        self.assertEqual(result["boundary_review_sha256"], prd["digest"](review))
+        self.assertIn(prd["digest"](review), meta["source_revision"])
+        changed = source.replace("2 Glocken", "3 Glocken")
+        self.assertEqual(self.run_import(changed, [review])[0]["body_fallback"], "stale spell snapshot")
+        for bad in (changed, source.replace("MAG 2", "MAG 3"), source.replace(" Ja", " Nein")):
+            self.assertNotIn("body", self.run_import(bad, [self.boundary(bad, "resistance")])[2])
+
+    def test_reviewed_breaks_preserve_numbering_and_require_current_evidence(self):
+        source = self.source.replace("Glocken.", "Glocken.<br>\nWarte.")
+        body = self.contexts[self.target]["entry"]["body"]
+        body.append(dict(t="paragraph", content=[dict(t="text", v="Wait.")]))
+        review = self.boundary(source)
+        self.assertNotIn("body", self.run_import(source)[2])
+        blocks = self.run_import(source, [review])[2]["body"]
+        self.assertEqual([b["content"][0]["text"] for b in blocks], ["Läute 2 Glocken.", "Warte."])
+        bad = source.replace("p7-2", "p7-4")
+        self.assertNotIn("body", self.run_import(bad, [self.boundary(bad)])[2])
+        for key in ("target", "page", "english_sha256", "row_sha256", "start", "evidence"):
+            with self.subTest(key=key), self.assertRaisesRegex(ValueError, "boundary review"):
+                self.run_import(source, [review | {key: ""}])
+        with self.assertRaisesRegex(ValueError, "boundary review"):
+            self.run_import(source, [review, review])
 
     def test_provisional_body_with_snapshot_provenance(self):
         result, meta, content = self.run_import(self.source)

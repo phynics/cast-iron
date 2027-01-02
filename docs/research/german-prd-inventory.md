@@ -125,6 +125,24 @@ spell and checks the printed heading, page ID, school and level. It reads
 only the description following the statistics. Separately included variants
 stay separate. The short index description never supplies a rules body.
 
+Some pages print several paragraphs inside one numbered paragraph. For
+[#1524](https://github.com/phynics/cast-iron/issues/1524), comparison with
+the corresponding `pathfinder_web` spell detail confirmed the full text
+and paragraph boundaries on pages 14437, 14438, 14495, 14878, 14961 and
+13040. Page 14985 stays on hold. Only the saved PRD HTML supplies prose.
+
+To opt in, add one item per reviewed spell to the private evidence file's
+`spell_boundaries` array. Record the English `target` and `english_sha256`,
+numeric `page`, index `row_sha256`, HTML `snapshot_sha256`, a review note in
+`evidence` and the description's `start`. Use `resistance` for the first three
+pages, where the description starts after the break following
+`Zauberresistenz: Ja` inside the statistics paragraph. Use `paragraph` for
+the other three, where it starts in paragraph 2. Both modes treat direct
+`<br>` elements in the description as paragraph boundaries. The importer
+records the review digest in the inventory and source revision. A changed
+snapshot leaves the body in English. Duplicate reviews, stale English or
+index hashes and ambiguous matches fail the run.
+
 Existing Foundry prose takes priority. A candidate must retain the numbers,
 supported structure and canonical link targets of the English body. PRD-only
 links retain their visible text. Unresolved links, missing snapshots and

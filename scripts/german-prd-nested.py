@@ -377,7 +377,28 @@ def reviewed_links(items, contexts):
     return links
 
 
-def spell_body(source, page, row, entry, destinations):
+def split_spell_paragraphs(root):
+    """Treat direct line breaks in reviewed paragraphs as paragraph boundaries."""
+    paragraphs = []
+    for node in root.children:
+        if isinstance(node, str) or node.tag != "p":
+            continue  # SpellTree permits only whitespace and breaks between paragraphs.
+        parts = [[]]
+        for child in node.children:
+            if not isinstance(child, str) and child.tag == "br":
+                parts.append([])
+            else:
+                parts[-1].append(child)
+        for part in parts:
+            if part and isinstance(part[0], str):
+                part[0] = part[0].lstrip()
+            if part and isinstance(part[-1], str):
+                part[-1] = part[-1].rstrip()
+            paragraphs.append(HTML["Node"]("p", node.at, children=part))
+    return paragraphs
+
+
+def spell_body(source, page, row, entry, destinations, start=None):
     """Extract one complete standalone spell. Never use the index summary as prose."""
     fields = entry["fields"]
     school = row["Schule"]
@@ -397,7 +418,13 @@ def spell_body(source, page, row, entry, destinations):
         fr'<p id="p{page}-1" class="auto">((?:(?!</?p\b).)*)</p>(.*)', passage, re.S)
     require(match and page_title(unescape(match[1])) == page_title(row["title"]),
             "different spell heading or layout")
-    stats = " ".join(unescape(re.sub("<[^>]+>", "", match[2])).split())
+    header, description = match[2], match[3]
+    if start == "resistance":
+        joined = re.fullmatch(r"(.*?<strong>Zauberresistenz:</strong>\s*Ja)<br>(.+)", header, re.S)
+        require(joined and not description.strip(), "unexpected joined spell description")
+        header = joined[1]
+        description = f'<p id="p{page}-2" class="auto">{joined[2]}</p>'
+    stats = " ".join(unescape(re.sub("<[^>]+>", "", header)).split())
     labels = {school} | SCHOOL_LABELS.get(school, set())
     require(any(re.match(r"Schule: " + re.escape(label) + r"\b", stats) for label in labels)
             and "Grad:" in stats,
@@ -407,7 +434,7 @@ def spell_body(source, page, row, entry, destinations):
                 re.findall(r"\b([A-ZÄÖÜ]{2,}(?:/[A-ZÄÖÜ]{2,})*)\s*([0-9])\b", grades)
                 for code in group.split("/") if (name := PRINTED_CLASSES.get(code)) in levels]
     require(observed and all(a == b for a, b in observed), "unconfirmed printed level")
-    prose = re.sub(r'<a id="([^"]+)" name="\1" href="#\1" class="anchor" title=""></a>', "", match[3])
+    prose = re.sub(r'<a id="([^"]+)" name="\1" href="#\1" class="anchor" title=""></a>', "", description)
     tree = SpellTree(prose, page)
     english = entry["body"]
     expected = Counter(bulk["PILOT"]["links"](english))
@@ -425,13 +452,14 @@ def spell_body(source, page, row, entry, destinations):
         return dict(type="text", text=label)
 
     root = tree.stack[0]
-    blocks = HTML["blocks"](root.children, resolve, root)
+    children = split_spell_paragraphs(root) if start else root.children
+    blocks = HTML["blocks"](children, resolve, root)
     require(Counter(bulk["PILOT"]["links"](blocks)) == expected, "unresolved English links")
     bulk["compare_span"](english, blocks)
     return blocks
 
 
-def add_spells(directory, index, report, records, rows, contexts, links=()):
+def add_spells(directory, index, report, records, rows, contexts, links=(), boundaries=()):
     """Only fill missing bodies for one-to-one Foundry title, kind and book leads."""
     owners = defaultdict(list)
     for target, result in report.items():
@@ -440,6 +468,16 @@ def add_spells(directory, index, report, records, rows, contexts, links=()):
             for page in pages:
                 owners[page].append(target)
     destinations = reviewed_links(links, contexts)
+    reviews = {}
+    for item in boundaries:
+        target, page = item["target"], item["page"]
+        require(target not in reviews and type(page) is int and owners.get(page) == [target]
+                and report[target]["status"] == "lead" and "body" in report[target]["missing"]
+                and item["english_sha256"] == report[target]["english_sha256"]
+                and item["row_sha256"] == rows["spell", page]["digest"]
+                and item["start"] in ("paragraph", "resistance") and item["evidence"].strip(),
+                "invalid, competing or stale spell boundary review")
+        reviews[target] = item
     for page, targets in owners.items():
         if len(targets) == 1 and report[targets[0]]["status"] in {"lead", "confirmed"}:
             destinations[f"a-{page}"] = (targets[0], None)
@@ -451,23 +489,30 @@ def add_spells(directory, index, report, records, rows, contexts, links=()):
         row = rows["spell", page]
         meta, content = records[target]
         path = directory / f"{page}.html"
+        review = reviews.get(target)
         try:
             require(len(owners[page]) == 1, "shared PRD page")
             require(not content.get("sections") and not content.get("paragraphs"), "partial Foundry prose")
             require(path.is_file() and path.resolve().parent == directory.resolve(), "snapshot missing")
             raw = path.read_bytes()
             result["snapshot_sha256"] = sha(raw)
+            if review:
+                require(review["snapshot_sha256"] == result["snapshot_sha256"], "stale spell snapshot")
             require(digest(index[page]) == row["digest"], "changed spell index")
             blocks = spell_body(raw.decode(), page, index[page] | {"title": row["title"]},
-                                contexts[target]["entry"], destinations)
+                                contexts[target]["entry"], destinations, review and review["start"])
         except ValueError as error:
             result["body_fallback"] = str(error)
             continue
         locator = f"https://prd.5footstep.de/Permalink?page_id={page}"
         result.update(status="provisional", added=["body"], page=page, row_sha256=row["digest"])
+        revision = row["digest"] + "/" + sha(raw)
+        if review:
+            result["boundary_review_sha256"] = digest(review)
+            revision += "/" + result["boundary_review_sha256"]
         records[target] = (meta | dict(
             source_locator=meta["source_locator"] + f" | PRD page {page} (body) " + locator,
-            source_revision=meta["source_revision"] + " | " + row["digest"] + "/" + sha(raw),
+            source_revision=meta["source_revision"] + " | " + revision,
             edition=meta["edition"] + " | PF1 " + row["book"],
             rights_basis="pending source review", notice="mixed"), content | {"body": blocks})
 
@@ -504,7 +549,7 @@ def main():
     if args.spell_pages:
         index = decode((args.indexes / "spell.json").read_bytes())["data"]
         add_spells(args.spell_pages, {row["ID"]: row for row in index}, report, records, rows, contexts,
-                   evidence.get("spell_links", []))
+                   evidence.get("spell_links", []), evidence.get("spell_boundaries", []))
     totals = defaultdict(Counter)
     coverage = defaultdict(Counter)
     for result in report.values():
